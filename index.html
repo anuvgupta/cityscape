@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.39</div>
+    <div class="title">Cityscape · v0.40</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -382,6 +382,16 @@
     camera.position.set(250, 175, 250);
     const target = new THREE.Vector3(0, 0, 0);
     camera.lookAt(target);
+    // Debug/cinematography hook: window.__cityCam.set([px,py,pz],[tx,ty,tz],fov?)
+    window.__cityCam = {
+      camera, target,
+      set(pos, look, fov) {
+        camera.position.set(pos[0], pos[1], pos[2]);
+        target.set(look[0], look[1], look[2]);
+        if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+        camera.lookAt(target);
+      },
+    };
 
     const MIN_DISTANCE = 2;
     const MAX_DISTANCE = 700;

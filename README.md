@@ -36,7 +36,11 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.39)
+## Current State (v0.40)
+
+- Added `window.__cityCam.set([px,py,pz],[tx,ty,tz],fov?)` hook so agents and video capture can place the camera exactly (street-level, skyway and rooftop shots).
+
+### v0.39
 
 ### Night-City Modules — **v0.39**
 
