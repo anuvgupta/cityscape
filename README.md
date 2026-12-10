@@ -36,7 +36,19 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.38)
+## Current State (v0.39)
+
+### Night-City Modules — **v0.39**
+
+Five self-contained modules appended to the script (each between `// ========== BEGIN/END <NAME> MODULE ==========` markers), driven by one shared hook in `tick()` that calls every function in `window.__cityscapeUpdates`:
+
+- **Sky** (`window.__cityscapeSky`): gradient dome matched to `FogExp2(#2a2540)`, procedural moon + halo, 8000-star field, drifting lit cloud layers, ground mist, moonlight/hemisphere relight, lightning (toggle) and a Fog slider in Settings
+- **Buildings** (`window.__cityscapeBuildings`): towers retinted `#16141f`; roof decor (pyramids, antenna spires, stepped art-deco tiers, steampunk HVAC/pipes), neon crowns, blinking beacons and skyway bridges in 12 instanced draws
+- **Environment** (`window.__cityscapeEnv`): wet-asphalt ground overlay, animated neon river with banks/bridges/mist, crystal clusters, and a toxic slum district (huts, barrels, pools, signs, cables)
+- **Particles** (`window.__cityscapeParticles`): rain, ground mist + puffs, rooftop steam plumes, embers, moon god-rays
+- **Entities** (`window.__cityscapeEntities`): flying spinner cars with trails, Tron light-bikes on avenues, animated neon billboards, slum glyph signs, antenna masts
+- Integration: the environment module re-runs the buildings decor pass after hiding river towers / lowering slum towers, and decor + steam plumes skip hidden towers and honour `scale.y`, so nothing floats over the river or slum
+
 
 ### Rendering / Scene
 
