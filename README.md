@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.40)
+## Current State (v0.41)
+
+- **Steampunk-Platforms module** (`window.__cityscapeSteampunk`, between `BEGIN/END STEAMPUNK-PLATFORMS MODULE`): after every Generate it picks a site in the tall cluster (clear of the river/slum, slid sideways onto a real street) and builds, in ~27 instanced draw calls:
+  - a colossal tiered **monolith** (246 u, vertical neon spine, giant gears, portal) and a Victorian **clock tower** (four animated dials, gear trains, verdigris spire)
+  - three terraced **plaza decks** at y=14/22/30 that pass around the middle floors of the towers standing in them (glazed shopfronts, link bridges, wrap-around galleries), with grand stairs, stair towers, LED/glass railings, lamps, benches, market stalls, signs, a ribbed tube walkway and a wet reflective deck shader
+  - an **elevated train** (two lit consists) on a lattice-truss viaduct with a station, wrought-iron bowstring bridges, sagging cables and blade signs down the approach canyon
+  - exposed brass/copper/verdigris **pipe runs** with flanges, valves and steam vents, gears/clock dials on towers, and three **airships** with running lights and sweeping volumetric searchlights
+  - `shots` (saved camera coordinates: canyon, skyway, plazaA/B/C, tiers, station, …), `site`, `occupied(x,z)` and `paused` are exposed for other modules
+
+### v0.40
 
 - Added `window.__cityCam.set([px,py,pz],[tx,ty,tz],fov?)` hook so agents and video capture can place the camera exactly (street-level, skyway and rooftop shots).
 
