@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.48)
+## Current State (v0.49)
+
+- **Round-1 fixers A+B merged**:
+  - **Bloom + atmosphere (A)**: self-contained HDR mip-chain bloom (`window.__cityBloom`, no addon download, follows `__cityLOD` tiers, `?bloom=0` to disable); HDR neon/sign/hologram/lantern emissives; analytic exponential height fog with neon-tinted in-scattering replaces the hard-edged mist planes; moon god-ray wedges removed; rain drives a new `uOvercast` sky (lit rain deck, veiled moon, sunset deck); moon raised to 12.5 degrees
+  - **Environment + streets (B)**: the river is now a sunken canal (ground mask, stone embankments with LED lip, rippled reflective water, bridge piers); skyways rebuilt as wet decks with Warren trusses, open balustrades or ribbed glass tubes (merged `bldSkywaySteel`/`bldSkywayGlass`, walkable `B.decks`); puddle-only street reflections; finer people/robots; canyon catenary cables and a new rooftop overlook module (`window.__cityRooftop`, "Rooftop overlook" shot); slum huts, signage and mud ground reworked
+  - **Merge**: building batches combine both sides (A's `sink`/`signs` plus B's `deck`/`truss`/`glass`/`vault`/`rib`); the searchlight cone keeps A's soft falloff and drifting dust, with the fresnel steepened toward B's to hide the cone outline
+
+### v0.48
 
 - **Terrain + waterfalls** (`BEGIN/END TERRAIN MODULE`, `window.__cityTerrain`): the city floor stays flat; around it a seeded heightfield (ridged + fBm noise) of rolling hills fades into the haze, and on one or two sides a 60-150 u escarpment rises in a separately meshed cliff wall with layered strata, blocky joints, ledges, caprock overhangs and caves, with plateau tops overlooking the skyline
   - **Rock shader** (shared MeshStandard + onBeforeCompile): slope-based rock / scree / moss / grass, height-banded strata, wet sheen near the falls, derivative bump detail, soft neon spill from the city plus a moon/sky fill
