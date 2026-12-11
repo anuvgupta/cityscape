@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.43)
+## Current State (v0.44)
+
+- **Facade-aligned window system** (`FACADE` module after `BUILDING_MATERIAL`, merged from the facades branch): windows laid out in each building's own face space (per-vertex `aFac`/`aFacS`), ground-floor band, whole floors below a parapet margin, whole bays between corner piers, floors aligned on all four faces; scaled to the ~1-unit pedestrians
+  - five facade types per building: punched-window apartments, office ribbon windows, industrial brick with arched multi-pane windows, slum sheet-metal shacks (forced inside the slum district), glass curtain wall
+  - coherent lit patterns (noise-zoned warm apartments, cool tubes, neon rooms, TV flicker, failing lamps, curtains/blinds, many dark); lit glass shows a procedural interior, dark glass a sky-tinted fresnel sheen
+  - position-hashed (no `Math.random`), so seeded cities and saved shots are unchanged; works with sunset, freeze and seed tools
+
+### v0.43
 
 - **Production tools** (`window.__cityProd`, merged from the production-tools branch):
   - **Cinema mode**: Cinema button / H hides all UI (brief toast); H, Esc or double-click/tap restores
