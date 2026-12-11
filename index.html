@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.51</div>
+    <div class="title">Cityscape · v0.52</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -526,6 +526,7 @@
       const VERT_PARS = `
 uniform vec3 uFacSlum;
 varying vec3 vFacP; varying vec3 vFacD; varying vec3 vFacN; varying vec4 vFacI; varying float vFacWY;
+varying vec3 vFacWP; varying vec3 vFacT; varying vec3 vFacNW;
 #ifdef USE_INSTANCING
 attribute float aSeed;
 #else
@@ -544,10 +545,20 @@ attribute vec4 aFac; attribute float aFacS;
   if (uFacSlum.z > 0.0 && vFacD.y < 9.5 && distance(modelMatrix[3].xz, uFacSlum.xy) < uFacSlum.z) vFacI.x = 3.0;
   vFacWY = (modelMatrix * vec4(position, 1.0)).y; }
 #endif
-vFacN = normal;`;
+vFacN = normal;
+{ // world-space face frame for the parallax interiors (tangent = +u along the face)
+#ifdef USE_INSTANCING
+  mat4 fcM = modelMatrix * instanceMatrix;
+#else
+  mat4 fcM = modelMatrix;
+#endif
+  vec3 fT0 = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, -sign(normal.x)) : vec3(sign(normal.z), 0.0, 0.0);
+  vFacT = normalize(mat3(fcM) * fT0); vFacNW = normalize(mat3(fcM) * normal);
+  vFacWP = (fcM * vec4(position, 1.0)).xyz; }`;
       const FRAG_PARS = `
 uniform float uFacTime; uniform vec3 uFacSky;
 varying vec3 vFacP; varying vec3 vFacD; varying vec3 vFacN; varying vec4 vFacI; varying float vFacWY;
+varying vec3 vFacWP; varying vec3 vFacT; varying vec3 vFacNW;
 float fcH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float fcN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(fcH(i), fcH(i+vec2(1.,0.)), f.x), mix(fcH(i+vec2(0.,1.)), fcH(i+vec2(1.,1.)), f.x), f.y); }
@@ -582,6 +593,118 @@ float fcShop(vec2 g, vec2 ws, vec2 id) {
   b *= 1.0 - 0.4 * step(fy, 0.07) * step(0.5, row) * step(row, 3.5);
   b += 0.45 * step(0.9, g.y) * step(0.3, fract(g.x * ws.x * 1.3));
   return b * mix(0.55, 1.0, smoothstep(0.0, 0.1, g.y));
+}
+// r2 realism: parallax ("interior mapping") rooms behind every lit pane. The view ray enters the
+// pane at g and is traced through a box room (side walls, floor, ceiling, back wall) plus one
+// furniture cut-out plane part-way in, so rooms have real depth and shift with the camera instead
+// of the old painted noise skyline. kind: 0 home, 1 open-plan office, 2 shop, 3 workshop/loft.
+// rd = (along pane, up, into the wall) in world units; returns a colour multiplier for the lamp.
+vec3 fcInterior(vec2 g, vec2 ws, vec2 id, vec3 rd, float kind, float xo) {
+  float r1 = fcH(id + 3.3), r2 = fcH(id + 8.1), r3 = fcH(id + 13.7), r4 = fcH(id + 21.9);
+  // room box around the pane (units): sill below, a little lintel above, wider for offices/shops
+  float side = kind > 0.5 && kind < 1.5 ? 60.0 : kind > 0.5 ? 2.5 : 0.22 + 0.5 * r3;
+  float x0 = -side - (kind > 0.5 ? 0.0 : 0.3 * r4), x1 = ws.x + side;
+  float y0 = kind > 1.5 && kind < 2.5 ? -0.05 : -0.42, y1 = ws.y + (kind > 0.5 && kind < 1.5 ? 0.12 : 0.2);
+  float D = kind < 0.5 ? 1.1 + 1.1 * r2 : kind < 1.5 ? 4.5 : kind < 2.5 ? 1.9 + 0.6 * r2 : 3.2;
+  vec3 o = vec3(g.x * ws.x, g.y * ws.y, 0.0);
+  vec3 d = normalize(vec3(rd.x, rd.y, max(rd.z, 0.08)));
+  float tx = d.x > 0.0 ? (x1 - o.x) / d.x : (x0 - o.x) / min(d.x, -1e-4);
+  float ty = d.y > 0.0 ? (y1 - o.y) / d.y : (y0 - o.y) / min(d.y, -1e-4);
+  float tz = D / d.z;
+  float t = min(tz, min(tx, ty));
+  vec3 h = o + d * t;
+  // lamp: one warm hotspot per home, ceiling rows for offices/shops
+  vec3 lp = vec3(x0 + (x1 - x0) * (0.25 + 0.5 * r1), y1 - 0.15, D * (0.35 + 0.4 * r2));
+  float lamp = 0.0;
+  vec3 c;
+  if (t == tz) {
+    // back wall: wash from the lamp + wainscot / doorway / picture / shelving
+    vec2 w = vec2((h.x - x0) / (x1 - x0), (h.y - y0) / (y1 - y0));
+    c = vec3(0.55 + 0.25 * w.y);
+    if (kind < 0.5) {
+      float px = 0.2 + 0.5 * r3;
+      float pic = fcBox(w.x, px, px + 0.18 + 0.1 * r4, 0.01) * fcBox(w.y, 0.55, 0.78, 0.01);
+      float dr = fcBox(w.x, 0.78 - 0.5 * r1, 0.95 - 0.5 * r1, 0.01) * step(w.y, 0.82) * step(0.55, r4);
+      c *= 1.0 - 0.45 * pic - 0.55 * dr;
+      c += vec3(0.25, 0.12, 0.05) * pic * step(0.5, r2);
+      c *= 1.0 - 0.18 * step(w.y, 0.28);                                     // wainscot
+    } else if (kind < 1.5) {
+      float wx = (h.x + xo) * 0.25;
+      c = vec3(0.32 + 0.12 * step(0.5, fract(wx * 1.5 + r1)));              // far partitions / cores
+      c *= 1.0 - 0.6 * step(0.8, fract(wx * 0.2 + r2)) * step(w.y, 0.85);   // lift core
+    } else if (kind < 2.5) {
+      float sy = w.y * 5.0; float row = floor(sy); float fy = sy - row;
+      float ux = h.x - x0;
+      float item = fcH(vec2(floor(ux * 9.0), row) + id);
+      float stock = step(fy, 0.18 + 0.55 * item) * step(1.0, row) * step(row, 3.5) * step(0.12, item) * step(0.12, fract(ux * 9.0));
+      vec3 sc = mix(mix(vec3(0.9, 0.28, 0.22), vec3(0.25, 0.55, 0.9), fcH(vec2(floor(ux * 9.0), row + 5.0) + id)), vec3(0.85, 0.75, 0.35), step(0.8, fcH(vec2(floor(ux * 3.0), row + 9.0) + id)));
+      c = vec3(0.42) * (0.8 + 0.2 * w.y);
+      c = mix(c, sc * (0.35 + 0.3 * item), stock);
+      c *= 1.0 - 0.75 * step(fy, 0.06) * step(1.0, row) * step(row, 4.0);                   // shelf lips
+      c *= 1.0 - 0.6 * step(0.94, fract(ux * 0.8 + r1));                                     // uprights
+      c = mix(c, vec3(1.3, 1.15, 0.9), step(4.0, row) * fcBox(fy, 0.3, 0.75, 0.02) * step(0.4, fract(ux * 0.5 + r3)));   // header lightbox
+    } else {
+      float pn = step(0.5, fract(w.x * 3.0 + 0.5 * r2)) * step(0.35, w.y);  // big loft panes / tool wall
+      c = vec3(0.30 + 0.15 * pn);
+    }
+    c *= 0.55 + 0.45 * exp(-dot(h.xy - lp.xy, h.xy - lp.xy) * 0.9);
+  } else if (t == ty) {
+    if (d.y < 0.0) {                                                          // floor
+      c = vec3(kind > 1.5 && kind < 2.5 ? 0.42 : 0.24);
+      if (kind < 0.5) c *= 1.0 - 0.35 * fcBox(h.x, x0 + 0.2, x1 - 0.2, 0.02) * fcBox(h.z, 0.3, D - 0.25, 0.02) * step(0.4, r1);   // rug
+      if (kind > 0.5 && kind < 1.5) c *= 0.8 + 0.2 * step(0.5, fract((h.x + xo) * 1.6));        // carpet tiles
+      c += 0.35 * exp(-dot(h.xz - lp.xz, h.xz - lp.xz) * 1.4);
+    } else {                                                                   // ceiling
+      c = vec3(0.42);
+      if (kind > 0.5) {
+        vec2 q = vec2(fract((h.x + xo) * 0.55 + r1), fract(h.z * 0.6));
+        lamp = fcBox(q.x, 0.15, 0.85, 0.02) * fcBox(q.y, 0.42, 0.58, 0.03);
+        c = mix(c * (0.7 + 0.3 * step(0.5, fract(h.x * 1.1 + h.z * 0.0))), vec3(2.2), lamp);
+      } else {
+        vec2 q = h.xz - lp.xz;
+        lamp = exp(-dot(q, q) * 18.0);
+        c = c * (0.5 + 0.6 * exp(-dot(q, q) * 0.9)) + vec3(2.0) * lamp;
+      }
+    }
+  } else {                                                                     // side walls
+    c = vec3(0.40) * (0.65 + 0.35 * exp(-abs(h.z - lp.z) * 0.8)) * (0.7 + 0.3 * (h.y - y0) / (y1 - y0));
+    if (kind < 0.5) c *= 1.0 - 0.4 * fcBox(h.z, D * 0.2, D * 0.2 + 0.5, 0.02) * fcBox(h.y, y0, y0 + 0.9 + 0.5 * r4, 0.02) * step(0.45, r3);   // wardrobe
+  }
+  // furniture cut-out plane part-way into the room (sofa / desk row + monitors / counter / bench)
+  float fz = kind < 0.5 ? D * (0.45 + 0.2 * r4) : kind < 1.5 ? 0.9 + 0.6 * r3 : kind < 2.5 ? 0.85 : 1.2;
+  float tf = fz / d.z;
+  if (tf < t) {
+    vec3 f = o + d * tf;
+    float fx = f.x + xo, fy = f.y - y0;
+    float m = 0.0, glowM = 0.0;
+    if (kind < 0.5) {
+      float sx = x0 + (x1 - x0) * (0.15 + 0.3 * r1);
+      m = fcBox(fx, sx, sx + 0.7 + 0.4 * r2, 0.01) * step(fy, 0.26 + 0.12 * step(fx, sx + 0.12));   // sofa + arm
+      if (r3 > 0.8) { float px = x0 + (x1 - x0) * (0.55 + 0.3 * r2);                                  // a figure
+        float hd = length(vec2(fx - px, fy - 1.02) * vec2(1.0, 0.85)) - 0.085;
+        m = max(m, max(step(hd, 0.0), fcBox(fx - px, -0.12 + 0.05 * fy, 0.12 - 0.05 * fy, 0.01) * step(fy, 0.92) * step(0.0, fy))); }
+      if (r4 < 0.3) { float px = x1 - 0.35; m = max(m, step(length(vec2((fx - px) * 1.3, fy - 0.55 - 0.15 * r1)), 0.22) + fcBox(fx - px, -0.03, 0.03, 0.01) * step(fy, 0.5)); }  // plant
+    } else if (kind < 1.5) {
+      float dsk = step(fy, 0.42) * step(0.36, fy);
+      float leg = step(fy, 0.38) * step(0.82, fract(fx * 1.4 + r2));
+      float scr = fcBox(fract(fx * 1.4 + r2), 0.25, 0.55, 0.02) * fcBox(fy, 0.46, 0.68, 0.01) * step(0.35, fcH(vec2(floor(fx * 1.4 + r2), id.y)));
+      float prt = step(fy, 0.62) * step(0.58, fy);
+      m = max(max(dsk, leg), max(scr, prt * 0.6));
+      glowM = scr;
+    } else if (kind < 2.5) {
+      m = step(fy, 0.42) * step(0.55, fract(fx * 0.35 + r1) + 0.35);                        // counters / display tables
+      float px = fx - (0.4 + 1.2 * r2);                                                         // a shopper
+      if (r4 > 0.45) m = max(m, max(step(length(vec2(px, fy - 1.0) * vec2(1.0, 0.85)), 0.085), fcBox(px, -0.13 + 0.04 * fy, 0.13 - 0.04 * fy, 0.01) * step(fy, 0.9)));
+    } else {
+      m = fcBox(fract(fx * 0.4 + r1), 0.1, 0.6, 0.02) * step(fy, 0.5 + 0.6 * step(0.5, fcH(vec2(floor(fx * 0.4 + r1), 3.0) + id)));
+    }
+    vec3 fcol = vec3(0.08) + vec3(0.06) * smoothstep(0.0, 0.5, fy);
+    vec3 scrC = mix(vec3(0.35, 0.7, 1.4), vec3(1.2, 1.0, 0.7), step(0.6, r1)) * 1.4;
+    c = mix(c, mix(fcol, scrC, glowM), clamp(m, 0.0, 1.0));
+  }
+  // depth falloff: deep offices dim toward the core, shallow rooms stay bright
+  c *= mix(1.0, exp(-t * 0.16), step(0.5, kind));
+  return c * 1.15;
 }`;
       const FRAG_MAIN = `
 vec3 facGlow = vec3(0.0); float facRough = 0.86; float facMetal = 0.03;
@@ -612,6 +735,11 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     float ax = min(fwidth(u), 0.6) * 0.75 + 0.002, ay = min(fwidth(y), 0.6) * 0.75 + 0.002;
     float aa = max(ax, ay);
     float fres = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
+    vec3 fcV = normalize(vFacWP - cameraPosition);
+    vec3 fcTW = normalize(vFacT), fcNW = normalize(vFacNW);
+    vec3 rdI = vec3(dot(fcV, fcTW), dot(fcV, normalize(cross(fcNW, fcTW))), -dot(fcV, fcNW));
+    rdI.y = sign(rdI.y + 1e-5) * abs(fcV.y);                      // world up (faces are vertical)
+    vec3 ish = vec3(1.0);
 
     // ── per-type module: floor height, bay width, corner pier, parapet margin ──
     float fh, bay, cm, top;
@@ -701,7 +829,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         float panes = max(floor((sw - 0.32) / 0.85), 1.0);
         float pm = abs(fract(g.x * panes) - 0.5) * (sw - 0.32) / panes;
         frm = max(1.0 - smoothstep(0.02, 0.02 + ax, (0.5 * (sw - 0.32) / panes) - pm), fcLine(yy - 1.3, 0.018, ay / k)) * detail;
-        float inter = mix(0.6, fcShop(g, vec2(sw - 0.32, 1.38), vec2(sc, 1.0) + so), detail);
+        vec3 inter = (detail > 0.002 ? mix(vec3(0.6), fcInterior(g, vec2(sw - 0.32, 1.38) * k, vec2(sc, 1.0) + so, rdI, 2.0, 0.0), detail) : vec3(0.6));
         lit = 1.0; lc = mix(vec3(1.0, 0.80, 0.58), shopC, 0.6) * inter * (0.62 + 0.2 * kh2);
         // fascia sign: a backlit box with dark lettering
         float sgw = (0.22 + 0.14 * kh2) * sw;
@@ -775,7 +903,8 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         float folds = mix(1.0, 0.78 + 0.22 * sin(g.x * 42.0 + h1 * 6.0), micro);
         vec3 curT = mix(vec3(1.0, 0.75, 0.5), vec3(0.75, 0.6, 0.85), step(0.6, h4));
         lc = mix(lc, lc * curT * 0.5 * folds, cur * detail + 0.3 * cur * (1.0 - detail));
-        shade *= mix(0.72, fcRoom(g, vec2(ww, y1 - y0), cell), detail);
+        ish = (detail > 0.002 ? mix(vec3(0.72), fcInterior(g, vec2(ww, y1 - y0), cell, rdI, 0.0, 0.0), detail) : vec3(0.72));
+        ish = mix(ish, vec3(0.8), cur * detail);                                  // drawn curtains hide the room
       } else if (type < 1.5) {
         // ── offices: continuous ribbon windows, whole floors lit ──
         float y0 = 0.62, y1 = min(fhh - 0.2, y0 + 1.12);
@@ -787,7 +916,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         float span = fcN(vec2(col * 0.23, fl * 3.7) + so);                                       // lit wing of a floor
         lit = floorLit > 0.5 ? step(0.06, h1) * step(0.3, span) : step(h1, 0.05);
         lc = (hf2 > 0.25 ? vec3(0.55, 0.78, 1.0) : vec3(1.0, 0.76, 0.48)) * (0.62 + 0.22 * h2);
-        shade *= mix(0.62, fcOffice(g, vec2(bw, y1 - y0), cell), detail);
+        ish = (detail > 0.002 ? mix(vec3(0.62), fcInterior(g, vec2(bw, y1 - y0), vec2(fl, 0.0) + so, rdI, 1.0, col * bw), detail) : vec3(0.62));
         if (h3 > 0.62) { float bl = 0.2 + 0.7 * h4; shade *= mix(1.0, 0.45, step(1.0 - bl, g.y) * detail); }   // blinds
         // spandrel panel seam + shadow gap at the floor line
         alb *= 1.0 - 0.45 * detail * fcLine(yw - 0.02, 0.03, ay);
@@ -810,7 +939,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         lc = hB2 > 0.75 ? vec3(0.55, 0.95, 0.62) : mix(vec3(1.0, 0.50, 0.16), vec3(1.0, 0.68, 0.34), h2);
         lc *= (0.4 + 0.5 * h4) * mix(0.62, 0.45 + 0.75 * pane, detail);                          // dirty / painted-over panes
         if (h3 < 0.07) lc *= 0.55 + 0.45 * step(0.3, fcH(vec2(floor(uFacTime * 11.0), h1 * 53.0)));   // failing lamp
-        shade *= mix(1.0, 0.7 + 0.4 * g.y, detail);
+        ish = (detail > 0.002 ? mix(vec3(0.75), fcInterior(g, vec2(2.0 * r, yc + r - y0), cell, rdI, 3.0, 0.0), detail) : vec3(0.75));
       } else if (slum) {
         // ── slum shack: the odd small barred window ──
         float has = step(h1, 0.36);
@@ -833,7 +962,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         float zone = fcN(vec2(col * 0.21, fl * 0.33) + so);
         lit = step(h1, mix(0.03, 0.8, smoothstep(0.42, 0.66, zone * 0.55 + hf * 0.45)));
         lc = (hf2 > 0.3 ? vec3(0.50, 0.75, 1.0) : vec3(1.0, 0.74, 0.46)) * (0.5 + 0.28 * h2);
-        shade *= mix(0.6, fcOffice(g, vec2(bw, y1 - y0), cell), detail);
+        ish = (detail > 0.002 ? mix(vec3(0.6), fcInterior(g, vec2(bw, y1 - y0), vec2(fl, 0.0) + so, rdI, 1.0, col * bw), detail) : vec3(0.6));
         if (h3 > 0.7) { float bl = 0.2 + 0.6 * h4; shade *= mix(1.0, 0.5, step(1.0 - bl, g.y) * detail); }
       }
     }
@@ -862,7 +991,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // ── compose glass ──
     float glassC = win * (1.0 - frm);
     alb = mix(alb, fa, win * frm);
-    lc *= lit * shade;
+    lc *= lit * shade * ish;
     alb = mix(alb, vec3(0.012, 0.016, 0.024) + lc * 0.08, glassC);
     rough = mix(rough, 0.12, glassC); metal = mix(metal, 0.0, glassC);
     glow += lc * glassC;
@@ -891,7 +1020,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       }
       function apply(mat) {
         mat.onBeforeCompile = patch;
-        mat.customProgramCacheKey = () => 'facadeV1';
+        mat.customProgramCacheKey = () => 'facadeV2';
         return mat;
       }
       function update(t) {
@@ -4891,6 +5020,9 @@ void main() {
                 float r = length(vW.xz - uCenter) / uRadius;
                 float edge = 1.0 - smoothstep(0.7, 1.0, r);
                 vec3 c = mix(uColor * 0.6, uColor * 1.4, n);
+                // r2 realism: no hard slab near the lens or when the camera skims the layer height
+                float camD = length(vW - cameraPosition);
+                edge *= smoothstep(4.0, 38.0, camD) * smoothstep(0.4, 3.0, abs(cameraPosition.y - vW.y));
                 gl_FragColor = vec4(c, m * uAlpha * edge);
               }
             `,
@@ -5351,6 +5483,112 @@ void main() {
         if (blink) g.aBlink.setXYZ(i, blink[0], blink[1], blink[2]); else g.aBlink.setXYZ(i, 0, 0, 0);
       }
 
+      // r2 realism: shared LED-screen ad content (portrait / product / calligraphy / motion graphic),
+      // brush-stroke pseudo-kanji with round caps (SDF strokes, AA) and a round-LED pixel matrix
+      // that only resolves up close. Exposure is capped so screens bloom as light, not white blobs.
+      const AD_GLSL = window.__cityAdGLSL = `
+float adH(float n){ return fract(sin(n * 91.3458) * 47453.5453); }
+float adSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0); return length(pa - ba * h); }
+float adGlyph(vec2 f, float id, float w){
+  vec2 p = (f - 0.5) / 0.66 + 0.5;
+  if (p.x < -0.2 || p.x > 1.2 || p.y < -0.2 || p.y > 1.2) return 0.0;
+  float d = 1e3;
+  // radical frame: a long spine (vertical or horizontal) or an enclosing box side
+  float fk = adH(id * 1.9 + 0.3);
+  if (fk < 0.35) d = adSeg(p, vec2(0.33 + 0.34 * step(0.5, adH(id + 5.0)), 0.0), vec2(0.33 + 0.34 * step(0.5, adH(id + 5.0)), 1.0));
+  else if (fk < 0.6) d = min(adSeg(p, vec2(0.0, 0.9), vec2(1.0, 0.9)), adSeg(p, vec2(0.0, 0.9), vec2(0.0, 0.1)));
+  else if (fk < 0.8) d = min(adSeg(p, vec2(0.05, 0.5), vec2(0.95, 0.5)), adSeg(p, vec2(0.5, 1.0), vec2(0.5, 0.15)));
+  float n = 6.0 + floor(adH(id + 0.7) * 4.0);
+  for (int i = 0; i < 9; i++) {
+    if (float(i) >= n) break;
+    float fi = float(i) * 1.31 + id * 7.13;
+    float k = adH(fi * 1.7);
+    vec2 a = floor(vec2(adH(fi * 2.3), adH(fi * 3.1)) * 4.999) / 4.0;
+    float len = (1.0 + floor(adH(fi * 5.7) * 2.999)) / 4.0 * (adH(fi * 8.3) > 0.5 ? 1.0 : -1.0);
+    vec2 b;
+    if (k < 0.45) b = vec2(clamp(a.x + len, 0.0, 1.0), a.y);                       // horizontal
+    else if (k < 0.78) b = vec2(a.x, clamp(a.y + len, 0.0, 1.0));                  // vertical
+    else if (k < 0.92) b = a + vec2(sign(len) * 0.22, -0.3);                        // sweep / hook
+    else b = a + vec2(0.07, -0.07);                                                 // dot
+    if (dot(b - a, b - a) < 0.004) b = a + vec2(0.07, -0.07);
+    d = min(d, adSeg(p, a, b));
+  }
+  float aa = max(fwidth(d), 1e-4) * 0.8;
+  return 1.0 - smoothstep(w - aa, w + aa, d);
+}
+vec3 adContent(vec2 uv, float asp, float seed, float t, vec3 cA, vec3 cB){
+  float m = floor(adH(seed * 3.3 + 0.1) * 4.0);
+  // ads cycle: every ~9 s a new spot (mode + seed) with a short dip
+  float cyc = floor(t / 9.0 + adH(seed) * 9.0); float ct = fract(t / 9.0 + adH(seed) * 9.0);
+  float sd = seed + cyc * 1.618;
+  m = mod(m + cyc, 4.0);
+  vec2 p = vec2(uv.x, uv.y * asp);
+  vec3 bg = mix(cA * 0.06, cB * 0.22, smoothstep(0.0, asp, p.y));
+  vec2 bc = vec2(0.5 + 0.3 * sin(t * 0.2 + sd), asp * (0.5 + 0.25 * cos(t * 0.17 + sd)));
+  bg += cA * 0.22 * exp(-3.5 * length(p - bc));
+  vec3 col = bg;
+  vec3 ink = mix(vec3(1.0, 0.94, 0.86), cB, 0.3);
+  float gm = 0.0;
+  if (m < 0.5) {                                   // fashion / idol portrait, key + rim lit
+    vec2 c = p - vec2(0.42 + 0.1 * adH(sd), asp * 0.36);
+    float head = length((c - vec2(0.0, 0.33)) * vec2(1.0, 0.8)) - 0.15;
+    float hair = length((c - vec2(-0.02, 0.37)) * vec2(0.95, 0.85)) - 0.175;
+    float neck = max(abs(c.x) - 0.055, abs(c.y - 0.15) - 0.09);
+    float shd = length((c - vec2(0.0, -0.08)) * vec2(0.62, 1.0)) - 0.24;
+    float body = min(min(head, hair), min(neck, shd));
+    float ins = 1.0 - smoothstep(-0.006, 0.006, body);
+    float lx = clamp(0.5 + c.x * 2.2, 0.0, 1.0);
+    vec3 skin = mix(vec3(0.22, 0.12, 0.16), vec3(0.95, 0.72, 0.64), lx);
+    vec3 fig = c.y > 0.06 ? skin : mix(cB * 0.25, cB * 0.7, lx);
+    fig = mix(fig, mix(vec3(0.03, 0.02, 0.04), cA * 0.4, lx * 0.5), (1.0 - smoothstep(-0.004, 0.004, hair)) * step(head, 0.012) * step(0.0, hair - head + 0.03) );
+    fig += cA * smoothstep(-0.035, 0.0, body) * 0.9;
+    col = mix(bg, fig, ins);
+  } else if (m < 1.5) {                            // product shot: can / bottle on a light burst
+    vec2 c = p - vec2(0.42, asp * 0.42);
+    float rays = 0.5 + 0.5 * sin(atan(c.y, c.x) * 14.0 + t * 0.4);
+    col += cB * 0.16 * rays * exp(-length(c) * 2.2);
+    vec2 q = abs(c) - vec2(0.13, 0.28); float can = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.035;
+    float ins = 1.0 - smoothstep(-0.004, 0.004, can);
+    float cx = c.x / 0.165;
+    vec3 cc = cA * (0.25 + 0.55 * (1.0 - cx * cx)) + vec3(0.95) * exp(-pow((cx + 0.45) * 5.0, 2.0)) * 0.8;
+    cc = mix(cc, cB * 0.9 + 0.1, step(abs(c.y - 0.04), 0.07));
+    col = mix(col, cc, ins);
+  } else if (m < 2.5) {                            // calligraphy: big brush glyph column, light sweep
+    float rows = max(floor(asp / 0.5 + 0.5), 1.0);
+    vec2 g = vec2((p.x - 0.12) / 0.62, (asp - p.y) / asp * rows);
+    if (g.x > 0.0 && g.x < 1.0) gm = adGlyph(vec2(g.x, 1.0 - fract(g.y)), floor(g.y) + sd * 13.0, 0.07);
+    col = mix(col, cB * 0.15, 0.4);
+  } else {                                         // motion graphic: flowing ribbons + logo ring
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      float y0 = asp * (0.3 + 0.17 * fi) + sin(p.x * (5.0 + fi * 2.0) + t * (0.7 + 0.3 * fi) + sd) * 0.07;
+      col += mix(cA, cB, fi * 0.5) * exp(-abs(p.y - y0) * 26.0) * 0.6;
+    }
+    vec2 c = p - vec2(0.5, asp * 0.78);
+    col += cB * smoothstep(0.012, 0.0, abs(length(c) - 0.12)) * 0.9;
+  }
+  // side caption column (small glyphs) + bottom brand strip with a ticker
+  if (m < 1.5 || m > 2.5) {
+    float rows = floor(asp / 0.13);
+    vec2 g = vec2((p.x - 0.8) / 0.13, (asp * 0.95 - p.y) / 0.13);
+    if (g.x > 0.0 && g.x < 1.0 && g.y > 0.0 && g.y < min(rows * 0.7, 6.0)) gm = adGlyph(vec2(g.x, 1.0 - fract(g.y)), floor(g.y) + sd * 7.0, 0.075);
+  }
+  float strip = step(p.y, asp * 0.09);
+  col = mix(col, cA * 0.08, strip * 0.85);
+  vec2 tg = vec2((p.x + t * 0.25) / 0.07, p.y / (asp * 0.09));
+  float tk = strip * adGlyph(vec2(fract(tg.x), clamp(tg.y, 0.0, 1.0)), floor(tg.x) + sd, 0.08) * step(0.25, adH(floor(tg.x) + sd));
+  col = mix(col, ink, max(gm, tk * 0.85));
+  col *= smoothstep(0.0, 0.04, ct) * smoothstep(1.0, 0.97, ct) * 0.85 + 0.15;   // spot change dip
+  return col;
+}
+// round LED pixel matrix: resolves only when a pixel spans a few screen pixels
+float adLED(vec2 uv, float asp, float n){
+  vec2 px = vec2(uv.x * n, uv.y * n * asp);
+  vec2 f = fract(px) - 0.5;
+  float aa = clamp(1.0 - max(fwidth(px.x), fwidth(px.y)) * 2.5, 0.0, 1.0);
+  float led = smoothstep(0.48, 0.3, length(f));
+  return mix(1.0, 0.25 + 1.1 * led, aa);
+}`;
       // ── Neon billboard material (instanced; one quad = panel + halo) ─
       // aB: x pattern, y seed, z panel fraction of quad, w aspect (h/w); aCA/aCB: colours
       // Blending ONE / ONE_MINUS_SRC_ALPHA: panel pixels (a=1) replace, halo pixels (a=0) add.
@@ -5373,6 +5611,7 @@ void main() {
           varying vec2 vUv; varying vec4 vB; varying vec3 vA; varying vec3 vC;
           ${GLSL_HASH}
           ${GLSL_FOG}
+          ${AD_GLSL}
           // stroke-built pseudo glyph (kanji / devanagari / cyrillic-ish blocks)
           float glyph(vec2 f, float id){
             f = (f - 0.17) / 0.66;
@@ -5414,7 +5653,9 @@ void main() {
             }
             vec2 p = vec2(q.x, q.y * asp);                        // panel-width units
             vec3 col;
-            if (pat < 0.5) {                                      // scrolling diagonal stripes + chevrons
+            if (pat < 1.5 || (pat > 2.5 && pat < 3.5)) {          // r2: real ad spots instead of stripes / colour cells / rings
+              col = adContent(q, asp, seed * 7.0 + pat, t, vA, vC) * 1.15;
+            } else if (pat < 0.5) {                               // (legacy) scrolling diagonal stripes + chevrons
               float s = fract((p.x + p.y) * 2.2 - t * 0.7 + seed);
               float band = step(0.5, s);
               col = mix(vA * 0.9, vC, band);
@@ -5435,16 +5676,15 @@ void main() {
               float sweep = smoothstep(0.12, 0.0, abs(fract(q.x + q.y * 0.3 - t * 0.35 + seed) - 0.5));
               col += sweep * 0.35;
             } else if (pat < 2.5) {                               // vertical foreign-glyph columns
-              float cols = asp > 1.2 ? 2.0 : 4.0;
-              float rows = floor(cols * asp + 0.5);
-              float speed = 0.35 + eh11(seed * 5.0) * 0.6;
+              float cols = asp > 1.2 ? 1.0 : 2.0;
+              float rows = floor(cols * asp * 1.1 + 0.5);
+              float speed = (0.35 + eh11(seed * 5.0) * 0.6) * step(0.5, eh11(seed * 2.9)) * 0.5;
               vec2 g = vec2(q.x * cols, q.y * rows + t * speed * (mod(floor(q.x * cols), 2.0) * 2.0 - 1.0));
               vec2 cell = floor(g);
-              float gm = glyph(fract(g), eh21(cell + seed * 13.0) * 97.0);
-              col = vA * 0.7 + vA * 0.3 * (1.0 - abs(q.x - 0.5) * 2.0);
+              float gm = adGlyph(fract(g), eh21(cell + seed * 13.0) * 97.0, 0.062);
+              col = vA * 0.07 + vA * 0.1 * (1.0 - abs(q.x - 0.5) * 2.0);
               float colLine = smoothstep(0.03, 0.0, abs(fract(q.x * cols) - 1.0) ) ;
-              col = mix(col, vec3(1.0, 0.96, 0.92), gm);
-              col = mix(col, vC, gm * 0.35);
+              col = mix(col, mix(vec3(1.0, 0.95, 0.9), vA, 0.45) * 1.25, gm);
               col += vC * colLine * 0.6;
             } else if (pat < 3.5) {                               // abstract logo: pulsing rings + ticker
               vec2 c = p - vec2(0.5, asp * 0.62);
@@ -5463,8 +5703,8 @@ void main() {
               float rows = 2.0;
               vec2 g = vec2(p.x * 2.4 / (asp * rows) * rows - t * (0.8 + eh11(seed) * 0.8), q.y * rows);
               vec2 cell = floor(g);
-              float gm = glyph(fract(g), eh21(cell + seed * 7.0) * 61.0);
-              col = mix(vA * 0.7, vec3(1.0, 0.97, 0.92), gm);
+              float gm = adGlyph(fract(g), eh21(cell + seed * 7.0) * 61.0, 0.08);
+              col = mix(vA * 0.3, mix(vec3(1.0, 0.95, 0.9), vC, 0.25), gm);
               col = mix(col, vC, gm * step(1.0, cell.y) * 0.6);
             }
             // bright neon-tube frame
@@ -5473,7 +5713,8 @@ void main() {
             float sl = q.y * 70.0 * asp;                              // LED scanlines, faded out when sub-pixel
             float slAA = clamp(1.0 - fwidth(sl) * 1.5, 0.0, 1.0);
             col *= 1.0 - 0.16 * slAA * (0.5 + 0.5 * sin(sl * 6.2832));
-            col *= 1.18;
+            col *= adLED(q, asp, 90.0);
+            col *= 1.05;
             col *= fl;
             #ifdef USE_FOG
               col = mix(col, fogColor, fogF * 0.55);
@@ -6240,7 +6481,7 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
       const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.38, envMapIntensity: 1.6 });
       gearMat.onBeforeCompile = (sh) => {
-        rimPatch(sh, 0.32, 0.06);
+        rimPatch(sh, 0.22, 0.05);
         sh.uniforms.uTime = uTime;
         // realism r1: shading in the gear's own (pre-spin) frame so wear rotates with it:
         // lathe-turned rings on the faces, polished tooth flanks, oil-black grime in the roots and
@@ -6268,21 +6509,29 @@ float gTurn = 0.93 + 0.07 * sin(gR * 420.0 + gNz * 6.0);
 float gRoot = smoothstep(0.9, 0.85, gR) * step(0.83, gR);
 float gGrime = clamp(smoothstep(0.38, 0.22, gR) * 0.6 * step(vGp, 2.5) + gRoot * 0.8 + smoothstep(0.55, 0.8, gF(vGl.xy * 3.0 + vGs + 9.0)) * 0.5, 0.0, 1.0);
 float gVerd = smoothstep(0.58, 0.78, gF(vGl.xy * 2.4 - vGs)) * (vGp > 1.5 && vGp < 2.5 ? 1.0 : 0.35) * gFace;
-float gWorn = (1.0 - gFace) * step(0.94, gR) + step(0.5, vGp - 3.0) * 0.0;
-vec3 gAlb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.72) * 0.72;
+float gWorn = (1.0 - gFace) * step(0.9, gR) + gFace * smoothstep(0.955, 0.99, gR) * 0.6;
+vec3 gAlb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.9) * 0.95;
 float gRiv = gFace * step(0.74, gR) * step(gR, 0.79) * smoothstep(0.35, 0.2, length(vec2(fract(gA * 24.0 / 6.2832) - 0.5, (gR - 0.765) * 40.0)));
 vec3 gBase = gAlb * mix(1.0, gTurn, gFace) * (0.78 + 0.4 * gNz) * (1.0 + gRiv * 0.6);
 gBase = mix(gBase, gBase * 0.18 + vec3(0.012, 0.01, 0.008), gGrime);
 gBase = mix(gBase, vec3(0.16, 0.36, 0.30) * (0.6 + 0.6 * gNz), gVerd);
-gBase = mix(gBase, diffuseColor.rgb * 1.15 + vec3(0.05, 0.035, 0.0), gWorn * 0.8);
+gBase = mix(gBase, diffuseColor.rgb * 1.5 + vec3(0.08, 0.055, 0.01), gWorn * 0.85);
 if (vGp > 3.5) gBase *= 0.55;
 diffuseColor.rgb = gBase;`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = clamp(roughnessFactor * (0.8 + 0.5 * gNz) + gGrime * 0.45 + gVerd * 0.5 - gWorn * 0.15, 0.12, 1.0);`)
           .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`);
+metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`)
+          // r2 realism: polished brass catches a warm horizon band of city light and a cool sky sheen
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 gV = normalize(vViewPosition); vec3 gWN = inverseTransformDirection(normal, viewMatrix);
+  vec3 gWR = reflect(-inverseTransformDirection(gV, viewMatrix), gWN);
+  float gBand = exp(-pow((gWR.y - 0.12) * 4.0, 2.0)) * (0.7 + 0.3 * sin(atan(gWR.z, gWR.x) * 5.0));
+  float gTop = smoothstep(0.45, 1.0, gWR.y);
+  vec3 gRefl = vec3(1.0, 0.8, 0.5) * gBand * 0.6 + vec3(0.4, 0.6, 1.0) * gTop * 0.25;
+  totalEmissiveRadiance += diffuseColor.rgb * gRefl * (1.0 - roughnessFactor) * 2.0 * (1.0 - gGrime * 0.85) * (1.0 - gVerd); }`);
       };
-      gearMat.customProgramCacheKey = () => 'spGear';
+      gearMat.customProgramCacheKey = () => 'spGear2';
 
       // Deck: wet paving on top (tiles, puddles, LED inlays, lamp pools, smeared neon
       // reflections), beam grid + light fixtures underneath, LED nosing on the sides.
@@ -6401,7 +6650,7 @@ vSpL = position * vSpD;`);
           .replace('#include <common>', `#include <common>
 varying vec3 vSpW; varying vec3 vSpWN; varying vec3 vSpL; varying vec3 vSpD;
 ${GLSL_HASH}`)
-          .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec3 spGlow = vec3(0.0);
+          .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec3 spGlow = vec3(0.0); float spRough = -1.0;
 vec4 diffuseColor = vec4( diffuse, opacity );
 vec3 spAn = abs(vSpWN);
 if (spAn.y < 0.5) {
@@ -6417,32 +6666,47 @@ if (spAn.y < 0.5) {
   float pil = step(0.5, mod(cid.x, 7.0)) * step(cid.x, nCol - 1.5);
   float fl = mod(cid.y, 16.0);
   float band = step(1.5, fl) * step(cid.y, nRow - 1.5);
-  float zone = spNoise(vec2(cid.x * 0.09 + side, cid.y * 0.045));
+  // r2 realism: an arcology, not a scatter of coloured squares. Whole floors are lit or dark
+  // (with runs along each floor), interiors are pale office white / warm with only the odd
+  // neon-washed floor, ribbon glazing between thin mullions, steel spandrels with panel seams.
+  float fz = spNoise(vec2(side * 1.3, cid.y * 0.21)) * 0.65 + spHash(vec2(cid.y, side + 7.0)) * 0.35;
+  float run = spNoise(vec2(cid.x * 0.13 + cid.y * 3.7, cid.y * 0.5 + side));
   float zone2 = spNoise(vec2(floor(cid.x / 7.0) * 1.9 + side * 3.0, floor(cid.y / 4.0) * 1.7));
-  float litP = mix(0.10, 0.85, smoothstep(0.3, 0.68, zone)) * mix(0.35, 1.0, zone2);
+  float litP = mix(0.02, 0.97, smoothstep(0.38, 0.62, fz)) * mix(0.25, 1.0, smoothstep(0.25, 0.6, run)) * mix(0.6, 1.0, zone2);
   float h1 = spHash(cid + side); float h2 = spHash(cid * 1.7 + 3.1 + side);
+  float hf = spHash(vec2(cid.y * 1.37, side + 2.0));
   float hy = clamp(sy / 250.0, 0.0, 1.0);
   vec3 wc = mix(vec3(0.0, 0.85, 1.0), vec3(0.55, 0.3, 1.0), smoothstep(0.08, 0.45, hy));
   wc = mix(wc, vec3(1.0, 0.2, 0.55), smoothstep(0.42, 0.9, hy));
-  vec3 wcol = mix(wc, vec3(1.0, 0.72, 0.38), step(0.8, h2));
-  float inW = step(0.18, cp.x) * step(cp.x, 0.82) * step(0.25, cp.y) * step(cp.y, 0.8);
+  vec3 wcol = hf < 0.55 ? vec3(0.62, 0.80, 1.0) : hf < 0.86 ? vec3(1.0, 0.80, 0.55) : wc;
+  wcol *= 0.8 + 0.3 * h2;
+  float inW = step(0.06, cp.x) * step(cp.x, 0.94) * step(0.28, cp.y) * step(cp.y, 0.9);
   float aa = clamp(1.0 - max(fwidth(cuv.x), fwidth(cuv.y)) * 1.1, 0.0, 1.0);
   float open = pil * band;
   float lit = inW * step(h1, litP);
-  float mull = 1.0 - 0.75 * step(abs(cp.x - 0.5), 0.025) - 0.6 * step(abs(cp.y - 0.66), 0.022);
-  float blind = mix(1.0, 0.55 + 0.45 * step(0.5, fract(cp.y * 14.0)), step(0.62, h1 * 1.7 - floor(h1 * 1.7)) * step(cp.y, 0.66));
-  float ceil = 0.75 + 0.45 * smoothstep(0.25, 0.8, cp.y);
-  vec3 g = wcol * (0.45 + 0.85 * h2) * lit * mix(1.0, mull * blind * ceil, aa);
-  vec3 gMean = wc * litP * 0.26;
+  float mull = 1.0 - 0.8 * step(abs(cp.x - 0.5), 0.02);
+  float blind = mix(1.0, 0.55 + 0.45 * step(0.5, fract(cp.y * 14.0)), step(0.7, h2) * step(cp.y, 0.7));
+  float ceil = 0.6 + 0.7 * smoothstep(0.55, 0.88, cp.y) * (0.5 + 0.5 * step(0.4, fract(cuv.x * 0.5)));   // ceiling luminaires
+  float dsk = 1.0 - 0.45 * step(cp.y, 0.45);                                                              // desks / sills
+  vec3 g = wcol * (0.55 + 0.6 * h2) * lit * mix(1.0, mull * blind * ceil * dsk, aa);
+  vec3 gMean = wcol * litP * 0.3;
   spGlow = mix(gMean, g, aa) * open;
-  diffuseColor.rgb *= mix(0.55, 1.0, pil) * mix(0.45, 1.0, band);
-  diffuseColor.rgb = mix(diffuseColor.rgb, wcol * 0.12, lit * open * aa);
+  // steel spandrel + mullion fins: seams, grime streaks, wet sheen
+  float seam = max(step(cp.y, 0.04), step(0.97, cp.x)) * aa;
+  float streak = spNoise(vec2(su * 2.3, sy * 0.04 + side));
+  vec3 spBase = vec3(0.075, 0.078, 0.095) * (0.8 + 0.4 * spNoise(vec2(su * 0.3, sy * 0.1) + side)) * (1.0 - 0.3 * smoothstep(0.5, 0.85, streak));
+  diffuseColor.rgb = spBase * (1.0 - 0.55 * seam) * mix(0.55, 1.0, pil) * mix(0.55, 1.0, band);
+  float glassA = inW * open;
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.01, 0.014, 0.022), wcol * 0.1, lit), glassA * aa);
+  spRough = mix(0.42 + 0.3 * streak + 0.2 * seam, 0.08, glassA * aa);
+  spGlow += vec3(0.16, 0.10, 0.22) * 0.06 * (1.0 - glassA * aa);
   float line = (1.0 - band) * step(fl, 0.5) * mix(0.3, step(0.35, cp.y) * step(cp.y, 0.65), aa);
   spGlow += wc * line * 0.9;
 }`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (spRough >= 0.0) roughnessFactor = spRough;')
           .replace('totalEmissiveRadiance = emissive;', 'totalEmissiveRadiance = emissive + spGlow;');
       };
-      facadeMat.customProgramCacheKey = () => 'spFacade';
+      facadeMat.customProgramCacheKey = () => 'spFacade2';
 
       // Neon: unlit instanced colour. aFx.x = 1 -> upward travelling pulse (monolith spine).
       const neonMat = new THREE.ShaderMaterial({
@@ -6916,16 +7180,22 @@ if (abs(vSpN.z) > 0.5) {
         // realism r1: a cast gear, not a cut-out. Thick toothed rim (involute-ish flanks, root
         // fillets), a thinner web with five lightening windows, a raised hub boss with a bore and
         // a ring of hex bolts. aPart tags the regions for the shader (1 rim, 2 web, 3 hub, 4 bolts).
-        const N = 16, tooth = [];
+        // r2 realism: 22 finer teeth with curved involute flanks, a rounded tip land and a filleted
+        // root (12 points per tooth), so the silhouette no longer reads as a faceted cog cut-out
+        const N = 22, tooth = [];
         for (let i = 0; i < N; i++) {
           const a = (i / N) * Math.PI * 2, d = (Math.PI * 2) / N;
-          tooth.push([a, 0.845], [a + d * 0.14, 0.87], [a + d * 0.26, 0.975], [a + d * 0.36, 1.0], [a + d * 0.48, 0.975], [a + d * 0.6, 0.87], [a + d * 0.76, 0.843]);
+          tooth.push([a, 0.862], [a + d * 0.14, 0.88]);
+          for (let k = 0; k < 3; k++) { const t = (k + 0.5) / 3; tooth.push([a + d * (0.2 + 0.1 * t), 0.885 + 0.1 * Math.sin(t * Math.PI / 2)]); }
+          tooth.push([a + d * 0.37, 0.998], [a + d * 0.47, 0.998]);
+          for (let k = 0; k < 3; k++) { const t = (k + 0.5) / 3; tooth.push([a + d * (0.54 + 0.1 * t), 0.985 - 0.1 * Math.sin(t * Math.PI / 2)]); }
+          tooth.push([a + d * 0.72, 0.876]);
         }
         const rimS = new THREE.Shape();
         tooth.forEach(([an, rr], j) => { const x = Math.cos(an) * rr, y = Math.sin(an) * rr; if (j === 0) rimS.moveTo(x, y); else rimS.lineTo(x, y); });
         rimS.closePath();
         const rimHole = new THREE.Path(); rimHole.absarc(0, 0, 0.7, 0, Math.PI * 2, true); rimS.holes.push(rimHole);
-        const rim = new THREE.ExtrudeGeometry(rimS, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.02, bevelSegments: 1, curveSegments: 8 }).translate(0, 0, -0.15);
+        const rim = new THREE.ExtrudeGeometry(rimS, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.018, bevelSegments: 1, curveSegments: 16 }).translate(0, 0, -0.14);
         const webS = new THREE.Shape(); webS.absarc(0, 0, 0.71, 0, Math.PI * 2, false);
         for (let i = 0; i < 5; i++) {
           const a0 = (i / 5) * Math.PI * 2 + 0.2, a1 = ((i + 1) / 5) * Math.PI * 2 - 0.2;
@@ -6935,10 +7205,10 @@ if (abs(vSpN.z) > 0.5) {
           h.closePath();
           webS.holes.push(h);
         }
-        const web = new THREE.ExtrudeGeometry(webS, { depth: 0.16, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -0.08);
+        const web = new THREE.ExtrudeGeometry(webS, { depth: 0.14, bevelEnabled: false, curveSegments: 7 }).translate(0, 0, -0.07);
         const hubS = new THREE.Shape(); hubS.absarc(0, 0, 0.24, 0, Math.PI * 2, false);
         const bore = new THREE.Path(); bore.absarc(0, 0, 0.09, 0, Math.PI * 2, true); hubS.holes.push(bore);
-        const hub = new THREE.ExtrudeGeometry(hubS, { depth: 0.42, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 1, curveSegments: 9 }).translate(0, 0, -0.21);
+        const hub = new THREE.ExtrudeGeometry(hubS, { depth: 0.40, bevelEnabled: true, bevelThickness: 0.045, bevelSize: 0.03, bevelSegments: 1, curveSegments: 12 }).translate(0, 0, -0.2);
         const parts = [{ geo: rim, part: 1 }, { geo: web, part: 2 }, { geo: hub, part: 3 }];
         // keyway + bolt heads on both faces of the hub
         for (let i = 0; i < 6; i++) {
@@ -14326,6 +14596,7 @@ uniform float uTime;
 varying vec3 vC; varying float vK; varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vB; varying vec3 vTint; varying float vSeed; varying vec3 vW;
 #include <fog_pars_fragment>
 float kh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+${window.__cityAdGLSL || ''}
 void main() {
   vec3 n = normalize(vN);
   float rim = pow(1.0 - abs(dot(n, vV)), 3.0);
@@ -14335,20 +14606,10 @@ void main() {
   if (vK > 0.5 && vK < 1.5) {
     col = vC * vTint * 2.4 * (0.9 + 0.1 * sin(uTime * 2.0 + vSeed * 30.0));
   } else if (vK > 1.5 && vK < 2.5) {
-    // LED billboard: columns of blocky glyphs, scrolling, with a scanline + pixel grid
+    // r2 realism: LED billboard running ad spots (shared adContent), round-LED matrix up close
     vec2 uv = vUv;
-    float cols = 2.0, rows = 9.0;
-    vec2 cell = vec2(floor(uv.x * cols), floor(uv.y * rows - uTime * 0.6 * step(0.5, vSeed)));
-    vec2 f = fract(vec2(uv.x * cols, uv.y * rows - uTime * 0.6 * step(0.5, vSeed)));
-    vec2 g = floor(f * vec2(5.0, 5.0));
-    float on = step(0.45, kh(g + cell * 7.1 + floor(vSeed * 50.0))) * step(0.1, f.x) * step(f.x, 0.9) * step(0.1, f.y) * step(f.y, 0.9);
-    float stroke = max(step(abs(g.x - 2.0), 0.5), step(abs(g.y - 2.0), 0.5));
-    on = max(on * 0.85, stroke * step(0.3, kh(cell + 3.3)) * step(0.1, f.x) * step(f.x, 0.9) * step(0.12, f.y) * step(f.y, 0.88));
-    vec3 bg = mix(vTint * 0.25, vTint.zxy * 0.35, uv.y);
-    float scan = 0.85 + 0.15 * sin(vUv.y * 420.0);
-    float pg = 0.75 + 0.25 * step(0.2, fract(vUv.x * 90.0)) * step(0.2, fract(vUv.y * 140.0));
-    col = (bg + vec3(1.0, 0.95, 0.9) * on * 1.7) * scan * pg * 1.5;
-    col *= 0.85 + 0.15 * step(0.03, fract(uTime * 0.21 + vSeed));
+    col = adContent(uv, 1.6, vSeed * 37.0, uTime, vTint, vTint.zxy * 0.8 + 0.2) * 1.25;
+    col *= adLED(uv, 1.6, 70.0) * (0.92 + 0.08 * sin(vUv.y * 300.0 - uTime * 4.0));
   } else if (vK > 2.5) {
     // lattice globe: glowing struts on the geodesic edges, faint glass panels, slow pulse
     float e = min(vB.x, min(vB.y, vB.z));

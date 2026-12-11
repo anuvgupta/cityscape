@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.51)
+## Current State (v0.52)
+
+- **Realism pass, round 2** (materials and shaders only; layout and features unchanged):
+  - **Parallax window interiors**: every lit pane traces the view ray through a box room (floor, ceiling, side walls, back wall) plus a furniture cut-out plane. Homes show lamp pools, pictures, sofas, plants and the odd figure; offices are deep open-plan floors with rows of ceiling luminaires, desks and glowing monitors that run continuously across bays; shops show shelving with stock, lightbox headers, counters and shoppers; brick lofts get workshop depth. This replaces the painted noise "mountain landscape" and "bar-chart" interiors. It is skipped beyond the facade detail range
+  - **Monolith facade**: whole floors are lit or dark with runs along each floor, pale office white and warm interiors with only the odd neon-washed floor, ribbon glazing between thin mullions, ceiling luminaires and desk sills inside, and steel spandrels with panel seams, grime streaks and glass/steel roughness. This replaces the random cyan squares on black
+  - **Gears**: 22 finer teeth with curved flanks, a rounded tip land and filleted roots, bevelled web and hub, and brighter, less desaturated brass with a polished horizon-band reflection and worn bright tooth tips (verdigris and grime are kept)
+  - **Billboards / LED screens**: a shared ad-content shader cycles portrait, product shot, calligraphy and motion-graphic spots with brush-stroke pseudo-kanji (SDF strokes, AA), a ticker strip and a round-LED pixel matrix that resolves up close. Vertical signs are dark-backed single glyph columns. Exposure is capped so screens bloom as light rather than white blobs
+  - **Street mist layers** fade near the lens and when the camera skims their height, so there is no flat lilac slab in the foreground of low shots
+
+## Previous State (v0.51)
 
 - **Round-2 fixers A+B merged**:
   - **Skyline + weather (A)**: an endless instanced suburban sprawl (`skySprawl`, about 1080 boxes, one draw) hides the city slab edge and follows the terrain flatness. About 40% of mid-rise roofs carry a hashed crown kit (pagodas, lattice globes, LED billboards, utility clusters; 4 InstancedMeshes, seeded stream untouched). Stepped towers keep neon on the summit tier only. Soft volumetric sweeping beams replace the laser fan, and lanterns are paper-ribbed spheres with halos. Rain is instanced screen-space ribbons (one draw). There are fewer, noise-eroded steam plumes
