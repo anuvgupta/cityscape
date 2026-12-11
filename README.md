@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.42)
+## Current State (v0.43)
+
+- **Production tools** (`window.__cityProd`, merged from the production-tools branch):
+  - **Cinema mode**: Cinema button / H hides all UI (brief toast); H, Esc or double-click/tap restores
+  - **Time of day**: Night / Sunset in the settings panel with a 4.5 s cross-fade (sunset sky dome, warm haze, lights, fog and cloud tints follow); state published as `window.__cityTime`
+  - **Damped camera**: drag/pinch/wheel/pad ease toward their goal (`__cityCam.set` still snaps); six Catmull-Rom camera paths (Canyon dolly, Rooftop reveal, Landmark orbit, Skyway walk, River flyover, Slum crawl) with play/stop (P / Esc), rebuilt from the live city
+  - **Freeze**: button / F stops the virtual clock driving every module (frames are pixel-identical); `setTime(t)` for repeatable plates; Rain and Mist sliders
+  - **Seed**: seed input + LOCKED/RANDOM toggle, `?seed=N`; `Math.random` replaced by seeded per-module streams. The page now loads seed 2077 by default; RANDOM makes Generate roll a new seed
+
+### v0.42
 
 - **Life-Districts module** (`window.__cityscapeLife`, between `BEGIN/END LIFE-DISTRICTS MODULE`; rebuilt after every Generate, ~20 instanced draw calls, custom fog-aware shaders):
   - **Streets**: wet asphalt on every road gap (lane dashes, edge lines, zebra crossings, manholes, smeared neon reflections), raised paved sidewalks with curbs and window-light spill, street lamps that light the ground, sagging overhead cables with lanterns, blade/hanging signs
