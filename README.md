@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.47)
+## Current State (v0.48)
+
+- **Terrain + waterfalls** (`BEGIN/END TERRAIN MODULE`, `window.__cityTerrain`): the city floor stays flat; around it a seeded heightfield (ridged + fBm noise) of rolling hills fades into the haze, and on one or two sides a 60-150 u escarpment rises in a separately meshed cliff wall with layered strata, blocky joints, ledges, caprock overhangs and caves, with plateau tops overlooking the skyline
+  - **Rock shader** (shared MeshStandard + onBeforeCompile): slope-based rock / scree / moss / grass, height-banded strata, wet sheen near the falls, derivative bump detail, soft neon spill from the city plus a moon/sky fill
+  - **Three waterfalls**: a 145 u hero fall, a ribbon fall and a partly frozen fall at the ice lake. Each has an animated foam/streak sheet shader, spray and mist billboards, a plunge pool, and a stream that joins the neon river or the ice lake. There are icicles at the frozen one
+  - **Structures**: a steampunk observation deck (brass railings, lanterns, gazebo, telescope), a beacon tower with a rotating beam, an antenna mast, cliff dwellings with lit framed windows and balconies, an aerial cable car with moving cabins, a switchback gallery road with lamps and moving headlights, a hydro plant with penstocks and an intake at the hero fall, and an aqueduct pipe. There are also about 800 boulders and 2600 conifers
+  - **Performance**: 6x6 heightfield chunks with 3 LOD levels plus a far ring, chunked curtain meshes registered with `__cityLOD`, instanced trees and boulders, shared materials. The camera far plane was raised to 4600. Default view went from 377 calls / 0.81M triangles to 431 calls / 1.27M triangles, and street-level views stay around 100-130 calls
+  - **Shots** "Terrain: …" (cliff overlook, deck rail, hero fall base, fall from river, cliff face, frozen fall, switchbacks, hills horizon, aerial, beacon) and **paths** "Cliff-top overlook", "Waterfall reveal", "Escarpment rim flight"
+
+### v0.47
 
 - **Steampunk/platforms realism pass** (STEAMPUNK-PLATFORMS module):
   - **Airships rebuilt**: smooth lathe envelope (rounded nose, parallel midbody, tapered tail) shaded with 28 fabric gores, panels sagging between nine brass frame rings and soot streaks; a scrolling glyph ad-screen on both flanks; cruciform bevelled fins with hinged rudders that follow the hull; a streamlined lathe gondola with a window band (some cabins dark), promenade deck, railings and suspension struts; copper engine pods on outriggers with **propeller blur discs** (one extra instanced draw); brass searchlight turret
