@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.50)
+## Current State (v0.51)
+
+- **Round-2 fixers A+B merged**:
+  - **Skyline + weather (A)**: an endless instanced suburban sprawl (`skySprawl`, about 1080 boxes, one draw) hides the city slab edge and follows the terrain flatness. About 40% of mid-rise roofs carry a hashed crown kit (pagodas, lattice globes, LED billboards, utility clusters; 4 InstancedMeshes, seeded stream untouched). Stepped towers keep neon on the summit tier only. Soft volumetric sweeping beams replace the laser fan, and lanterns are paper-ribbed spheres with halos. Rain is instanced screen-space ribbons (one draw). There are fewer, noise-eroded steam plumes
+  - **Slum, river + street (B)**: the river bed is sunk below the canal water, so it reads as water with neon streaks, and 4 lathe-built lamp barges sail on it. Toxic pools are translucent sludge with glowing veins. Shacks get one paint colour each, 22 oversized slum slabs are hidden and huts fill their lots, and the veil is set to 0.16. Cliff dwellings have recessed openings, and the waterfall has anisotropic streak layers with wispy spray. Life and steampunk people are lathe figures (hands, shoes, coats, hats, umbrellas) with a 128-tri mid LOD. Light-cycles are modelled bikes with translucent fading trail walls
+  - **Merge**: no textual conflicts; checked that no crown-kit roof sits on a river-hidden or lowered slum tower (34/34 crowns on visible roofs); removed two redundant `toNonIndexed()` calls that logged three.js warnings
+
+## Previous State (v0.50)
 
 - **Realism pass r1 (meshes + materials, no layout changes)**:
   - **Gears**: `GEO.gear` is now a cast gear (16 flanked teeth, thick rim, thinner web with five windows, raised bored hub, hex bolts); the shader works in the gear's own spinning frame (lathe-turned faces, polished tooth flanks, oil grime in roots, verdigris on the web, rivet ring); monolith gears are 2-3 m thick on axles with bearing housings
@@ -45,7 +52,7 @@ Single HTML file, Three.js via CDN import map, all code in one `<script type="mo
   - **Slum huts / tarps**: per-sheet salvage colours, analytic corrugation bump (aliasing-safe fade), lapped seams with rivets, rust weeping from seams, splash grime, rust-driven roughness/metalness
   - **Market drums**: new `GEO.drum` (chime rims, rolling hoops, recessed lid) in `ldDrums` with a chipped-paint/rust/drip/dent style
 
-## Previous State (v0.49)
+### v0.49
 
 - **Round-1 fixers A+B merged**:
   - **Bloom + atmosphere (A)**: self-contained HDR mip-chain bloom (`window.__cityBloom`, no addon download, follows `__cityLOD` tiers, `?bloom=0` to disable); HDR neon/sign/hologram/lantern emissives; analytic exponential height fog with neon-tinted in-scattering replaces the hard-edged mist planes; moon god-ray wedges removed; rain drives a new `uOvercast` sky (lit rain deck, veiled moon, sunset deck); moon raised to 12.5 degrees
