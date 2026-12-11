@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.46)
+## Current State (v0.47)
+
+- **Steampunk/platforms realism pass** (STEAMPUNK-PLATFORMS module):
+  - **Airships rebuilt**: smooth lathe envelope (rounded nose, parallel midbody, tapered tail) shaded with 28 fabric gores, panels sagging between nine brass frame rings and soot streaks; a scrolling glyph ad-screen on both flanks; cruciform bevelled fins with hinged rudders that follow the hull; a streamlined lathe gondola with a window band (some cabins dark), promenade deck, railings and suspension struts; copper engine pods on outriggers with **propeller blur discs** (one extra instanced draw); brass searchlight turret
+  - **Plaza people** are lathe silhouettes (long coat flaring at the hem, shoulders, tapered legs with boots, counter-swinging arms, hands, rounded backpack); slightly brighter neon rim; they fade out within 2 m of the camera so walk-throughs never fill the frame
+  - **Pipes** get a dedicated shader: riveted flange seams along every run, a weld seam, rust/verdigris weeping below the seams
+  - **Plazas**: stone planters with brass lips, LED feet and uplit trees (shared foliage material); deep main girders + joists on the deck undersides; the named camera spots are kept clear of stalls
+  - **Monolith** windows get mullions, transoms, blinds and a ceiling-light gradient; **train** windows show seat backs, passengers and a light strip instead of blank white panes
+
+### v0.46
 
 - Added `HANDOFF.md` (how the code works, what is in progress, the agent team design, quality rubric, and the owner's verbatim instructions) and `docs/handoff/` (workflow script, director notes, reference image, screenshot tooling) so another agent can take over.
 
