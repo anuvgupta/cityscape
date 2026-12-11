@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.44)
+## Current State (v0.45)
+
+- **LOD + quality manager** (`window.__cityLOD`, `BEGIN/END LOD MODULE` after the facade module; called once per frame from `tick()` before render):
+  - **Buildings**: the ~700 facade boxes are re-batched into ~16 spatial-chunk InstancedMeshes (shared unit box + `BUILDING_MATERIAL`, same facade shader, so pixel-identical); the source meshes stay in `cityGroup` for other modules on a hidden layer and are re-batched whenever they change (Generate, slum lowering)
+  - **Instanced batches of every module** (buildings decor, environment, entities, steampunk, life/districts) are migrated automatically by a name policy table: static batches are split into spatial chunks with bounding spheres (frustum culling now works) by size class, each chunk culled when its largest instance falls under the tier's pixel threshold; rooftop props cull early, emissive props late, structures never; people/robots/drones cull by distance and switch to a decimated mid mesh under ~14 px; airships/train/vehicles get 3 levels (full / decimated / very low) from projected size. API: `register(obj, {near, mid, far, cull})`, `registerInstanced`, `simplify`, `onQuality`, `stats()`
+  - **Quality tiers** Low / Medium / High / Ultra (pixel ratio, LOD distances, particle + rain density, shadow flag, bloom scale hook `window.__cityBloom.setScale`); **Quality** selector in the settings panel, Auto by default (frame-time driven, starts at Medium on tablets, High on desktop, locked on software GL); `?quality=`; **Perf HUD** toggle (settings or I / backquote, `?perf`) with FPS, draw calls, triangles; hidden in cinema mode
+  - measured (1280x720): wide aerial 664 -> 339 calls and 1.21M -> 0.63M triangles on Medium; street level 512 -> 352 calls; plaza 1.20M -> 0.84M triangles; pixel diffs LOD on/off < 0.02% at all test cameras
+
+### v0.44
 
 - **Facade-aligned window system** (`FACADE` module after `BUILDING_MATERIAL`, merged from the facades branch): windows laid out in each building's own face space (per-vertex `aFac`/`aFacS`), ground-floor band, whole floors below a parapet margin, whole bays between corner piers, floors aligned on all four faces; scaled to the ~1-unit pedestrians
   - five facade types per building: punched-window apartments, office ribbon windows, industrial brick with arched multi-pane windows, slum sheet-metal shacks (forced inside the slum district), glass curtain wall

@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.44</div>
+    <div class="title">Cityscape · v0.45</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -534,7 +534,9 @@ attribute vec4 aFac; attribute float aFacS;
       const VERT_MAIN = `
 #ifdef USE_INSTANCING
 { vec3 fs = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-  vFacD = fs; vFacP = position * fs; vFacI = vec4(floor(aSeed), fract(aSeed), 0.0, 0.0);
+  vFacD = fs; vFacP = position * fs;
+  float fsd = aSeed, fgr = 0.0; if (fsd >= 7.5) { fsd -= 8.0; fgr = 1.0; }   // +8: LOD-batched real building (ground-floor band)
+  vFacI = vec4(floor(fsd), fract(fsd), fgr, 0.0);
   vFacWY = (modelMatrix * instanceMatrix * vec4(position, 1.0)).y; }
 #else
 { vec3 fs = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
@@ -896,6 +898,675 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     FACADE.apply(BUILDING_MATERIAL);
     window.__cityFacade = FACADE;
     // ========== END FACADE MODULE ==========
+
+    // ========== BEGIN LOD MODULE ==========
+    // Central level-of-detail + quality manager: window.__cityLOD.
+    // Every module can register with it; existing modules are migrated automatically by a
+    // policy table (mesh names below), so nothing needs to change inside them:
+    //   * Buildings: the ~700 facade boxes of cityGroup are re-batched into spatial-chunk
+    //     InstancedMeshes of one shared unit box with BUILDING_MATERIAL (the facade shader is
+    //     the same function at every distance, so this is pixel-identical and ~700 -> ~25 calls).
+    //     The source meshes stay in cityGroup (other modules read them) on a hidden layer.
+    //   * Static InstancedMeshes / instanced actor geometries in the module roots are split into
+    //     spatial chunks (own bounding sphere -> three's frustum culling works) bucketed by
+    //     instance size. Each chunk is distance-culled when its largest instance would be below
+    //     the tier's pixel threshold (screen-size culling: nothing visible pops). Rooftop props
+    //     cull earlier ("far buildings have no rooftop props"), emissive props much later.
+    //     Actors (people, robots, drones) cull by distance and swap to a decimated mid mesh.
+    //   * Hero assets (airships, train, vehicles): 3 levels (full / decimated mid / very low far)
+    //     picked from the projected size of the nearest instance.
+    //   * Particles: rain density and particle point counts scale with the tier (rain is already a
+    //     camera-local volume). Quality tiers Low / Medium / High / Ultra change pixel ratio, LOD
+    //     distances, particle counts, shadows and bloom resolution (bloom hook: window.__cityBloom
+    //     .setScale(f) or __cityLOD.onQuality(fn)). Auto (default) adapts from measured frame time.
+    // API:
+    //   register(obj, { near, mid, far, midDist, farDist, cull, kind })   distance swap / cull
+    //     near/mid/far: Object3D (visibility toggled, THREE.LOD style) or BufferGeometry (swapped
+    //     on obj). cull: distance (scaled by tier) beyond which obj.visible = false.
+    //   registerInstanced(mesh, { kind: 'prop'|'actor'|'struct'|'emissive', dist, pxMul, cell })
+    //   unregister(obj) · setQuality('auto'|'low'|'medium'|'high'|'ultra') · tier · settings
+    //   onQuality(fn) · simplify(geo, grid) · stats() · hud(on) · setEnabled(bool)
+    window.__cityLOD = (() => {
+      const HIDDEN = 30;                                    // layer the camera never renders
+      const TIERS = {
+        low:    { id: 'low',    label: 'Low',    prCap: 0.85, px: 2.6,  dist: 0.6,  particles: 0.35, shadows: false, bloom: 0.25 },
+        medium: { id: 'medium', label: 'Medium', prCap: 1.0,  px: 1.6,  dist: 0.85, particles: 0.65, shadows: false, bloom: 0.5 },
+        high:   { id: 'high',   label: 'High',   prCap: 1.5,  px: 1.0,  dist: 1.0,  particles: 1.0,  shadows: false, bloom: 0.5 },
+        ultra:  { id: 'ultra',  label: 'Ultra',  prCap: 2.0,  px: 0.55, dist: 1.6,  particles: 1.0,  shadows: true,  bloom: 1.0 },
+      };
+      const ORDER = ['low', 'medium', 'high', 'ultra'];
+      // ── policy table: how each existing module's instanced batches are handled ──
+      const ACTOR_DIST = { ldPeople: 170, spPeople: 170, ldRobots: 230, ldDrones: 260, ldMechs: 600 };
+      const STRUCT = /^(bldTiers|bldPyramids|bldSkyways|spMonolith|spDecks|ldRoads)$/;           // chunk, never cull
+      const ROOFTOP = /^bld(BrassPipes|Steel|TankCaps|Masts|RoofBoxes)$/;                          // cull early
+      const GLOWY = /neon|glow|halo|sign|lamp|clock|decal|beacon|light|window/i;                   // cull late
+      const HERO = /^(spAirships|spTrain)$/;
+      const ROOTS = /^(bldDecorGroup|environment|steampunkPlatforms|lifeDistricts|entities)$/;
+      const SIZE_CLASS = [0.6, 3, Infinity], CLASS_CELL = [1, 1.6, 3], CLASS_BUDGET = [12, 6, 4];
+
+      const api = { tier: 'high', mode: 'auto', settings: TIERS.high, enabled: true };
+      const S = window.__citySeed;
+      const listeners = [];
+      const lodRoot = new THREE.Group(); lodRoot.name = 'lodRoot'; scene.add(lodRoot);
+      const recs = new Map();          // source mesh -> record (chunked / hero / dynamic / skip / watch)
+      const regs = new Map();          // register(): generic objects
+      const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _cam = new THREE.Vector3(), _c = new THREE.Vector3();
+      let K = 700;                     // pixels per world unit at distance 1 (viewport height / (2 tan(fov/2)))
+
+      // ── geometry helpers ──────────────────────────────────────────────
+      // shell sharing the source's per-vertex attributes (never disposed through the shell: see freeGeo)
+      function shell(src, instanced, shared) {
+        const g = instanced ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry();
+        if (src.index) { g.setIndex(src.index); g.userData.lodSharedIndex = true; }
+        for (const k in src.attributes) {
+          const a = src.attributes[k];
+          if (a.isInstancedBufferAttribute) continue;
+          g.setAttribute(k, a); shared.push(k);
+        }
+        for (const gr of src.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+        g.drawRange.start = src.drawRange.start; g.drawRange.count = src.drawRange.count;
+        g.userData.lodShared = shared;
+        return g;
+      }
+      // dispose only what the geometry owns (disposing a shared attribute would kill its GL buffer)
+      function freeGeo(g) {
+        if (!g) return;
+        if (g.userData.lodShared) for (const k of g.userData.lodShared) g.deleteAttribute(k);
+        if (g.userData.lodSharedIndex) g.setIndex(null);
+        g.dispose();
+      }
+      function sliceAttr(a, idx) {
+        const s = a.itemSize, src = a.array, out = new src.constructor(idx.length * s);
+        for (let k = 0; k < idx.length; k++) { const o = idx[k] * s; for (let j = 0; j < s; j++) out[k * s + j] = src[o + j]; }
+        return new THREE.InstancedBufferAttribute(out, s, a.normalized, a.meshPerAttribute);
+      }
+      // Vertex-clustering decimation (any attributes): vertices snapped to a grid of `grid` cells
+      // across the largest extent, split by dominant normal axis and by custom per-vertex attribute
+      // values (part colours / emissive flags never bleed); degenerate triangles dropped.
+      function simplify(src, grid) {
+        if (!src || !src.attributes.position || src.groups.length > 1 || src.morphAttributes.position) return null;
+        for (const k in src.attributes) if (src.attributes[k].isInterleavedBufferAttribute) return null;
+        const pos = src.attributes.position, nor = src.attributes.normal, n = pos.count;
+        const extra = [];
+        for (const k in src.attributes) { const a = src.attributes[k]; if (k !== 'position' && k !== 'normal' && k !== 'uv' && !a.isInstancedBufferAttribute) extra.push(a); }
+        if (!src.boundingBox) src.computeBoundingBox();
+        const bb = src.boundingBox;
+        const ext = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) || 1, cs = ext / grid;
+        const keyMap = new Map(), remap = new Int32Array(n), reps = [], acc = [];
+        for (let i = 0; i < n; i++) {
+          const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+          let nk = 0;
+          if (nor) {
+            const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i), ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+            nk = ax >= ay && ax >= az ? (nx > 0 ? 1 : 2) : ay >= az ? (ny > 0 ? 3 : 4) : (nz > 0 ? 5 : 6);
+          }
+          let key = (((Math.floor((x - bb.min.x) / cs) * 1031 + Math.floor((y - bb.min.y) / cs)) * 1031 + Math.floor((z - bb.min.z) / cs)) * 8 + nk) + '';
+          for (const a of extra) { const s = a.itemSize; for (let j = 0; j < s; j++) key += ',' + Math.round(a.array[i * s + j] * 16); }
+          let r = keyMap.get(key);
+          if (r === undefined) { r = reps.length; keyMap.set(key, r); reps.push(i); acc.push(0, 0, 0, 0); }
+          remap[i] = r; acc[r * 4] += x; acc[r * 4 + 1] += y; acc[r * 4 + 2] += z; acc[r * 4 + 3]++;
+        }
+        const idx = src.index ? src.index.array : null, triN = (idx ? idx.length : n) / 3, out = [];
+        for (let t = 0; t < triN; t++) {
+          const a = remap[idx ? idx[t * 3] : t * 3], b = remap[idx ? idx[t * 3 + 1] : t * 3 + 1], c = remap[idx ? idx[t * 3 + 2] : t * 3 + 2];
+          if (a !== b && b !== c && a !== c) out.push(a, b, c);
+        }
+        if (out.length / 3 > triN * 0.7 || out.length < 12) return null;          // not worth a level
+        const g = src.isInstancedBufferGeometry ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry();
+        const shared = [];
+        for (const k in src.attributes) {
+          const a = src.attributes[k];
+          if (a.isInstancedBufferAttribute) { g.setAttribute(k, a); shared.push(k); continue; }
+          const s = a.itemSize, arr = new a.array.constructor(reps.length * s);
+          for (let r = 0; r < reps.length; r++) {
+            if (k === 'position') { const w = acc[r * 4 + 3]; arr[r * 3] = acc[r * 4] / w; arr[r * 3 + 1] = acc[r * 4 + 1] / w; arr[r * 3 + 2] = acc[r * 4 + 2] / w; }
+            else for (let j = 0; j < s; j++) arr[r * s + j] = a.array[reps[r] * s + j];
+          }
+          g.setAttribute(k, new THREE.BufferAttribute(arr, s, a.normalized));
+        }
+        g.setIndex(reps.length > 65535 ? new THREE.BufferAttribute(new Uint32Array(out), 1) : new THREE.BufferAttribute(new Uint16Array(out), 1));
+        if (src.isInstancedBufferGeometry) g.instanceCount = src.instanceCount;
+        g.userData.lodShared = shared;
+        g.computeBoundingSphere();
+        return g;
+      }
+
+      // ── policy ────────────────────────────────────────────────────────
+      const isGlowMat = (m) => !!m && (m.blending === THREE.AdditiveBlending || m.isMeshBasicMaterial || m.isLineBasicMaterial);
+      function policyFor(o) {
+        const n = o.name || '';
+        if (o.userData.lodPolicy) return o.userData.lodPolicy;
+        if (ACTOR_DIST[n]) return { kind: 'actor', dist: ACTOR_DIST[n], cell: 32 };
+        if (STRUCT.test(n)) return { kind: 'struct', cell: 96 };
+        if (ROOFTOP.test(n)) return { kind: 'prop', pxMul: 2.2, cell: 56 };
+        if (GLOWY.test(n) || isGlowMat(Array.isArray(o.material) ? o.material[0] : o.material)) return { kind: 'prop', pxMul: 0.35, cell: 56 };
+        return { kind: 'prop', pxMul: 1, cell: 56 };
+      }
+      const sigOf = (o) => {
+        const g = o.geometry;
+        let s = (o.isInstancedMesh ? o.instanceMatrix.version + ':' + (o.instanceColor ? o.instanceColor.version : '-') + ':' + o.count : 'g' + g.instanceCount) + ':' + g.id;
+        for (const k in g.attributes) if (g.attributes[k].isInstancedBufferAttribute) s += ':' + g.attributes[k].version;
+        return s;
+      };
+      // per-instance placement for instanced actor geometries (life module: aRect = wander rect, aMove.y = height)
+      function actorPlacement(g, i, out) {
+        const R = g.attributes.aRect, M = g.attributes.aMove, Kt = g.attributes.aKit;
+        if (!R || !M) return false;
+        const sc = Kt ? Kt.array[i * 4 + 2] || 1 : 1;
+        out.x = R.array[i * 4]; out.y = M.array[i * 4 + 1]; out.z = R.array[i * 4 + 1];
+        out.r = Math.hypot(R.array[i * 4 + 2], R.array[i * 4 + 3]) + (g.boundingSphere ? g.boundingSphere.radius : 1) * sc * 1.3 + 0.5;
+        out.size = (g.boundingBox ? (g.boundingBox.max.y - g.boundingBox.min.y) : 1) * sc;
+        return true;
+      }
+
+      // ── chunking ──────────────────────────────────────────────────────
+      const _pl = { x: 0, y: 0, z: 0, r: 0, size: 0 };
+      function chunk(src, pol) {
+        const g = src.geometry, ibg = !src.isInstancedMesh;
+        for (const k in g.attributes) if (g.attributes[k].isInterleavedBufferAttribute) return null;
+        const n = ibg ? g.instanceCount : src.count;
+        if (!(n > 0) || n === Infinity) return null;
+        if (!g.boundingBox) g.computeBoundingBox();
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        const bb = g.boundingBox, bc = bb.getCenter(new THREE.Vector3()), bs = bb.getSize(new THREE.Vector3());
+        const buckets = new Map();
+        const px = new Float32Array(n * 5);
+        for (let i = 0; i < n; i++) {
+          if (ibg) { if (!actorPlacement(g, i, _pl)) return null; }
+          else {
+            _m.fromArray(src.instanceMatrix.array, i * 16);
+            const e = _m.elements;
+            const sx = Math.hypot(e[0], e[1], e[2]), sy = Math.hypot(e[4], e[5], e[6]), sz = Math.hypot(e[8], e[9], e[10]);
+            _c.copy(bc).applyMatrix4(_m);
+            _pl.x = _c.x; _pl.y = _c.y; _pl.z = _c.z;
+            const dx = sx * bs.x, dy = sy * bs.y, dz = sz * bs.z;
+            // visible size: geometric mean of the two largest extents (a long thin pipe reads by its area)
+            const a1 = Math.max(dx, dy, dz), a3 = Math.min(dx, dy, dz), a2 = dx + dy + dz - a1 - a3;
+            _pl.size = Math.sqrt(a1 * a2); _pl.r = 0.5 * Math.hypot(dx, dy, dz);
+          }
+          px[i * 5] = _pl.x; px[i * 5 + 1] = _pl.y; px[i * 5 + 2] = _pl.z; px[i * 5 + 3] = _pl.r; px[i * 5 + 4] = _pl.size;
+        }
+        // bucket by (size class, grid cell); per class, grow the cell until it fits its call budget.
+        // Small classes / actors get fine chunks (they are distance-culled long before an aerial view
+        // could see many of them at once); large props and structures get a few coarse ones.
+        const nCls = pol.kind === 'prop' ? SIZE_CLASS.length : 1;
+        const clsOf = new Uint8Array(n);
+        if (pol.kind === 'prop') for (let i = 0; i < n; i++) { let c = 0; while (px[i * 5 + 4] > SIZE_CLASS[c]) c++; clsOf[i] = c; }
+        for (let cls = 0; cls < nCls; cls++) {
+          const budget = pol.kind === 'struct' ? 4 : pol.kind === 'actor' ? Math.min(36, Math.ceil(n / 40))
+            : Math.max(2, Math.round(CLASS_BUDGET[cls] * ((pol.pxMul || 1) < 1 ? 0.5 : 1)));   // glowing props stay on far away: few coarse chunks
+          let local = null;
+          for (let cell = (pol.cell || 56) * (pol.kind === 'prop' ? CLASS_CELL[cls] : 1), tries = 0; tries < 14; tries++, cell *= 1.35) {
+            local = new Map();
+            for (let i = 0; i < n; i++) {
+              if (clsOf[i] !== cls) continue;
+              const key = cls + ':' + Math.floor(px[i * 5] / cell) + ':' + Math.floor(px[i * 5 + 2] / cell);
+              let b = local.get(key); if (!b) local.set(key, b = []);
+              b.push(i);
+            }
+            if (local.size <= budget) break;
+          }
+          for (const [k, b] of local) buckets.set(k, b);
+        }
+        const group = new THREE.Group(); group.name = (src.name || 'inst') + ':lod'; group.matrixAutoUpdate = false;
+        const chunks = [];
+        let midBase = null;
+        if (pol.kind === 'actor') midBase = simplify(g, 14);
+        for (const idx of buckets.values()) {
+          // bounding sphere of the chunk (instances' spheres)
+          let cx = 0, cy = 0, cz = 0, maxSize = 0;
+          for (const i of idx) { cx += px[i * 5]; cy += px[i * 5 + 1]; cz += px[i * 5 + 2]; }
+          cx /= idx.length; cy /= idx.length; cz /= idx.length;
+          let rad = 0;
+          for (const i of idx) { rad = Math.max(rad, Math.hypot(px[i * 5] - cx, px[i * 5 + 1] - cy, px[i * 5 + 2] - cz) + px[i * 5 + 3]); maxSize = Math.max(maxSize, px[i * 5 + 4]); }
+          const sphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad);
+          const geo = shell(g, ibg, []);
+          for (const k in g.attributes) { const a = g.attributes[k]; if (a.isInstancedBufferAttribute) geo.setAttribute(k, sliceAttr(a, idx)); }
+          let mesh;
+          if (ibg) {
+            geo.instanceCount = idx.length; geo.boundingSphere = sphere;
+            mesh = new THREE.Mesh(geo, src.material);
+          } else {
+            mesh = new THREE.InstancedMesh(geo, src.material, idx.length);
+            const sa = src.instanceMatrix.array, da = mesh.instanceMatrix.array;
+            for (let k = 0; k < idx.length; k++) for (let j = 0; j < 16; j++) da[k * 16 + j] = sa[idx[k] * 16 + j];
+            if (src.instanceColor) mesh.instanceColor = sliceAttr(src.instanceColor, idx);
+            mesh.boundingSphere = sphere;
+            geo.boundingSphere = g.boundingSphere;
+          }
+          mesh.name = src.name; mesh.frustumCulled = true; mesh.renderOrder = src.renderOrder;
+          mesh.castShadow = src.castShadow; mesh.receiveShadow = src.receiveShadow;
+          mesh.onBeforeRender = src.onBeforeRender; mesh.onAfterRender = src.onAfterRender;
+          mesh.matrixAutoUpdate = false;
+          const ch = { mesh, sphere, maxSize, on: true, lvl: 0, geos: [geo, null] };
+          if (midBase) {
+            const mg = shell(midBase, true, []);
+            for (const k in geo.attributes) if (geo.attributes[k].isInstancedBufferAttribute) mg.setAttribute(k, geo.attributes[k]), mg.userData.lodShared.push(k);
+            mg.instanceCount = idx.length; mg.boundingSphere = sphere;
+            ch.geos[1] = mg;
+          }
+          group.add(mesh); chunks.push(ch);
+        }
+        lodRoot.add(group);
+        return { group, chunks, midBase };
+      }
+      function unchunk(rec) {
+        if (!rec.c) return;
+        for (const ch of rec.c.chunks) { freeGeo(ch.geos[0]); freeGeo(ch.geos[1]); if (ch.mesh.isInstancedMesh) ch.mesh.dispose(); }
+        freeGeo(rec.c.midBase);
+        lodRoot.remove(rec.c.group);
+        rec.c = null;
+        if (rec.src.layers.mask === (1 << HIDDEN)) rec.src.layers.mask = rec.mask;
+      }
+      function heroLevels(src) {
+        const g = src.geometry;
+        const mid = simplify(g, 40), far = simplify(g, 14);
+        if (!mid && !far) return null;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        return { geos: [g, mid || g, far || mid || g], lvl: 0, size: g.boundingSphere.radius * 2 };
+      }
+      function dropRec(rec) {
+        unchunk(rec);
+        if (rec.h) { if (rec.src.geometry !== rec.h.geos[0] && rec.src.parent) rec.src.geometry = rec.h.geos[0]; if (rec.h.geos[1] !== rec.h.geos[0]) freeGeo(rec.h.geos[1]); if (rec.h.geos[2] !== rec.h.geos[1] && rec.h.geos[2] !== rec.h.geos[0]) freeGeo(rec.h.geos[2]); rec.h = null; }
+        recs.delete(rec.src);
+      }
+      const attached = (o) => { while (o) { if (o === scene) return true; o = o.parent; } return false; };
+
+      // ── scan module roots for instanced batches ──────────────────────
+      function considerMesh(o) {
+        if (!(o.isMesh) || o.parent === lodRoot || (o.parent && o.parent.parent === lodRoot)) return;
+        const g = o.geometry; if (!g) return;
+        const inst = o.isInstancedMesh || (g.isInstancedBufferGeometry && g.attributes.aRect);
+        if (!inst) return;
+        if (o.userData.lodSkip) return;
+        let rec = recs.get(o);
+        const sig = sigOf(o);
+        if (!rec) { recs.set(o, { src: o, state: 'watch', sig, seen: 0, changes: 0, mask: o.layers.mask, c: null, h: null, pol: policyFor(o) }); return; }
+        if (rec.state === 'watch') {
+          if (sig !== rec.sig) {
+            rec.sig = sig; rec.changes++;
+            if (rec.changes >= 2) {               // animated per frame: hero swap or leave alone
+              rec.state = 'dynamic';
+              const n = o.isInstancedMesh ? o.count : 0;
+              const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+              if (o.isInstancedMesh && n <= 64 && (HERO.test(o.name) || tris >= 300 || o.userData.lodHero)) { rec.h = heroLevels(o); if (rec.h) rec.state = 'hero'; }
+            }
+            return;
+          }
+          if (++rec.seen < 2) return;
+          const n = o.isInstancedMesh ? o.count : g.instanceCount;
+          if (n < 24 && rec.pol.kind !== 'actor') { rec.state = 'skip'; return; }
+          rec.c = chunk(o, rec.pol);
+          if (!rec.c) { rec.state = 'skip'; return; }
+          rec.state = 'chunked'; rec.mask = o.layers.mask; o.layers.set(HIDDEN);
+          return;
+        }
+        if (rec.state === 'chunked' && sig !== rec.sig) {           // source edited in place: re-chunk
+          rec.sig = sig; unchunk(rec);
+          if (++rec.changes >= 4) { rec.state = 'dynamic'; return; }
+          rec.c = chunk(o, rec.pol);
+          if (rec.c) o.layers.set(HIDDEN); else rec.state = 'skip';
+        }
+      }
+      function scan() {
+        for (const top of scene.children) {
+          if (!ROOTS.test(top.name || '')) continue;
+          top.traverse(considerMesh);
+        }
+        for (const o of regs.keys()) if (!o.userData.lodPlain && (o.isInstancedMesh || (o.geometry && o.geometry.isInstancedBufferGeometry))) considerMesh(o);
+        for (const rec of recs.values()) if (!attached(rec.src)) dropRec(rec);
+        applyParticles(false);
+        for (const o of regs.keys()) if (!attached(o)) regs.delete(o);
+      }
+
+      // ── buildings: cityGroup facade boxes -> chunked instanced unit boxes ──
+      const bldGroup = new THREE.Group(); bldGroup.name = 'lodBuildings'; lodRoot.add(bldGroup);
+      const unitBox = new THREE.BoxGeometry(1, 1, 1);
+      let bldSig = '', bldChunks = [], bldHidden = [];
+      function bldSignature() {
+        let h = cityGroup.children.length | 0;
+        for (const o of cityGroup.children) {
+          if (o.material !== BUILDING_MATERIAL) continue;
+          const p = o.position, s = o.scale;
+          h = (Math.imul(h, 31) + ((p.x * 13 + p.y * 7 + p.z * 3 + s.x * 101 + s.y * 103 + s.z * 107) * 100 | 0) + (o.visible ? 1 : 2) + o.id) | 0;
+        }
+        const sl = window.__cityscapeEnv && window.__cityscapeEnv.slum;
+        return h + (sl ? ':' + sl.x.toFixed(2) + ',' + sl.z.toFixed(2) + ',' + sl.r.toFixed(2) : '');
+      }
+      function rebuildBuildings() {
+        for (const ch of bldChunks) { freeGeo(ch.geometry); ch.dispose(); bldGroup.remove(ch); }
+        bldChunks = [];
+        for (const o of bldHidden) if (o.layers.mask === (1 << HIDDEN)) o.layers.mask = o.userData.lodMask || 1;
+        bldHidden = [];
+        if (!api.enabled) return;
+        const sl = window.__cityscapeEnv && window.__cityscapeEnv.slum;
+        const cells = new Map(), CELL = 120;
+        cityGroup.updateMatrixWorld(true);
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || o.isInstancedMesh || o.material !== BUILDING_MATERIAL || !o.visible) continue;
+          const g = o.geometry, p = g && g.parameters;
+          if (!p || g.type !== 'BoxGeometry' || !g.attributes.aFac) continue;
+          let type = o.userData.facType !== undefined ? o.userData.facType : g.attributes.aFac.array[3];
+          const seed = o.userData.facSeed || 0;
+          const hh = p.height * o.scale.y;
+          if (sl && hh < 9.5 && Math.hypot(o.position.x - sl.x, o.position.z - sl.z) < sl.r * 0.97) type = 3;
+          const key = Math.floor(o.position.x / CELL) + ':' + Math.floor(o.position.z / CELL);
+          let c = cells.get(key); if (!c) cells.set(key, c = []);
+          c.push({ o, p, s: 8 + type + seed });             // +8 = "real building" (ground-floor band)
+        }
+        for (const list of cells.values()) {
+          const geo = new THREE.BufferGeometry();
+          geo.setIndex(unitBox.index); geo.userData.lodSharedIndex = true; geo.userData.lodShared = [];
+          for (const k in unitBox.attributes) { geo.setAttribute(k, unitBox.attributes[k]); geo.userData.lodShared.push(k); }
+          const seeds = new Float32Array(list.length);
+          const im = new THREE.InstancedMesh(geo, BUILDING_MATERIAL, list.length);
+          list.forEach((b, i) => {
+            _m.makeScale(b.p.width, b.p.height, b.p.depth).premultiply(b.o.matrixWorld);
+            im.setMatrixAt(i, _m); seeds[i] = b.s;
+            if (b.o.layers.mask !== (1 << HIDDEN)) b.o.userData.lodMask = b.o.layers.mask;
+            b.o.layers.set(HIDDEN); bldHidden.push(b.o);
+          });
+          geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
+          im.computeBoundingSphere(); geo.computeBoundingSphere();
+          im.name = 'lodBuildingChunk'; im.matrixAutoUpdate = false;
+          bldGroup.add(im); bldChunks.push(im);
+        }
+      }
+
+      // ── particles ─────────────────────────────────────────────────────
+      let rainF = null, rainSet = null;
+      const pointBase = new Map();
+      function applyParticles(force) {
+        const P = window.__cityscapeParticles, f = api.settings.particles;
+        if (P && P.setRainDensity && !P.setRainDensity.__lod) {
+          const orig = P.setRainDensity, g = P.rain && P.rain.geometry;
+          rainF = g && isFinite(g.drawRange.count) ? g.drawRange.count / g.attributes.position.count : 1;
+          rainSet = orig;
+          P.setRainDensity = (x) => { rainF = x; orig(x * api.settings.particles); };
+          P.setRainDensity.__lod = true;
+          force = true;
+        }
+        if (rainSet && force) rainSet(rainF * f);
+        // point sprites (mist puffs, embers, steam, dust): only thinned below High
+        for (const top of scene.children) {
+          const isP = top.isPoints && top.geometry.attributes.position.count > 400;
+          if (!(isP || top.name === 'environment')) continue;
+          top.traverse((o) => {
+            if (!o.isPoints || o.geometry.attributes.position.count < 400) return;
+            const g = o.geometry;
+            if (!pointBase.has(o)) { if (isFinite(g.drawRange.count)) return; pointBase.set(o, g.attributes.position.count); }
+            const base = pointBase.get(o);
+            g.setDrawRange(0, f >= 1 ? Infinity : Math.max(1, Math.floor(base * f)));
+          });
+        }
+        for (const o of pointBase.keys()) if (!attached(o)) pointBase.delete(o);
+      }
+
+      // ── quality tiers ─────────────────────────────────────────────────
+      function applyTier(id, why) {
+        const t = TIERS[id] || TIERS.high;
+        api.tier = t.id; api.settings = t;
+        const pr = Math.min(window.devicePixelRatio || 1, t.prCap);
+        if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) {
+          renderer.setPixelRatio(pr);
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          scene.traverse((o) => {
+            const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+            for (const m of mats) { const u = m.uniforms; if (!u) continue; if (u.uPixelRatio) u.uPixelRatio.value = pr; if (u.uPR) u.uPR.value = pr; }
+          });
+        }
+        renderer.shadowMap.enabled = t.shadows;
+        const B = window.__cityBloom;
+        if (B && typeof B.setScale === 'function') B.setScale(t.bloom);
+        applyParticles(true);
+        for (const fn of listeners) { try { fn(t, why); } catch (e) { console.warn('[lod] quality listener', e); } }
+        updateUi();
+      }
+      api.setQuality = (q) => {
+        q = String(q || 'auto').toLowerCase();
+        if (q !== 'auto' && !TIERS[q]) return false;
+        api.mode = q; try { localStorage.setItem('cityQuality', q); } catch (e) { /* storage blocked */ }
+        applyTier(q === 'auto' ? auto.start : q, 'user');
+        auto.reset();
+        return true;
+      };
+      api.onQuality = (fn) => { listeners.push(fn); return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); }; };
+
+      // adaptive: 2 s windows of frame time; step down after 2 slow windows, up after 4 fast ones
+      const auto = (() => {
+        let software = false;
+        try {
+          const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+          const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          software = /swiftshader|llvmpipe|software|basic render/i.test(String(r));
+        } catch (e) { /* no debug info */ }
+        const touch = (navigator.maxTouchPoints || 0) > 1 && Math.min(screen.width, screen.height) <= 1100;
+        const o = { software, start: touch ? 'medium' : 'high', acc: 0, n: 0, t0: 0, slow: 0, fast: 0, last: 0, blocked: {}, avg: 0 };
+        o.reset = () => { o.acc = 0; o.n = 0; o.t0 = 0; o.slow = 0; o.fast = 0; };
+        o.sample = (now, dt) => {
+          if (dt > 1.0 || dt <= 0) return;                    // hitch / background tab
+          if (!o.t0) o.t0 = now;
+          o.acc += dt; o.n++;
+          if (now - o.t0 < 2) return;
+          o.avg = o.acc / o.n; o.acc = 0; o.n = 0; o.t0 = now;
+          if (api.mode !== 'auto' || o.software) return;       // software GL: fps meaningless, stay put
+          const i = ORDER.indexOf(api.tier);
+          o.slow = o.avg > 1 / 36 ? o.slow + 1 : 0;
+          o.fast = o.avg < 1 / 55 ? o.fast + 1 : 0;
+          if (o.slow >= 2 && i > 0 && now - o.last > 3) {
+            o.blocked[api.tier] = now; o.last = now; o.slow = 0;
+            applyTier(ORDER[i - 1], 'auto');
+          } else if (o.fast >= 4 && i < 2 && now - o.last > 8 && !(now - (o.blocked[ORDER[i + 1]] || -1e9) < 60)) {
+            o.last = now; o.fast = 0;
+            applyTier(ORDER[i + 1], 'auto');
+          }
+        };
+        return o;
+      })();
+
+      // ── per-frame ─────────────────────────────────────────────────────
+      let frameNo = 0, lastScanT = 0, lastNow = 0;
+      const hudStat = { calls: 0, tris: 0, fps: 0, n: 0, t0: 0 };
+      renderer.info.autoReset = false;
+      function chunkVis(rec, s) {
+        const pol = rec.pol, t = api.settings;
+        const wm = rec.c.group.matrixWorld;
+        for (const ch of rec.c.chunks) {
+          _v.copy(ch.sphere.center).applyMatrix4(wm);
+          const d = Math.max(0, _v.distanceTo(_cam) - ch.sphere.radius);
+          let lim = Infinity;
+          if (pol.kind === 'actor') lim = pol.dist * t.dist;
+          else if (pol.kind === 'prop') lim = ch.maxSize * K / (t.px * (pol.pxMul || 1));
+          else if (pol.dist) lim = pol.dist * t.dist;
+          const on = ch.on ? d < lim * 1.06 : d < lim;
+          ch.on = on; ch.mesh.visible = on;
+          if (on && ch.geos[1]) {
+            // actors: decimated body once the figure is under ~14 px (hysteresis)
+            const sw = ch.maxSize * K / (14 / t.dist);
+            const lvl = ch.lvl ? (d > sw * 0.92 ? 1 : 0) : (d > sw ? 1 : 0);
+            if (lvl !== ch.lvl) { ch.lvl = lvl; ch.mesh.geometry = ch.geos[lvl]; }
+          }
+          if (on) s.visible++;
+        }
+      }
+      function heroLod(rec) {
+        const o = rec.src, h = rec.h, t = api.settings, n = o.count, a = o.instanceMatrix.array;
+        o.updateMatrixWorld();
+        let dmin = Infinity;
+        for (let i = 0; i < n; i++) {
+          _v.set(a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]).applyMatrix4(o.matrixWorld);
+          const sx = Math.hypot(a[i * 16], a[i * 16 + 1], a[i * 16 + 2]);
+          dmin = Math.min(dmin, _v.distanceTo(_cam) / Math.max(sx, 1e-3));
+        }
+        const pxs = h.size * K / Math.max(dmin, 1e-3) * t.dist;     // projected size of the nearest one
+        const hy = (x) => x * (h.lvl ? 1.1 : 1);
+        const lvl = pxs > hy(64) ? 0 : pxs > hy(24) ? 1 : 2;
+        if (lvl !== h.lvl || o.geometry !== h.geos[lvl]) {
+          if (o.geometry !== h.geos[0] && o.geometry !== h.geos[1] && o.geometry !== h.geos[2]) { rec.state = 'dynamic'; rec.h = null; return; }   // module swapped it
+          h.lvl = lvl; o.geometry = h.geos[lvl];
+        }
+      }
+      function regLod() {
+        const t = api.settings;
+        for (const [o, r] of regs) {
+          if (r.cull === undefined && !r.levels) continue;
+          o.getWorldPosition(_v);
+          const d = _v.distanceTo(_cam);
+          if (r.cull !== undefined) { const lim = r.cull * t.dist, on = r.on ? d < lim * 1.06 : d < lim; if (on !== r.on) { r.on = on; o.visible = on; } }
+          if (r.levels) {
+            let lvl = 0;
+            for (let i = 1; i < r.levels.length; i++) if (d > r.levels[i].d * t.dist * (r.lvl >= i ? 0.94 : 1)) lvl = i;
+            if (lvl !== r.lvl) {
+              r.lvl = lvl;
+              r.levels.forEach((L, i) => { if (L.o && L.o.isObject3D) L.o.visible = i === lvl; else if (L.o && L.o.isBufferGeometry) { if (i === lvl) o.geometry = L.o; } });
+            }
+          }
+        }
+      }
+      api.frame = () => {
+        const prevCtx = S ? S.cur : null;
+        if (S) S.cur = 'lod';                 // object uuids draw Math.random: keep generation streams untouched
+        try {
+          const now = performance.now() * 0.001;
+          const dt = lastNow ? now - lastNow : 0; lastNow = now;
+          // HUD / stats from the previous frame (info accumulates over all passes of a frame)
+          const ri = renderer.info.render;
+          hudStat.calls = ri.calls; hudStat.tris = ri.triangles;
+          renderer.info.reset();
+          hudStat.n++;
+          if (!hudStat.t0) hudStat.t0 = now;
+          if (now - hudStat.t0 >= 0.5) { hudStat.fps = hudStat.n / (now - hudStat.t0); hudStat.n = 0; hudStat.t0 = now; drawHud(); }
+          auto.sample(now, dt);
+          if (!api.enabled) return;
+          K = window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+          camera.updateMatrixWorld(); _cam.setFromMatrixPosition(camera.matrixWorld);
+          const sig = bldSignature();
+          if (sig !== bldSig) { bldSig = sig; rebuildBuildings(); }
+          frameNo++;
+          if (frameNo % 30 === 1 || now - lastScanT > 0.5 || (S && S.genFrames > 0)) { lastScanT = now; scan(); }
+          const s = { visible: 0 };
+          for (const rec of recs.values()) {
+            if (rec.state === 'chunked' && rec.c) {
+              if (!rec.src.parent) { dropRec(rec); continue; }
+              // mirror the source's transform and effective visibility
+              let vis = true; for (let p = rec.src; p && p !== scene; p = p.parent) if (!p.visible) { vis = false; break; }
+              rec.c.group.visible = vis;
+              if (!vis) continue;
+              rec.src.updateMatrixWorld();
+              rec.c.group.matrix.copy(rec.src.matrixWorld);          // lodRoot sits at the scene origin
+              rec.c.group.matrixWorld.copy(rec.src.matrixWorld);
+              rec.c.group.matrixWorldNeedsUpdate = true;
+              chunkVis(rec, s);
+            } else if (rec.state === 'hero' && rec.h) heroLod(rec);
+          }
+          api._visibleChunks = s.visible;
+          regLod();
+        } finally { if (S) S.cur = prevCtx; }
+      };
+
+      // ── generic registration ──────────────────────────────────────────
+      // register(obj, opts): instanced (InstancedMesh / instanced actor geometry) -> chunked with
+      // opts.kind policy; otherwise distance levels (near/mid/far) and/or cull.
+      api.register = (obj, opts) => {
+        opts = opts || {};
+        const g = obj.geometry;
+        const instanced = obj.isInstancedMesh || (g && g.isInstancedBufferGeometry && g.attributes.aRect);
+        if (instanced && !opts.near && !opts.mid && !opts.far) {
+          obj.userData.lodPolicy = {
+            kind: opts.kind === 'emissive' ? 'prop' : (opts.kind || 'prop'), dist: opts.dist || opts.cull,
+            pxMul: opts.pxMul !== undefined ? opts.pxMul : (opts.kind === 'emissive' ? 0.35 : 1), cell: opts.cell || 56,
+          };
+          if (opts.hero) obj.userData.lodHero = true;
+          regs.set(obj, { instanced: true });
+          return obj;
+        }
+        obj.userData.lodPlain = true;
+        const r = { on: true, lvl: -1, cull: opts.cull };
+        const L = [];
+        if (opts.near) L.push({ o: opts.near, d: 0 });
+        if (opts.mid) L.push({ o: opts.mid, d: opts.midDist || 100 });
+        if (opts.far) L.push({ o: opts.far, d: opts.farDist || 260 });
+        if (L.length) r.levels = L;
+        regs.set(obj, r);
+        return obj;
+      };
+      api.registerInstanced = (mesh, opts) => api.register(mesh, opts || {});
+      api.unregister = (obj) => { regs.delete(obj); const rec = recs.get(obj); if (rec) { dropRec(rec); obj.userData.lodSkip = true; } };
+      api.simplify = simplify;
+      api.__F = THREE.Frustum;
+      api.setEnabled = (on) => {
+        api.enabled = !!on;
+        if (!api.enabled) { for (const rec of [...recs.values()]) dropRec(rec); bldSig = ''; rebuildBuildings(); }
+        else bldSig = '';
+      };
+      api.stats = () => {
+        const out = { tier: api.tier, mode: api.mode, software: auto.software, frameMs: +(auto.avg * 1000).toFixed(1), calls: hudStat.calls, tris: hudStat.tris, fps: +hudStat.fps.toFixed(1),
+          buildingChunks: bldChunks.length, chunked: 0, chunks: 0, visibleChunks: api._visibleChunks || 0, hero: 0, dynamic: 0, watch: 0, skip: 0 };
+        for (const r of recs.values()) { if (r.state === 'chunked') { out.chunked++; out.chunks += r.c ? r.c.chunks.length : 0; } else if (r.state in out) out[r.state]++; }
+        return out;
+      };
+      api.records = () => [...recs.values()].map((r) => ({ name: r.src.name, state: r.state, kind: r.pol.kind, chunks: r.c ? r.c.chunks.length : 0, lvl: r.h ? r.h.lvl : undefined }));
+
+      // ── UI: quality selector (settings panel) + perf HUD ─────────────
+      const st = document.createElement('style');
+      st.textContent = `
+        #quality-select { width: 100%; background: rgba(255,255,255,0.06); color: #d8dde8; border: 1px solid rgba(255,255,255,0.1);
+          border-radius: 6px; padding: 5px 6px; font: inherit; font-size: 11px; letter-spacing: 0.06em; outline: none; }
+        #quality-select option { background: #151827; }
+        .setting-row input[type="checkbox"] { accent-color: #d4ff5f; margin: 0; }
+        #perf-hud { position: fixed; left: calc(env(safe-area-inset-left, 0px) + 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+          z-index: 12; padding: 6px 9px; border-radius: 7px; background: rgba(10, 12, 20, 0.62); border: 1px solid rgba(255,255,255,0.08);
+          color: #cfe3a0; font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; pointer-events: none;
+          white-space: pre; display: none; }
+        #perf-hud.on { display: block; }`;
+      document.head.appendChild(st);
+      const hudEl = document.createElement('div'); hudEl.id = 'perf-hud'; document.body.appendChild(hudEl);
+      const fmtTris = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(0) + 'k' : String(n);
+      function drawHud() {
+        if (!hudEl.classList.contains('on')) return;
+        hudEl.textContent = `${hudStat.fps.toFixed(0).padStart(3)} fps  ${hudStat.calls} calls  ${fmtTris(hudStat.tris)} tris\n` +
+          `${TIERS[api.tier].label}${api.mode === 'auto' ? ' (auto' + (auto.software ? ', sw' : '') + ')' : ''}  ${bldChunks.length} bld · ${api._visibleChunks || 0} chunks`;
+      }
+      api.hud = (on) => { hudEl.classList.toggle('on', on === undefined ? !hudEl.classList.contains('on') : !!on); const cb = document.getElementById('perf-hud-toggle'); if (cb) cb.checked = hudEl.classList.contains('on'); drawHud(); };
+      const settingsEl = document.getElementById('settings');
+      let qSel = null, qVal = null;
+      if (settingsEl) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <div class="setting">
+            <div class="setting-row"><span>Quality</span><span class="setting-value" id="val-quality">Auto</span></div>
+            <select id="quality-select" aria-label="Rendering quality">
+              <option value="auto">Auto (adaptive)</option><option value="low">Low</option><option value="medium">Medium</option>
+              <option value="high">High</option><option value="ultra">Ultra (capture)</option>
+            </select>
+          </div>
+          <div class="setting"><label class="setting-row"><span>Perf HUD</span><input type="checkbox" id="perf-hud-toggle"></label></div>`;
+        const first = settingsEl.firstElementChild;
+        while (wrap.firstElementChild) settingsEl.insertBefore(wrap.firstElementChild, first);
+        qSel = document.getElementById('quality-select'); qVal = document.getElementById('val-quality');
+        qSel.addEventListener('change', () => api.setQuality(qSel.value));
+        document.getElementById('perf-hud-toggle').addEventListener('change', (e) => api.hud(e.target.checked));
+      }
+      function updateUi() {
+        if (qSel && qSel.value !== api.mode) qSel.value = api.mode;
+        if (qVal) qVal.textContent = api.mode === 'auto' ? 'Auto · ' + TIERS[api.tier].label : TIERS[api.tier].label;
+      }
+      window.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.key === '`' || e.key === 'i' || e.key === 'I') { api.hud(); e.preventDefault(); }
+      });
+
+      // initial tier: ?quality= > saved choice > auto
+      let q0 = new URLSearchParams(location.search).get('quality');
+      if (!q0) { try { q0 = localStorage.getItem('cityQuality'); } catch (e) { q0 = null; } }
+      api.mode = q0 && (q0 === 'auto' || TIERS[q0]) ? q0 : 'auto';
+      applyTier(api.mode === 'auto' ? auto.start : api.mode, 'init');
+      if (new URLSearchParams(location.search).has('perf')) api.hud(true);
+      return api;
+    })();
+    // ========== END LOD MODULE ==========
 
     const sliderTotal    = document.getElementById('slider-total');
     const sliderClusters = document.getElementById('slider-clusters');
@@ -1295,6 +1966,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         `cam ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}` +
         (activeActions.size ? `  •  ${[...activeActions].join(',')}` : '');
       if (PT) PT._frame(); else window.__citySeed.runUpdates(performance.now() * 0.001);
+      window.__cityLOD.frame();     // LOD / chunk culling / quality (after the camera pose is final)
       renderer.render(scene, camera);
       if (PT) PT._post();
     }
