@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.54</div>
+    <div class="title">Cityscape · v0.55</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -1615,7 +1615,8 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         const prevCtx = S ? S.cur : null;
         if (S) S.cur = 'lod';                 // object uuids draw Math.random: keep generation streams untouched
         try {
-          const now = performance.now() * 0.001;
+          const CAP = window.__cityCapture;
+          const now = CAP && CAP.active ? CAP.lodClock() : performance.now() * 0.001;   // capture: virtual clock
           const dt = lastNow ? now - lastNow : 0; lastNow = now;
           // HUD / stats from the previous frame (info accumulates over all passes of a frame)
           const ri = renderer.info.render;
@@ -2146,6 +2147,11 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     const debugEl = document.getElementById('debug');
     function tick() {
       requestAnimationFrame(tick);
+      // capture mode (window.__cityCapture): frames are rendered on demand from a virtual clock
+      if (window.__cityCapture && window.__cityCapture.active) return;
+      stepFrame();
+    }
+    function stepFrame() {
       const PT = window.__cityProd;   // production-tools hook (damped camera, paths, freeze clock)
       if (PT) PT._pre();
       activeActions.forEach(applyAction);
@@ -14152,7 +14158,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               pass(upMat, ups[i]); src = ups[i];
             }
             compMat.uniforms.tScene.value = sceneRT.texture; compMat.uniforms.tBloom.value = src.texture;
-            compMat.uniforms.uTime.value = performance.now() * 0.001;
+            compMat.uniforms.uTime.value = window.__cityProd ? window.__cityProd.time() : performance.now() * 0.001;
             compMat.uniforms.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
             pass(compMat, null);
             renderer.autoClear = prevAuto;
@@ -14932,6 +14938,70 @@ void main() {
       return { root, build };
     })();
     // ========== END SKYLINE DRESSING MODULE ==========
+    // ========== BEGIN CAPTURE MODULE ==========
+    // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
+    // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
+    // produced on demand from the production-tools virtual clock:
+    //   window.__cityCapture = {
+    //     begin({ t, tod:'night'|'sunset', rain, mist, quality:'high', bloom:true, fps:30 }),
+    //     end(),                       // back to real time / interactive loop
+    //     setTime(seconds),            // drives ALL animation (traffic, rain, steam, signs, water, people)
+    //     setCamera(pos, look, fov),   // exact pose, no damping
+    //     renderFrame(),               // synchronous update + LOD + bloom + render
+    //     frame(t, pos, look, fov),    // setTime + setCamera + renderFrame
+    //     grab(type='image/png', q),   // dataURL of the frame just rendered (same task, so no preserveDrawingBuffer needed)
+    //     hash(),                      // FNV-1a of the drawing buffer pixels (determinism checks)
+    //     hideUI(), showUI(), info()   // renderer.info of the last frame
+    //   }
+    // Stateful integrators (street traffic, boats) take dt = t - lastT clamped to [0, 0.1], so
+    // render a clip's frames in increasing time order; re-rendering the same t is a no-op step.
+    window.__citySeed.ctx('capture');
+    (() => {
+      const PT = window.__cityProd, L = window.__cityLOD, B = () => window.__cityBloom;
+      let lodT = 1000, stepDt = 1 / 30, lastInfo = null;
+      const cap = { active: false };
+      cap.lodClock = () => lodT;
+      cap.hideUI = () => { if (PT) PT.cinema(true); if (window.__cityUI) window.__cityUI.hide(); document.body.classList.add('cinema'); };
+      cap.showUI = () => { if (PT) PT.cinema(false); };
+      cap.setTime = (s) => { if (PT) PT.setTime(+s || 0); };
+      cap.time = () => (PT ? PT.time() : 0);
+      cap.setCamera = (pos, look, fov) => { window.__cityCam.set(pos.slice(), look.slice(), fov); };
+      cap.setWeather = (o) => { if (!PT || !o) return; if (o.rain !== undefined) PT.setRain(o.rain); if (o.mist !== undefined) PT.setMist(o.mist); };
+      cap.begin = (o) => {
+        o = o || {};
+        cap.active = true;
+        if (o.fps) stepDt = 1 / o.fps;
+        if (PT) { PT.freeze(true); if (o.tod) PT.setTimeOfDay(o.tod, true); }
+        cap.setWeather(o);
+        if (L && L.setQuality) L.setQuality(o.quality || 'high');
+        const bl = B(); if (bl && o.bloom === false) bl.setEnabled(false);
+        cap.hideUI();
+        cap.setTime(o.t !== undefined ? o.t : cap.time());
+        return true;
+      };
+      cap.end = () => { cap.active = false; if (PT) PT.freeze(false); };
+      cap.renderFrame = () => {
+        const was = cap.active; cap.active = true;
+        try {
+          lodT += stepDt;
+          stepFrame();
+          lastInfo = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+        } finally { cap.active = was; }
+        return lastInfo;
+      };
+      cap.frame = (t, pos, look, fov) => { cap.setTime(t); if (pos) cap.setCamera(pos, look, fov); return cap.renderFrame(); };
+      cap.grab = (type, q) => renderer.domElement.toDataURL(type || 'image/png', q);
+      cap.hash = () => {
+        const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let x = 0x811c9dc5; for (let i = 0; i < px.length; i++) { x ^= px[i]; x = Math.imul(x, 16777619); }
+        return (x >>> 0).toString(16) + ':' + w + 'x' + h;
+      };
+      cap.info = () => lastInfo;
+      window.__cityCapture = cap;
+    })();
+    // ========== END CAPTURE MODULE ==========
   </script>
 </body>
 </html>

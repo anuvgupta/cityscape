@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.54)
+## Current State (v0.55)
+
+- **Deterministic capture API for video** (`window.__cityCapture`, new CAPTURE module at the end of `index.html`). Headless Chromium renders on a CPU rasteriser, so clips are rendered frame by frame from a virtual clock instead of recorded in real time:
+  - `begin({ t, tod, rain, mist, quality, bloom, fps })` freezes the production-tools clock, locks the LOD tier (default High), sets time of day and weather, hides all UI and stops the interactive rAF render
+  - `setTime(s)` drives all animation (traffic, rain, steam, signs, water, people) from the virtual clock; `setCamera(pos, look, fov)` places the camera exactly with no damping; `renderFrame()` runs updates, LOD, bloom and render synchronously and returns `renderer.info`; `frame(t, pos, look, fov)` does all three
+  - `grab(type, q)` returns the frame as a data URL; `hash()` fingerprints the drawing buffer; `end()` returns to real time
+  - The render loop body is now `stepFrame()`; the bloom grain and the LOD scan clock follow the virtual clock while capturing. Two renders at the same time give identical pixels (verified on the skyway deck at t = 21 s and 21.5 s)
+  - Street traffic and boats integrate `dt`, so render a clip's frames in increasing time order
+
+## Previous State (v0.54)
 
 - **Cinematic shots gallery**: 31 candidate frames rendered at 1920x1080 @2x (3840x2160) through `window.__cityCam`, scored for composition and mood, and the top 10 kept in `shots/`. Their camera setups are now the first ten entries of `window.__cityShots`, so they appear at the top of the Shots menu (district and terrain shots are still appended after them)
 - Renderer cost at these cameras on the High tier: 151 to 394 draw calls and 0.81M to 1.83M triangles (the dense skyline views are above the 300-call iPad target)
