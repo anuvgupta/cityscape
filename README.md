@@ -36,7 +36,26 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.55)
+## Current State (v0.56)
+
+- **Ten cinematic video clips** rendered with the v0.55 capture API and given a final editor review; three weak clips were re-shot with new camera plans (canyon push-in + crane up in heavier rain, a low canal glide that keeps the river centred, a slum flyover that closes on the train trestle). No scene or code changes besides the version label
+
+### Video clips
+
+The clips live in `clips/` locally (the folder is git-ignored, so the MP4s are not in the repo). `clips/README.md` lists each file with its place, shot type, duration and rating. All are 1920x1080, 30 fps, H.264 CRF 18, rendered frame by frame through `window.__cityCapture` on the Ultra tier.
+
+1. `c01-dusk-sprawl`: sunset sprawl, crane descent, 12 s (8/10)
+2. `c02-rooftop-ref1`: rooftop overlook, slow push-in, 10 s (7/10)
+3. `c03-canyon-ref2`: rainy street canyon, push-in + crane up, 8 s (7/10)
+4. `c04-skyway-ref3`: wet skyway plaza, locked-off, 8 s (7.5/10)
+5. `c05-neon-canal`: neon canal, low glide, 12 s (7.5/10)
+6. `c06-zeppelin-escort`: airship tracking shot, 10 s (8/10)
+7. `c07-clocktower-reveal`: clock tower pull-back reveal, 10 s (8.5/10)
+8. `c08-slum-flyover`: slum and elevated train, descending flyover, 12 s (6.5/10)
+9. `c09-ice-lake`: frozen lake under the monolith, locked-off, 8 s (7/10)
+10. `c10-escarpment-dive`: sunset dive through the skyline, 12 s (8.5/10)
+
+## Previous State (v0.55)
 
 - **Deterministic capture API for video** (`window.__cityCapture`, new CAPTURE module at the end of `index.html`). Headless Chromium renders on a CPU rasteriser, so clips are rendered frame by frame from a virtual clock instead of recorded in real time:
   - `begin({ t, tod, rain, mist, quality, bloom, fps })` freezes the production-tools clock, locks the LOD tier (default High), sets time of day and weather, hides all UI and stops the interactive rAF render
