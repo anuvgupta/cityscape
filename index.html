@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.52</div>
+    <div class="title">Cityscape · v0.53</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -1207,9 +1207,9 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         if (!g.boundingSphere) g.computeBoundingSphere();
         const bb = g.boundingBox, bc = bb.getCenter(new THREE.Vector3()), bs = bb.getSize(new THREE.Vector3());
         const buckets = new Map();
-        const px = new Float32Array(n * 5);
+        const px = new Float32Array(n * 5), ext = new Float32Array(n);
         for (let i = 0; i < n; i++) {
-          if (ibg) { if (!actorPlacement(g, i, _pl)) return null; }
+          if (ibg) { if (!actorPlacement(g, i, _pl)) return null; ext[i] = _pl.size; }
           else {
             _m.fromArray(src.instanceMatrix.array, i * 16);
             const e = _m.elements;
@@ -1219,18 +1219,24 @@ vec4 diffuseColor = vec4( diffuse, opacity );
             const dx = sx * bs.x, dy = sy * bs.y, dz = sz * bs.z;
             // visible size: geometric mean of the two largest extents (a long thin pipe reads by its area)
             const a1 = Math.max(dx, dy, dz), a3 = Math.min(dx, dy, dz), a2 = dx + dy + dz - a1 - a3;
-            _pl.size = Math.sqrt(a1 * a2); _pl.r = 0.5 * Math.hypot(dx, dy, dz);
+            _pl.size = Math.sqrt(a1 * a2); _pl.r = 0.5 * Math.hypot(dx, dy, dz); ext[i] = a1;
           }
           px[i * 5] = _pl.x; px[i * 5 + 1] = _pl.y; px[i * 5 + 2] = _pl.z; px[i * 5 + 3] = _pl.r; px[i * 5 + 4] = _pl.size;
         }
         // bucket by (size class, grid cell); per class, grow the cell until it fits its call budget.
         // Small classes / actors get fine chunks (they are distance-culled long before an aerial view
         // could see many of them at once); large props and structures get a few coarse ones.
-        const nCls = pol.kind === 'prop' ? SIZE_CLASS.length : 1;
+        // audit: small batches (< 400 instances) use one size class: per-instance screen-size culling
+        // (sorted instances + mesh.count, see chunkVis) already drops their small members, so the
+        // extra class chunks only cost draw calls (~40 at the aerial camera).
+        const nCls = pol.kind === 'prop' && n >= 400 ? SIZE_CLASS.length : 1;
         const clsOf = new Uint8Array(n);
-        if (pol.kind === 'prop') for (let i = 0; i < n; i++) { let c = 0; while (px[i * 5 + 4] > SIZE_CLASS[c]) c++; clsOf[i] = c; }
+        if (nCls > 1) for (let i = 0; i < n; i++) { let c = 0; while (px[i * 5 + 4] > SIZE_CLASS[c]) c++; clsOf[i] = c; }
         for (let cls = 0; cls < nCls; cls++) {
-          const budget = pol.kind === 'struct' ? 4 : pol.kind === 'actor' ? Math.min(36, Math.ceil(n / 40))
+          // actors (audit): ~14 per chunk (was ~40) so the mid / far bodies apply per small group, not
+          // to a whole block; they are distance-culled, so the extra chunks only exist near the ground.
+          const budget = pol.kind === 'struct' ? 4 : pol.kind === 'actor' ? Math.min(100, Math.ceil(n / 14))
+            : nCls === 1 && pol.kind === 'prop' ? ((pol.pxMul || 1) < 1 ? 2 : 3)
             : Math.max(2, Math.round(CLASS_BUDGET[cls] * ((pol.pxMul || 1) < 1 ? 0.5 : 1)));   // glowing props stay on far away: few coarse chunks
           let local = null;
           for (let cell = (pol.cell || 56) * (pol.kind === 'prop' ? CLASS_CELL[cls] : 1), tries = 0; tries < 14; tries++, cell *= 1.35) {
@@ -1247,15 +1253,27 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         }
         const group = new THREE.Group(); group.name = (src.name || 'inst') + ':lod'; group.matrixAutoUpdate = false;
         const chunks = [];
-        let midBase = null;
-        if (pol.kind === 'actor') midBase = g.userData.lodMid || simplify(g, 14);
-        for (const idx of buckets.values()) {
+        let midBase = null, farBase = null, levels = null;
+        if (pol.kind === 'actor') { midBase = g.userData.lodMid || simplify(g, 14); farBase = midBase ? simplify(midBase, 6) : null; }
+        // audit: heavy props (gears, drums, valve wheels, crystals) get decimated levels. A level of
+        // grid G is only used while its vertex-cluster cell projects under ~1.25 px (largest extent
+        // < 1.25 G px at the chunk's nearest point), so the swap is sub-pixel: no visible pop.
+        if (pol.kind === 'prop' && !ibg && (g.index ? g.index.count : g.attributes.position.count) / 3 >= 150) {
+          for (const G of [24, 8]) {
+            const sg = simplify(g, G), prev = levels ? levels[levels.length - 1].geo : g;
+            if (sg && sg.index.count / 3 < ((prev.index ? prev.index.count : prev.attributes.position.count) / 3) * 0.8) (levels = levels || []).push({ geo: sg, px: G * 1.25 });
+            else freeGeo(sg);
+          }
+        }
+        for (let idx of buckets.values()) {
+          // audit: props sorted large -> small, so per-instance screen-size culling is just mesh.count
+          if (!ibg && pol.kind === 'prop') idx = idx.slice().sort((a, b) => px[b * 5 + 4] - px[a * 5 + 4]);
           // bounding sphere of the chunk (instances' spheres)
           let cx = 0, cy = 0, cz = 0, maxSize = 0;
           for (const i of idx) { cx += px[i * 5]; cy += px[i * 5 + 1]; cz += px[i * 5 + 2]; }
           cx /= idx.length; cy /= idx.length; cz /= idx.length;
-          let rad = 0;
-          for (const i of idx) { rad = Math.max(rad, Math.hypot(px[i * 5] - cx, px[i * 5 + 1] - cy, px[i * 5 + 2] - cz) + px[i * 5 + 3]); maxSize = Math.max(maxSize, px[i * 5 + 4]); }
+          let rad = 0, maxExt = 0;
+          for (const i of idx) { rad = Math.max(rad, Math.hypot(px[i * 5] - cx, px[i * 5 + 1] - cy, px[i * 5 + 2] - cz) + px[i * 5 + 3]); maxSize = Math.max(maxSize, px[i * 5 + 4]); maxExt = Math.max(maxExt, ext[i]); }
           const sphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad);
           const geo = shell(g, ibg, []);
           for (const k in g.attributes) { const a = g.attributes[k]; if (a.isInstancedBufferAttribute) geo.setAttribute(k, sliceAttr(a, idx)); }
@@ -1275,22 +1293,26 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           mesh.castShadow = src.castShadow; mesh.receiveShadow = src.receiveShadow;
           mesh.onBeforeRender = src.onBeforeRender; mesh.onAfterRender = src.onAfterRender;
           mesh.matrixAutoUpdate = false;
-          const ch = { mesh, sphere, maxSize, on: true, lvl: 0, geos: [geo, null] };
-          if (midBase) {
-            const mg = shell(midBase, true, []);
+          const ch = { mesh, sphere, maxSize, maxExt, on: true, lvl: 0, geos: [geo, null, null], sizes: null, n: idx.length };
+          if (!ibg && pol.kind === 'prop') { ch.sizes = new Float32Array(idx.length); idx.forEach((i, k) => { ch.sizes[k] = px[i * 5 + 4]; }); }
+          if (levels) ch.plv = levels;
+          [midBase, farBase].forEach((base, li) => {
+            if (!base) return;
+            const mg = shell(base, true, []);
             for (const k in geo.attributes) if (geo.attributes[k].isInstancedBufferAttribute) mg.setAttribute(k, geo.attributes[k]), mg.userData.lodShared.push(k);
             mg.instanceCount = idx.length; mg.boundingSphere = sphere;
-            ch.geos[1] = mg;
-          }
+            ch.geos[li + 1] = mg;
+          });
           group.add(mesh); chunks.push(ch);
         }
         lodRoot.add(group);
-        return { group, chunks, midBase };
+        return { group, chunks, midBase, farBase, levels };
       }
       function unchunk(rec) {
         if (!rec.c) return;
-        for (const ch of rec.c.chunks) { freeGeo(ch.geos[0]); freeGeo(ch.geos[1]); if (ch.mesh.isInstancedMesh) ch.mesh.dispose(); }
-        freeGeo(rec.c.midBase);
+        for (const ch of rec.c.chunks) { freeGeo(ch.geos[0]); freeGeo(ch.geos[1]); freeGeo(ch.geos[2]); if (ch.mesh.isInstancedMesh) ch.mesh.dispose(); }
+        freeGeo(rec.c.midBase); freeGeo(rec.c.farBase);
+        if (rec.c.levels) for (const L of rec.c.levels) freeGeo(L.geo);
         lodRoot.remove(rec.c.group);
         rec.c = null;
         if (rec.src.layers.mask === (1 << HIDDEN)) rec.src.layers.mask = rec.mask;
@@ -1518,10 +1540,25 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           const on = ch.on ? d < lim * 1.06 : d < lim;
           ch.on = on; ch.mesh.visible = on;
           if (on && ch.geos[1]) {
-            // actors: decimated body once the figure is under ~14 px (hysteresis)
-            const sw = ch.maxSize * K / ((pol.midPx || 14) / t.dist);
-            const lvl = ch.lvl ? (d > sw * 0.92 ? 1 : 0) : (d > sw ? 1 : 0);
+            // actors: decimated body once the figure is under ~14 px, coarse body under ~7.5 px (hysteresis)
+            const sw = ch.maxSize * K / ((pol.midPx || 14) / t.dist), sf = ch.geos[2] ? ch.maxSize * K / (7.5 / t.dist) : Infinity;
+            const hy = (x, l) => ch.lvl >= l ? x * 0.92 : x;
+            const lvl = d > hy(sf, 2) ? 2 : d > hy(sw, 1) ? 1 : 0;
             if (lvl !== ch.lvl) { ch.lvl = lvl; ch.mesh.geometry = ch.geos[lvl]; }
+          }
+          if (on && ch.sizes) {
+            // audit: per-instance screen-size cull inside the chunk (same px threshold as the chunk
+            // cull, measured at the chunk's nearest point, so it only ever drops sub-threshold instances)
+            const smin = d * t.px * (pol.pxMul || 1) / K * 0.94, sz = ch.sizes;
+            let lo = 1, hi = sz.length;
+            while (lo < hi) { const m = (lo + hi) >> 1; if (sz[m] >= smin) lo = m + 1; else hi = m; }
+            if (ch.mesh.count !== lo) ch.mesh.count = lo;
+          }
+          if (on && ch.plv) {
+            const pe = ch.maxExt * K / Math.max(d, 1e-3);
+            let lvl = 0;
+            ch.plv.forEach((L, i) => { if (pe < L.px * (ch.lvl > i ? 1.08 : 1)) lvl = i + 1; });
+            if (lvl !== ch.lvl) { ch.lvl = lvl; ch.mesh.geometry = lvl ? ch.plv[lvl - 1].geo : ch.geos[0]; }
           }
           if (on) s.visible++;
         }

@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.52)
+## Current State (v0.53)
+
+- **Perf / LOD audit** (no visual changes at the audited cameras; Medium tier, 1280x720, before -> after):
+  - Wide aerial 388 -> 349 calls, 1.36M -> 1.24M tris; mid-height skyline 406 -> 368 calls, 1.60M -> 1.49M; street level 407 -> 370 calls, 1.71M -> 1.52M; plaza tier 409 -> 377 calls, 1.86M -> 1.75M; slum 183 -> 182 calls, 0.92M -> 0.83M
+  - **Per-instance screen-size culling inside chunks**: `__cityLOD` sorts each prop chunk large to small and trims `mesh.count` to the instances that still project above the tier's pixel threshold at the chunk's nearest point. Small bolts and girders in far chunks stop drawing without adding draw calls
+  - **One size class for small batches** (fewer than 400 instances): per-instance culling makes the extra class chunks unnecessary, which saves about 40 calls at the aerial camera
+  - **Decimated levels for heavy props** (gears, drums, valve wheels, ice crystals, i.e. 150+ tris each): vertex-cluster levels at grid 24 and 8, used only while a cluster cell projects under about 1.25 px, so the swap is sub-pixel
+  - **Actors**: about 14 per chunk instead of 40, so the 128-tri mid body applies per small group, plus a coarse far body under about 7.5 px. Street-level people drop from about 183k to 83k tris
+  - Audit: all modules added since v0.45 (rooftop overlook, street R2, terrain, skyline dressing, realism props) are registered with `__cityLOD`, either through the root policy table or through `register()`. The sky mist planes are not in the scene, so they cost nothing
+
+## Previous State (v0.52)
 
 - **Realism pass, round 2** (materials and shaders only; layout and features unchanged):
   - **Parallax window interiors**: every lit pane traces the view ray through a box room (floor, ceiling, side walls, back wall) plus a furniture cut-out plane. Homes show lamp pools, pictures, sofas, plants and the odd figure; offices are deep open-plan floors with rows of ceiling luminaires, desks and glowing monitors that run continuously across bays; shops show shelving with stock, lightbox headers, counters and shoppers; brick lofts get workshop depth. This replaces the painted noise "mountain landscape" and "bar-chart" interiors. It is skipped beyond the facade detail range
