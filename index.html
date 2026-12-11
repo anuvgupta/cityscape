@@ -950,7 +950,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       const GLOWY = /neon|glow|halo|sign|lamp|clock|decal|beacon|light|window/i;                   // cull late
       const HERO = /^(spAirships|spTrain)$/;
       const ROOTS = /^(bldDecorGroup|environment|steampunkPlatforms|lifeDistricts|entities)$/;
-      const SIZE_CLASS = [0.6, 3, Infinity], CLASS_CELL = [1, 1.6, 3], CLASS_BUDGET = [6, 3, 2];   // r1: halved (aerial views drew ~460 calls; bloom needs the headroom)
+      const SIZE_CLASS = [0.6, 3, Infinity], CLASS_CELL = [1, 1.6, 3], CLASS_BUDGET = [4, 2, 1];   // r2/A: aerial views still drew ~440 calls   // r1: halved (aerial views drew ~460 calls; bloom needs the headroom)
 
       const api = { tier: 'high', mode: 'auto', settings: TIERS.high, enabled: true };
       const S = window.__citySeed;
@@ -2000,7 +2000,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       const MOON_D = 2100;
       const MOON_ELEV = THREE.MathUtils.degToRad(12.5);   // clears the escarpment ridge in the default views
       const MOON_AZ   = THREE.MathUtils.degToRad(-128);   // roughly ahead of the default camera
-      const MOON_ANG_R = THREE.MathUtils.degToRad(4.0);   // huge, cinematic moon
+      const MOON_ANG_R = THREE.MathUtils.degToRad(2.8);   // large, cinematic moon (r2: -30%, it read pasted-on)
       const moonDir = new THREE.Vector3(
         Math.cos(MOON_ELEV) * Math.cos(MOON_AZ),
         Math.sin(MOON_ELEV),
@@ -2196,7 +2196,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       skyRoot.add(stars);
 
       // ── (b) Procedural moon (disc + limb + craters + halo) ────────────
-      const MOON_DISC_UV = 0.12;   // disc radius as fraction of billboard half-size
+      const MOON_DISC_UV = 0.095;  // disc radius as fraction of billboard half-size (room for a 22deg halo ring)
       const moonWorldR = Math.tan(MOON_ANG_R) * MOON_D;
       const moonPlaneHalf = moonWorldR / MOON_DISC_UV;
       const moonMat = new THREE.ShaderMaterial({
@@ -2226,12 +2226,21 @@ vec4 diffuseColor = vec4( diffuse, opacity );
             float r = length(p);
             float rr = r / uR;
             float o = max(rr - 1.0, 0.0);
+            // halo: tight corona + wide forward-scatter lobe that grows as the cloud deck thickens,
+            // plus a faint 22-degree ice ring (rr ~ 7.9 moon radii) behind thin overcast
             float g = 0.22 * exp(-o * 7.0) + 0.09 * exp(-o * 1.6) + 0.045 * exp(-o * 0.45);
-            g *= 1.0 - smoothstep(0.7, 1.0, r);
+            g += uOvercast * (0.10 * exp(-o * 0.55) + 0.05 * exp(-o * 0.16));
+            g += uOvercast * 0.018 * exp(-pow((rr - 7.9) * 1.6, 2.0)) * (0.6 + 0.4 * sk_noise(p * 6.0 + uTime * 0.02));
+            g *= 1.0 - smoothstep(0.82, 1.0, r);
             g *= smoothstep(-0.01, 0.06, vH);
-            vec3 col = uGlowCol * g;
-            float disc = 1.0 - smoothstep(0.985, 1.0, rr);
-            if (rr < 1.02) {
+            // drifting cloud field in front of the moon (same for halo and disc): thick lumps hide it
+            vec2 cq = p * vec2(2.6, 5.5) + vec2(uTime * 0.018, 1.7);
+            float cf = sk_fbm(cq + sk_fbm(cq * 0.6 + 3.3) * 1.2);
+            float thick = smoothstep(0.42, 0.78, cf);
+            vec3 col = uGlowCol * g * (1.0 - 0.45 * uOvercast * thick);
+            float soft = mix(0.015, 0.22, uOvercast);                 // the disc edge diffuses through cloud
+            float disc = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.4, rr);
+            if (rr < 1.1) {
               vec2 q = p / uR;
               float z = sqrt(max(0.0, 1.0 - dot(q, q)));
               vec2 sq = q / (0.55 + 0.45 * z);       // fake spherical warp
@@ -2246,14 +2255,15 @@ vec4 diffuseColor = vec4( diffuse, opacity );
                 cr += 0.08 * exp(-pow((dd - 1.0) * 7.0, 2.0));
               }
               float limb = 0.55 + 0.45 * pow(z, 0.45);
-              vec3 surf = uMoonCol * 0.82 * (1.0 - 0.38 * smoothstep(0.40, 0.66, maria) - 0.16 * det) * cr * limb;
+              // surface detail washes out behind cloud: only the brightness survives
+              vec3 surf = uMoonCol * 0.82 * mix((1.0 - 0.38 * smoothstep(0.40, 0.66, maria) - 0.16 * det) * cr * limb, 0.8, uOvercast * 0.75);
               surf *= mix(vec3(1.0), vec3(1.0, 0.93, 1.05), 1.0 - z);   // faint violet limb
-              col = col * (1.0 - disc) + surf * disc * 1.05;
+              col = col * (1.0 - disc) + surf * disc * 1.05 * (1.0 - 0.45 * uOvercast);
             }
             // thin drifting cloud strata veiling the moon
             float veil = sk_fbm(vec2(p.x * 2.2 + uTime * 0.012, p.y * 9.0 + 3.0));
             float occl = smoothstep(0.5, 0.8, veil) * 0.6;
-            occl = mix(occl, 0.55 + 0.4 * smoothstep(0.35, 0.75, veil), uOvercast);
+            occl = mix(occl, 0.45 + 0.5 * thick, uOvercast);
             col *= (1.0 - occl * 0.7) * (1.0 + 0.55 * disc);       // mildly HDR disc: blooms without clipping the maria
             gl_FragColor = vec4(col, disc * (1.0 - occl * 0.7));
             #include <colorspace_fragment>
@@ -2311,8 +2321,16 @@ vec4 diffuseColor = vec4( diffuse, opacity );
               a *= 1.0 - smoothstep(1300.0, 2300.0, dist);
               a *= smoothstep(15.0, 120.0, uY - uCamPos.y);
               float under = exp(-length(vW.xz) / 650.0);
-              vec3 col = uBase + uGlow * (0.04 + 0.32 * under) * (1.0 - 0.4 * a);
-              col = mix(col, uBase * (0.7 + 0.5 * n) + (uGlow * 0.06 + vec3(0.0, 0.03, 0.04)) * (0.3 + under), 0.6 * uOvercast);   // muted, textured, city-lit rain deck
+              // r2: city light pollution lights the cloud undersides; thick lumps catch more light,
+              // magenta over the core, teal pockets, desaturated toward grey so the deck is not a flat plum fill
+              float tw = smoothstep(0.35, 0.7, sk_fbm(vW.xz * 0.0021 + 11.0));
+              vec3 pol = mix(mix(uGlow, vec3(0.55, 0.42, 0.62), 0.45), vec3(0.10, 0.52, 0.58), tw * 0.55);
+              vec3 v0 = normalize(vW - uCamPos);
+              float graze = 1.0 - abs(v0.y);                                      // horizon-ward clouds glow more
+              float lumpy = 0.35 + 1.1 * smoothstep(0.45, 0.85, n);
+              vec3 col = uBase * (0.65 + 0.7 * n) + pol * (0.025 + 0.20 * under * (0.45 + 0.75 * graze)) * lumpy;
+              col += uMoonCol * uMoonCol * 0.05 * lumpy * (0.5 + graze);   // moonlit (night) / sun-lit amber (sunset: PAL.moon lerps warm) undersides
+              col = mix(col, uBase * (0.6 + 0.7 * n) + pol * (0.03 + 0.12 * under * (0.4 + graze)) * lumpy + vec3(0.0, 0.012, 0.016), 0.6 * uOvercast);   // muted, textured, city-lit rain deck
               vec3 v = normalize(vW - uCamPos);
               float m = pow(max(dot(v, uMoonDir), 0.0), 10.0);
               col += uMoonCol * m * (0.15 + 0.5 * (1.0 - a));
@@ -3031,7 +3049,9 @@ void main() {
           const w = rect.w * f, d = rect.d * f, h = tierH * rnd(0.8, 1.25);
           push(B.tier, rect.x, rect.y + h / 2, rect.z, w, h, d, 0, 0, 0, undefined, B.fac);
           rect = { x: rect.x, z: rect.z, w, d, y: rect.y + h };
-          if (neonOn) crown(B, rect.x, rect.z, w, d, rect.y - 0.35, k === tiers - 1 || chance(0.35));
+          // r2: neon only on the summit tier (outlining every tier read as a wedding cake); lower tiers
+          // still run crown() into the sink so the seeded stream is unchanged
+          if (neonOn) { const big = k === tiers - 1 || chance(0.35); muted(B, k === tiers - 1, () => crown(B, rect.x, rect.z, w, d, rect.y - 0.35, big)); }
         }
         return rect;
       }
@@ -3134,7 +3154,26 @@ void main() {
         hvac(B, rect, 0, 2);
       }
 
+      // r2 (fixer A): crown-kit roofs. A hashed minority of mid-rise roofs is left clean (the roof
+      // routine still runs, into the sink, so the seeded stream and everything after it is unchanged)
+      // and listed for the skyline-dressing module, which puts pagodas, lattice globes, rooftop LED
+      // billboards and dish / tank clusters there.
+      function ghost(B, fn) {
+        const keys = ['tier', 'dark', 'pyr', 'brass', 'steel', 'mast', 'cone', 'neon', 'neonCyl', 'glow', 'signs'];
+        const saved = keys.map((k) => B[k]), bcn = B.bcn, vents = B.vents;
+        for (const k of keys) B[k] = B.sink;
+        B.bcn = { pos: [], col: [], mode: [], size: [], phase: [] }; B.vents = [];
+        try { return fn(); } finally { keys.forEach((k, i) => { B[k] = saved[i]; }); B.bcn = bcn; B.vents = vents; }
+      }
       function decorate(b, B) {
+        if (b.h > 11 && b.h <= 62 && Math.min(b.w, b.d) > 6.5 && nHash(b.x, b.z, 9) < 0.42) {
+          const kinds = ['pagoda', 'globe', 'billboard', 'utility', 'utility', 'billboard', 'pagoda', 'utility'];
+          (B.crowns = B.crowns || []).push({ x: b.x, z: b.z, w: b.w, d: b.d, y: b.bottom + b.h, h: b.h, kind: kinds[Math.floor(nHash(b.x, b.z, 10) * kinds.length) % kinds.length] });
+          return ghost(B, () => decorateRoof(b, B));
+        }
+        return decorateRoof(b, B);
+      }
+      function decorateRoof(b, B) {
         B.fac = b.fac;
         const top = b.bottom + b.h;
         const rect = { x: b.x, z: b.z, w: b.w, d: b.d, y: top };
@@ -3356,6 +3395,7 @@ void main() {
         stats.buildings = list.length;
         stats.firstBridge = B.firstBridge || null;
         stats.decks = B.decks || [];
+        stats.crowns = B.crowns || [];
         stats.drawCalls = decor.children.length;
         // Roof vent / smokestack mouths, for a particles module to emit steam from.
         window.__cityscapeRoofVents = B.vents;
@@ -4690,26 +4730,30 @@ void main() {
         P_bounds.maxH = Math.max(10, P_box.max.y);
       }
 
-      // ── (a) Rain: LineSegments wrapped in a camera-following box ───────────
+      // ── (a) Rain: instanced screen-space ribbons wrapped in a camera-following box ──
+      // r2 (fixer A): one instanced draw. Per-drop length (0.55-2x), thickness, opacity and fall
+      // speed; ribbons are expanded in screen space (>= 1px, wider and softer close to the lens, so
+      // near drops read as defocused streaks); drops pick up the neon / sunset light of the air they
+      // fall through. Own hashed RNG (the seeded Math.random lined drops up into dotted chevrons).
       const RAIN_MAX = 7000;
       const P_rain = (() => {
-        const pos = new Float32Array(RAIN_MAX * 2 * 3);
-        const seed = new Float32Array(RAIN_MAX * 2 * 4);
-        const end = new Float32Array(RAIN_MAX * 2);
+        let st = 0x9E3779B9 >>> 0;
+        const rnd = () => { st = (st + 0x6D2B79F5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+        const ip = new Float32Array(RAIN_MAX * 3), is = new Float32Array(RAIN_MAX * 4);
         for (let i = 0; i < RAIN_MAX; i++) {
-          const x = Math.random(), y = Math.random(), z = Math.random();
-          const s = Math.random(), tint = Math.random(), spd = 0.6 + Math.random() * 0.8;
-          for (let e = 0; e < 2; e++) {
-            const k = i * 2 + e;
-            pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
-            seed[k * 4] = s; seed[k * 4 + 1] = tint; seed[k * 4 + 2] = spd;
-            end[k] = e;
-          }
+          ip[i * 3] = rnd(); ip[i * 3 + 1] = rnd(); ip[i * 3 + 2] = rnd();
+          const r = rnd();
+          is[i * 4] = 0.55 + 1.45 * r * r;              // length multiplier (most short, a few long)
+          is[i * 4 + 1] = rnd();                         // opacity / tint
+          is[i * 4 + 2] = 0.65 + rnd() * 0.7;            // fall speed
+          is[i * 4 + 3] = rnd();                         // thickness
         }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
-        g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
+        const g = new THREE.InstancedBufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
+        g.setIndex([0, 1, 2, 2, 1, 3]);
+        g.setAttribute('aP', new THREE.InstancedBufferAttribute(ip, 3));
+        g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(is, 4));
+        g.instanceCount = RAIN_MAX;
         const mat = new THREE.ShaderMaterial({
           uniforms: {
             ...P_shared,
@@ -4720,48 +4764,70 @@ void main() {
             uLen:       { value: 1.5 },
             uColor:     { value: P_COL.rain },
             uIntensity: { value: 0.30 },
+            uRes:       { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+            uWarm:      { value: 0 },
           },
           vertexShader: /* glsl */`
-            uniform float uTime, uFall, uLen;
+            uniform float uTime, uFall, uLen, uWarm;
             uniform vec3 uBox, uOrigin;
-            uniform vec2 uWind;
+            uniform vec2 uWind, uRes;
+            attribute vec3 aP;
             attribute vec4 aSeed;
-            attribute float aEnd;
-            varying float vA, vTint, vD;
+            varying float vA, vD, vX;
+            varying vec3 vTint;
             void main() {
               float spd = aSeed.z;
               vec3 vel = vec3(uWind.x, -uFall, uWind.y) * spd;
-              vec3 p = position * uBox + vel * uTime;
+              vec3 p = aP * uBox + vel * uTime;
               vec3 rel = mod(p - (uOrigin - uBox * 0.5), uBox);
               vec3 head = uOrigin - uBox * 0.5 + rel;
               vec3 vdir = normalize(head - cameraPosition);
               float vert = abs(vdir.y);
-              float lenK = 1.0 - 0.92 * pow(vert, 1.5);              // streaks seen end-on stay short
-              vec3 w = head - normalize(vel) * uLen * spd * lenK * aEnd;
-              vec4 mv = modelViewMatrix * vec4(w, 1.0);
-              vD = -mv.z;
+              float lenK = 1.0 - 0.96 * pow(vert, 1.2);              // seen end-on (looking up) streaks shrink to drops
+              vec3 tail = head - normalize(vel) * uLen * aSeed.x * spd * lenK;
+              vec4 c0 = projectionMatrix * viewMatrix * vec4(head, 1.0);
+              vec4 c1 = projectionMatrix * viewMatrix * vec4(tail, 1.0);
+              vD = c0.w;
+              // screen-space ribbon: perpendicular offset in pixels
+              vec2 s0 = c0.xy / max(c0.w, 0.05) * uRes, s1 = c1.xy / max(c1.w, 0.05) * uRes;
+              vec2 dir = s0 - s1 + vec2(0.0, 1e-3); float L = length(dir); dir = dir / max(L, 1e-3);   // no 0/0 (SwiftShader evaluates both ternary arms)
+              vec2 nrm = vec2(dir.y, -dir.x);                          // (tail -> head) x nrm stays counter-clockwise
+              float wWorld = 0.010 + 0.016 * aSeed.w;
+              float wPx = wWorld * projectionMatrix[1][1] * uRes.y * 0.5 / max(c0.w, 0.1);
+              float px = clamp(wPx, 0.75, 9.0);
+              vec4 c = position.y > 0.5 ? c0 : c1;
+              c.xy += nrm * position.x * px / uRes * c.w;
+              gl_Position = c;
+              vX = position.x;
               vec3 edge = min(rel, uBox - rel) / (uBox * 0.18);
-              vA = clamp(min(min(edge.x, edge.y), edge.z), 0.0, 1.0) * (1.0 - aEnd * 0.85);
-              vA *= step(0.0, w.y);
-              vA *= 1.0 - 0.7 * smoothstep(0.4, 0.9, vert);            // looking straight up: fewer, fainter streaks
-              vTint = aSeed.y;
-              gl_Position = projectionMatrix * mv;
+              vA = clamp(min(min(edge.x, edge.y), edge.z), 0.0, 1.0) * mix(1.0, 0.25, position.y > 0.5 ? 0.0 : 1.0);
+              vA *= step(0.0, tail.y);
+              vA *= 1.0 - 0.6 * smoothstep(0.35, 0.85, vert);         // looking straight up: fewer, fainter drops
+              vA *= (0.35 + 0.9 * aSeed.y) * min(1.0, 1.6 / px);       // wide (near, defocused) drops spread their energy
+              vA *= smoothstep(0.8, 3.5, vD);
+              // light of the air the drop falls through: neon pools low over the city, warm backlight at sunset
+              float teal = 0.5 + 0.5 * sin(head.x * 0.011 + 1.3) * sin(head.z * 0.013 - 0.7);
+              vec3 neon = mix(vec3(1.0, 0.35, 0.85), vec3(0.3, 1.0, 0.95), teal);
+              float nw = exp(-length(head.xz) / 240.0) * exp(-max(head.y, 0.0) / 45.0) * (0.35 + 0.65 * fract(aSeed.y * 7.3));
+              vTint = mix(vec3(1.0), neon, clamp(nw * 1.1, 0.0, 0.8));
+              vTint = mix(vTint, vec3(1.35, 0.78, 0.5), uWarm * 0.75);
             }
           `,
           fragmentShader: /* glsl */`
             ${P_FOG_GLSL}
             uniform vec3 uColor;
             uniform float uIntensity;
-            varying float vA, vTint, vD;
+            varying float vA, vD, vX;
+            varying vec3 vTint;
             void main() {
-              vec3 c = uColor * (0.85 + 0.3 * vTint);                  // one pale grey-blue, brightness varies only
-              float near = smoothstep(6.0, 28.0, vD);
-              gl_FragColor = vec4(c * uIntensity * vA * near * pFog(vD * 1.6), 1.0);
+              float prof = clamp(1.0 - vX * vX, 0.0, 1.0);   // MSAA samples outside the ribbon extrapolate |vX| > 1
+              gl_FragColor = vec4(max(uColor * vTint * uIntensity * 2.1 * max(vA, 0.0) * prof * pFog(vD * 1.6), 0.0), 1.0);   // x2.1: a ribbon covers less than the old 1px line
             }
           `,
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         });
-        const mesh = new THREE.LineSegments(g, mat);
+        window.addEventListener('resize', () => mat.uniforms.uRes.value.set(window.innerWidth, window.innerHeight));
+        const mesh = new THREE.Mesh(g, mat);
         mesh.frustumCulled = false;
         mesh.renderOrder = 10;
         scene.add(mesh);
@@ -4769,7 +4835,7 @@ void main() {
       })();
       PARTICLES.rain = P_rain;
       PARTICLES.setRainDensity = (f) => {
-        P_rain.geometry.setDrawRange(0, Math.round(RAIN_MAX * Math.max(0, Math.min(1, f))) * 2);
+        P_rain.geometry.instanceCount = Math.round(RAIN_MAX * Math.max(0, Math.min(1, f)));
       };
       PARTICLES.setRainEnabled = (on) => { P_rain.visible = !!on; };
 
@@ -4879,7 +4945,7 @@ void main() {
       })();
 
       // ── (c) Steam plumes: 30 rooftop emitters x 48 particles, one Points ───
-      const PLUME_N = 30, PLUME_P = 64;
+      const PLUME_N = 18, PLUME_P = 64;   // r2: fewer sources, each different (they read as copy-pasted stickers)
       const P_plumes = (() => {
         const N = PLUME_N * PLUME_P;
         const g = new THREE.BufferGeometry();
@@ -4895,8 +4961,11 @@ void main() {
             uniform float uTime, uPixelRatio, uViewH;
             uniform vec2 uWind;
             attribute vec4 aSeed;
-            varying float vA, vD, vLife;
+            varying float vA, vD, vLife, vRot, vRnd;
+            varying vec3 vTint;
             void main() {
+              vRot = aSeed.y * 6.283 + uTime * (aSeed.y - 0.5) * 0.4;
+              vRnd = aSeed.y;
               float rate = 0.035 + aSeed.z * 0.025;
               float life = fract(uTime * rate + aSeed.x);
               float H = aSeed.w;
@@ -4908,8 +4977,11 @@ void main() {
               vec4 mv = viewMatrix * vec4(w, 1.0);
               vD = -mv.z;
               vLife = life;
-              vA = smoothstep(0.02, 0.25, life) * (1.0 - smoothstep(0.35, 1.0, life));
-              float size = mix(4.0, 22.0, sqrt(life)) * (0.75 + aSeed.z * 0.5);
+              vA = smoothstep(0.02, 0.25, life) * (1.0 - smoothstep(0.35, 1.0, life)) * (0.45 + 0.9 * fract(aSeed.z * 13.7));
+              // plume picks up the neon of the block it rises from (magenta / teal pools), fading with height
+              float teal = 0.5 + 0.5 * sin(position.x * 0.011 + 1.3) * sin(position.z * 0.013 - 0.7);
+              vTint = mix(vec3(1.0), mix(vec3(1.25, 0.55, 1.0), vec3(0.55, 1.15, 1.15), teal), 0.75 * (1.0 - life * 0.6));
+              float size = mix(4.0, 22.0, sqrt(life)) * (0.5 + aSeed.z * 0.9) * (0.75 + 0.5 * fract(aSeed.y * 3.1));
               gl_PointSize = size * uPixelRatio * uViewH * 0.9 / max(vD, 1.0);
               gl_Position = projectionMatrix * mv;
             }
@@ -4917,13 +4989,20 @@ void main() {
           fragmentShader: /* glsl */`
             ${P_FOG_GLSL}
             uniform vec3 uColor, uLit;
-            varying float vA, vD, vLife;
+            varying float vA, vD, vLife, vRot, vRnd;
+            varying vec3 vTint;
+            ${P_NOISE_GLSL}
             void main() {
-              float r = length(gl_PointCoord - 0.5) * 2.0;
-              float soft = exp(-r * r * 3.0) * (1.0 - smoothstep(0.85, 1.0, r));
-              vec3 col = mix(uLit, uColor, smoothstep(0.0, 0.25, vLife));
+              vec2 q = gl_PointCoord - 0.5;
+              float cs = cos(vRot), sn = sin(vRot);
+              q = mat2(cs, -sn, sn, cs) * q;
+              float r = length(q) * 2.0;
+              // billowy puff: a noise-eroded disc, each particle a different cut of the noise
+              float n = pFbm(q * 3.2 + vRnd * 37.0 + vLife * 1.5);
+              float soft = exp(-r * r * 2.6) * smoothstep(0.15, 0.75, n + 0.45 * (1.0 - r)) * (1.0 - smoothstep(0.8, 1.0, r));
+              vec3 col = mix(uLit, uColor, smoothstep(0.0, 0.25, vLife)) * vTint * (0.8 + 0.4 * n);
               float dens = mix(0.3, 1.0, smoothstep(0.05, 0.45, vLife));
-              gl_FragColor = vec4(col * soft * vA * dens * 0.055 * pFog(vD), 1.0);
+              gl_FragColor = vec4(col * soft * vA * dens * 0.07 * pFog(vD), 1.0);
             }
           `,
           transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -4951,7 +5030,8 @@ void main() {
           const bx = m.position.x + (Math.random() - 0.5) * (p.width || 4) * 0.6;
           const bz = m.position.z + (Math.random() - 0.5) * (p.depth || 4) * 0.6;
           const strength = Math.random();
-          const height = 30 + Math.random() * 45;
+          const hr = Math.random();
+          const height = 12 + hr * hr * 60;            // most plumes short wisps, a few tall columns
           for (let k = 0; k < PLUME_P; k++) {
             const i = e * PLUME_P + k;
             pos[i * 3] = bx + (Math.random() - 0.5) * 0.8;
@@ -12565,7 +12645,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         const deg = THREE.MathUtils.degToRad;
         const moonDir = sky ? sky.moonDir : new THREE.Vector3(-0.611, 0.122, -0.782).normalize();
         const nightDir = moonDir.clone();
-        const SUN_ELEV = deg(3.2), SUN_AZ = Math.atan2(nightDir.z, nightDir.x) + deg(6);
+        const SUN_ELEV = deg(6.0), SUN_AZ = Math.atan2(nightDir.z, nightDir.x) + deg(6);
         const sunDir = new THREE.Vector3(Math.cos(SUN_ELEV) * Math.cos(SUN_AZ), Math.sin(SUN_ELEV), Math.cos(SUN_ELEV) * Math.sin(SUN_AZ)).normalize();
         const C = (h) => new THREE.Color(h);
         let ambient = null, dir = null;
@@ -12581,7 +12661,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         if (scene.fog) reg(scene.fog.color, '#66465a');
         if (scene.background && scene.background.isColor) reg(scene.background, '#66465a');
         if (ambient) { reg(ambient.color, '#6a5278'); regN(ambient, 'intensity', 0.95); }
-        if (dir) { reg(dir.color, '#ff9450'); regN(dir, 'intensity', 2.4); }
+        if (dir) { reg(dir.color, '#ff9450'); regN(dir, 'intensity', 1.7); }   // r2: 2.4 blew glass speculars into hard white rectangles
         if (hemi) { reg(hemi.color, '#e08a86'); reg(hemi.groundColor, '#33202e'); regN(hemi, 'intensity', 0.95); }
         if (sky) {
           reg(sky.dome.material.uniforms.uMoonCol.value, '#ffae6a');          // PAL.moon (shared by dome / clouds / mist)
@@ -13129,7 +13209,35 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     window.__citySeed.ctx('skyfx');
     (() => {
       // ── 1. Fog chunks: distance haze x height fog, luminous city-tinted in-scattering ──
+      // r2: neon pools. The brightest clusters of neon tubes / sign blades are found once (8x8 grid
+      // over the city, weighted by tube colour) and baked into the chunk as gaussian light pools, so
+      // the haze glows magenta / teal / amber where the signs are (no texture, no per-frame cost).
       const SC = THREE.ShaderChunk;
+      const neonPools = (() => {
+        const G = 9, EXT = 270, cells = [];
+        for (let i = 0; i < G * G; i++) cells.push({ w: 0, x: 0, z: 0, r: 0, g: 0, b: 0 });
+        const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), cc = new THREE.Color();
+        scene.traverse((o) => {
+          if (!o.isInstancedMesh || !/^(bldNeon|bldNeonRims|bldSignBlades|bldNeonHalo|spNeon|ldSigns|spSigns)$/.test(o.name)) return;
+          for (let i = 0; i < o.count; i++) {
+            o.getMatrixAt(i, m4); v.setFromMatrixPosition(m4);
+            const sx = m4.elements[0] ** 2 + m4.elements[1] ** 2 + m4.elements[2] ** 2, sy = m4.elements[4] ** 2 + m4.elements[5] ** 2 + m4.elements[6] ** 2, sz = m4.elements[8] ** 2 + m4.elements[9] ** 2 + m4.elements[10] ** 2;
+            const size = Math.min(30, Math.sqrt(Math.max(sx, sy, sz)));
+            const ci = Math.floor((v.x + EXT) / (2 * EXT) * G), cj = Math.floor((v.z + EXT) / (2 * EXT) * G);
+            if (ci < 0 || cj < 0 || ci >= G || cj >= G) continue;
+            if (o.instanceColor) o.getColorAt(i, cc); else cc.setRGB(1, 0.4, 0.8);
+            const w = size * Math.max(0.3, Math.min(1, 1 - v.y / 220));
+            const c = cells[cj * G + ci]; c.w += w; c.x += v.x * w; c.z += v.z * w; c.r += cc.r * w; c.g += cc.g * w; c.b += cc.b * w;
+          }
+        });
+        const top = cells.filter((c) => c.w > 0).sort((a, b) => b.w - a.w).slice(0, 10);
+        if (!top.length) return '';
+        const wMax = top[0].w;
+        return top.map((c) => {
+          const k = 0.045 * Math.pow(c.w / wMax, 0.6) / Math.max(c.r, c.g, c.b, 1e-4);   // colour normalised to its max channel
+          return `fq = ( vFogWorld.xz - vec2( ${(c.x / c.w).toFixed(1)}, ${(c.z / c.w).toFixed(1)} ) ) / 46.0; fNeon += vec3( ${(c.r * k).toFixed(4)}, ${(c.g * k).toFixed(4)}, ${(c.b * k).toFixed(4)} ) * exp( - dot( fq, fq ) );`;
+        }).join('\n    ');
+      })();
       SC.fog_pars_vertex = `
 #ifdef USE_FOG
   varying float vFogDepth;
@@ -13170,7 +13278,15 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     float fCity = exp( - length( vFogWorld.xz ) / 260.0 ) * ( 0.3 + 0.7 * exp( - fyP / 50.0 ) );
     float fTeal = 0.5 + 0.5 * sin( vFogWorld.x * 0.011 + 1.3 ) * sin( vFogWorld.z * 0.013 - 0.7 );
     vec3 fTint = mix( vec3( 0.16, 0.025, 0.13 ), vec3( 0.012, 0.11, 0.12 ), fTeal );
-    vec3 fCol = fogColor * ( 0.75 + 0.45 * fogFactor ) + fTint * fCity * fNight * ( 0.45 + 0.75 * fH );
+    vec3 fNeon = vec3( 0.0 ); vec2 fq;
+    ${neonPools}
+    // distance brightens into luminous haze (not grey); far relief lifts toward the glowing sky at
+    // its crest and stays dark at its foot (aerial perspective layering on the distant ranges)
+    vec3 fCol = fogColor * ( 0.68 + 0.62 * fogFactor );
+    float fFar = smoothstep( 350.0, 1300.0, fDist );
+    fCol *= 1.0 + fFar * ( 0.75 * smoothstep( 5.0, 240.0, fyP ) - 0.18 ) * ( 0.85 + 0.3 * sin( vFogWorld.x * 0.004 + vFogWorld.z * 0.003 ) );
+    fCol += fTint * fCity * fNight * ( 0.4 + 0.7 * fH );
+    fCol += fNeon * fNight * ( 0.3 + 0.7 * exp( - fyP / 60.0 ) ) * ( 0.35 + 0.9 * fH );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fCol, fogFactor );
   }
   #else
@@ -13203,15 +13319,15 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         }`;
       const prefilter = mk(`
         uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThresh, uKnee; varying vec2 vUv;
-        vec3 tap(vec2 o) { vec3 c = texture2D(tSrc, vUv + o * uTexel).rgb; return c / (1.0 + max(c.r, max(c.g, c.b)) * 0.25); }  // Karis-style firefly damping
+        vec3 tap(vec2 o) { vec3 c = texture2D(tSrc, vUv + o * uTexel).rgb; if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0); c = clamp(c, 0.0, 64.0); return c / (1.0 + max(c.r, max(c.g, c.b)) * 0.25); }  // Karis-style firefly damping; r2: NaN / Inf texels (a few shaders emit them on degenerate normals) were smeared by the mip chain into glowing white dotted chevrons in the sky
         void main() {
           vec3 c = (tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.25;
           c = c / max(1.0 - max(c.r, max(c.g, c.b)) * 0.25, 0.2);
           float br = max(c.r, max(c.g, c.b));
           float rq = clamp(br - uThresh + uKnee, 0.0, 2.0 * uKnee); rq = rq * rq / (4.0 * uKnee + 1e-4);
           c *= max(rq, br - uThresh) / max(br, 1e-4);
-          gl_FragColor = vec4(min(c, vec3(6.0)), 1.0);              // clamp: tiny super-bright sprites must not flood the frame
-        }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThresh: { value: 0.62 }, uKnee: { value: 0.35 } });
+          gl_FragColor = vec4(c * min(1.0, 3.2 / max(br, 1e-4)), 1.0);   // r2: hue-preserving luminance clamp (sconces / glass glare blew into hard blobs)
+        }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThresh: { value: 0.5 }, uKnee: { value: 0.4 } });   // r2: lit window clusters get a soft glow
       const downMat = mk(`
         uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
         ${TAP13}
@@ -13225,11 +13341,28 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           gl_FragColor = vec4(texture2D(tBase, vUv).rgb + s * (uRadius / 16.0), 1.0);
         }`, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 0.85 } });
       const compMat = mk(`
-        uniform sampler2D tScene, tBloom; uniform float uStrength, uTime, uVig; varying vec2 vUv;
+        uniform sampler2D tScene, tBloom; uniform float uStrength, uTime, uVig, uSunset; varying vec2 vUv;
         float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
         void main() {
-          vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uStrength;
+          vec3 c0 = texture2D(tScene, vUv).rgb;
+          if (any(isnan(c0)) || any(isinf(c0))) {             // fill a bad texel from its neighbours
+            vec2 px = 1.0 / vec2(textureSize(tScene, 0)); c0 = vec3(0.0); float k = 0.0;
+            for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 0 ? 1.0 : i == 1 ? -1.0 : 0.0, i == 2 ? 1.0 : i == 3 ? -1.0 : 0.0) * 2.0;
+              vec3 t = texture2D(tScene, vUv + o * px).rgb; if (!(any(isnan(t)) || any(isinf(t)))) { c0 += t; k += 1.0; } }
+            c0 /= max(k, 1.0);
+          }
+          vec3 c = max(c0, 0.0) + texture2D(tBloom, vUv).rgb * uStrength;
+          // r2 grade: split-tone (shadows teal / blue-green, highlights magenta-warm; at sunset the
+          // highlights go orange and the shadows stay cool), mid-tone haze desaturated, a touch of contrast
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float hiW = smoothstep(0.02, 0.35, lum);
+          vec3 shT = mix(vec3(0.84, 1.02, 1.10), vec3(0.86, 0.96, 1.12), uSunset);
+          vec3 hiT = mix(vec3(1.07, 0.96, 1.02), vec3(1.14, 0.98, 0.84), uSunset);
+          c *= mix(shT, hiT, hiW);
+          float mid = smoothstep(0.004, 0.03, lum) * (1.0 - smoothstep(0.08, 0.3, lum));
+          c = mix(c, vec3(lum), mid * mix(0.22, 0.32, uSunset));
+          c = pow(max(c, 0.0), vec3(mix(1.07, 1.12, uSunset))) * mix(1.06, 1.1, uSunset);
           // soft highlight shoulder: mid-tones untouched, HDR neon rolls off to a white-hot core
           vec3 hi = 0.74 + 0.26 * (1.0 - exp(-(c - 0.74) / 0.26));
           c = mix(c, hi, step(0.74, c));
@@ -13239,7 +13372,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           c = toSRGB(clamp(c, 0.0, 1.0));
           c += (h12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
           gl_FragColor = vec4(c, 1.0);
-        }`, { tScene: { value: null }, tBloom: { value: null }, uStrength: { value: 0.9 }, uTime: { value: 0 }, uVig: { value: 0.35 } });
+        }`, { tScene: { value: null }, tBloom: { value: null }, uStrength: { value: 0.9 }, uTime: { value: 0 }, uVig: { value: 0.35 }, uSunset: { value: 0 } });
 
       const LEVELS = 6;
       const rtOpts = { type: TYPE, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
@@ -13289,6 +13422,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             }
             compMat.uniforms.tScene.value = sceneRT.texture; compMat.uniforms.tBloom.value = src.texture;
             compMat.uniforms.uTime.value = performance.now() * 0.001;
+            compMat.uniforms.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
             pass(compMat, null);
             renderer.autoClear = prevAuto;
             return true;
@@ -13375,8 +13509,12 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               {
                 vec2 oq = d.xz / (hp + 0.2) * 1.4 + vec2(uTime * 0.01, uTime * 0.004);
                 float on = pt_fbm(oq + pt_fbm(oq * 0.7 + 2.0) * 1.3);
-                vec3 deck = mix(vec3(0.40, 0.15, 0.10), vec3(0.075, 0.045, 0.075), smoothstep(0.0, 0.65, hp));
-                deck *= mix(0.55, 1.2, s2) * (0.72 + 0.55 * on);
+                // r2: the deck stays lit to the zenith: warm amber-lilac underside toward the sun,
+                // dusky lilac opposite, lumpy (the upward sunset view must not equal the night one)
+                vec3 zenD = mix(vec3(0.13, 0.085, 0.15), vec3(0.30, 0.15, 0.12), s2);
+                vec3 deck = mix(vec3(0.42, 0.17, 0.10), zenD, smoothstep(0.0, 0.65, hp));
+                deck *= mix(0.6, 1.15, s2) * (0.6 + 0.75 * on);
+                deck += vec3(1.0, 0.48, 0.2) * 0.10 * smoothstep(0.45, 0.8, on) * (0.35 + 0.65 * s) * (1.0 - 0.5 * hp);
                 deck += vec3(1.0, 0.42, 0.14) * pow(sd, 6.0) * 0.4 * (0.4 + on);
                 col = mix(col, deck, uOvercast * 0.92 * smoothstep(-0.02, 0.04, h));
               }
@@ -13390,6 +13528,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         const goal = THREE.MathUtils.smoothstep(rain, 0.04, 0.42);
         ov = ov < 0 ? goal : ov + (goal - ov) * 0.08;
         uOv.value = ov;
+        const PR = window.__cityscapeParticles && window.__cityscapeParticles.rain;
+        if (PR && PR.material.uniforms.uWarm) PR.material.uniforms.uWarm.value = window.__cityTime ? window.__cityTime.sunset : 0;
         if (sky) sky.cloudLayers.forEach((c, i) => { c.material.uniforms.uAlpha.value = Math.min(0.9, cloudBase[i] * (1 + 0.15 * ov)); });
       }
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(update);
@@ -13520,14 +13660,16 @@ void main() {
 #endif
 }`,
       });
-      // laser blade: unit quad along +y, billboarded about its own axis in the vertex shader
-      const laserGeo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+      // r2: searchlight beams (replaces the 15-blade laser fan that read as debug lines). A few wide
+      // sweeping shafts: camera-facing ribbon that widens with length, gaussian cross-section (hot core +
+      // broad haze skirt), exponential fade along the beam, drifting dust / rain modulation, slow sweep.
+      const laserGeo = new THREE.PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0);
       const laserMat = new THREE.ShaderMaterial({
         uniforms: fogU({}), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `
 uniform float uTime;
-attribute vec4 aFan;          // x: phase, y: sweep amplitude, z: tilt, w: index in fan
-varying vec2 vUv; varying vec3 vCol; varying float vI;
+attribute vec4 aFan;          // x: phase, y: sweep amplitude, z: tilt, w: azimuth offset
+varying vec2 vUv; varying vec3 vCol; varying vec3 vW; varying float vLen;
 #include <fog_pars_vertex>
 void main() {
   vCol = vec3(1.0);
@@ -13537,34 +13679,42 @@ void main() {
   vUv = uv;
   vec3 base = instanceMatrix[3].xyz;
   float len = length(instanceMatrix[1].xyz), wid = length(instanceMatrix[0].xyz);
-  float sw = sin(uTime * 0.5 + aFan.x) * aFan.y;
-  float az = aFan.w * 0.9 + sw + aFan.x;
-  float tl = aFan.z + 0.18 * sin(uTime * 0.37 + aFan.x * 3.0 + aFan.w);
+  float az = aFan.w + sin(uTime * 0.11 + aFan.x) * aFan.y;
+  float tl = aFan.z + 0.10 * sin(uTime * 0.083 + aFan.x * 3.0);
   vec3 axis = normalize(vec3(cos(az) * sin(tl), cos(tl), sin(az) * sin(tl)));
-  vec3 mid = base + axis * len * 0.5;
+  vec3 mid = base + axis * len * 0.35;
   vec3 side = normalize(cross(axis, normalize(cameraPosition - mid)));
-  vec3 w = base + axis * (position.y * len) + side * (position.x * wid);
-  vI = 0.75 + 0.25 * sin(uTime * 7.0 + aFan.w * 2.0 + aFan.x);
-  vec4 mvPosition = viewMatrix * vec4(w, 1.0);
+  float w = wid * (0.35 + 6.0 * position.y);                       // spreads as it climbs
+  vec3 wp = base + axis * (position.y * len) + side * (position.x * w);
+  vW = wp; vLen = len;
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
         fragmentShader: `
-varying vec2 vUv; varying vec3 vCol; varying float vI;
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying vec3 vW; varying float vLen;
 #include <fog_pars_fragment>
 ${FOGF}
+float bh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+float bn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bh(i), bh(i + vec2(1.0, 0.0)), f.x), mix(bh(i + vec2(0.0, 1.0)), bh(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
   float x = abs(vUv.x - 0.5) * 2.0;
-  float core = exp(-x * x * 18.0) * 2.2 + exp(-x * x * 3.0) * 0.35;
-  float along = (1.0 - vUv.y) * smoothstep(0.0, 0.02, vUv.y);
-  gl_FragColor = vec4(vCol * core * along * vI * 1.4, 1.0);
+  float t = vUv.y;
+  float core = exp(-x * x * 14.0) * (0.9 + 1.4 * exp(-t * 9.0));   // hot core, hottest at the lamp
+  float skirt = exp(-x * x * 2.6) * 0.4;                           // scattered haze around it
+  float along = exp(-t * 3.4) * smoothstep(0.0, 0.015, t);
+  float dust = 0.6 + 0.55 * bn(vec2(vW.y * 0.05 - uTime * 0.35, x * 3.0 + vW.x * 0.01)) * bn(vW.xz * 0.08 + uTime * 0.2);
+  float edge = 1.0 - smoothstep(0.75, 1.0, x);
+  gl_FragColor = vec4(vCol * (core + skirt) * along * dust * edge * 0.8, 1.0);
 #ifdef USE_FOG
-  gl_FragColor.rgb *= 1.0 - sdFog() * 0.75;
+  gl_FragColor.rgb *= 1.0 - sdFog() * 0.6;
 #endif
 }`,
       });
-      // floating lantern spheres: geodesic panel pattern, warm HDR core, slow bob
-      const lanternGeo = new THREE.IcosahedronGeometry(1, 2);
+      // floating lanterns: warm paper / glass globes, HDR so they bloom, with rib bands and dark caps
+      const lanternGeo = new THREE.SphereGeometry(1, 20, 14);
       const lanternMat = new THREE.ShaderMaterial({
         uniforms: fogU({}), fog: true,
         vertexShader: `
@@ -13588,23 +13738,280 @@ void main() {
 #include <fog_vertex>
 }`,
         fragmentShader: `
+uniform float uTime;
 varying vec3 vP; varying vec3 vN; varying vec3 vV; varying vec3 vCol;
 #include <fog_pars_fragment>
 ${FOGF}
 void main() {
   vec3 n = normalize(vP);
-  // geodesic cells: distance to the nearest of a set of jittered directions approximated by a lat/long hex-ish grid
-  float lat = acos(clamp(n.y, -1.0, 1.0)) * 7.0, lon = atan(n.z, n.x) * 7.0;
-  vec2 g = vec2(lon + mod(floor(lat), 2.0) * 0.5, lat);
-  vec2 f = abs(fract(g) - 0.5);
-  float seam = smoothstep(0.40, 0.48, max(f.x, f.y));
   float facing = abs(dot(normalize(vN), normalize(vV)));
-  vec3 c = vCol * (0.35 + 1.6 * pow(facing, 1.5)) * (1.0 - 0.8 * seam);
-  c *= 0.8 + 0.2 * step(0.0, n.y);
+  float ribs = 0.82 + 0.18 * smoothstep(0.75, 1.0, abs(sin(n.y * 9.0)));          // paper ribs
+  float caps = smoothstep(0.86, 0.8, abs(n.y));                                   // dark top / bottom caps
+  float glow = (0.75 + 1.1 * pow(facing, 0.8)) * ribs;                            // translucent: hot through the middle
+  float flick = 0.92 + 0.08 * sin(uTime * 3.0 + vP.x * 5.0 + vCol.r * 20.0);
+  vec3 c = vCol * glow * flick * 2.4 * caps + vec3(0.02, 0.015, 0.02) * (1.0 - caps);
   gl_FragColor = vec4(c, 1.0);
 #ifdef USE_FOG
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, sdFog() * 0.8);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, sdFog() * 0.6);
 #endif
+}`,
+      });
+      // soft additive halo sprites (lanterns, beam emitters): camera-facing quads, radial falloff
+      const haloGeo = new THREE.PlaneGeometry(2, 2);
+      const haloMat = new THREE.ShaderMaterial({
+        uniforms: fogU({}), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+uniform float uTime;
+attribute float aBob;
+varying vec2 vUv; varying vec3 vCol;
+#include <fog_pars_vertex>
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vUv = uv;
+  vec3 b = instanceMatrix[3].xyz;
+  float sz = length(instanceMatrix[0].xyz);
+  float ph = fract(b.x * 0.113 + b.z * 0.07) * 6.28;
+  b.y += aBob * sin(uTime * 0.4 + ph) * 1.2; b.x += aBob * sin(uTime * 0.13 + ph) * 2.0;
+  vec4 mvPosition = viewMatrix * vec4(b, 1.0);
+  mvPosition.xy += position.xy * sz;
+  mvPosition.z += sz * 0.5;                          // sit just in front of the lantern, never clip through it
+  gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying vec3 vCol;
+#include <fog_pars_fragment>
+${FOGF}
+void main() {
+  float r = length(vUv - 0.5) * 2.0;
+  float g = exp(-r * r * 5.0) * 0.35 + exp(-r * 2.2) * 0.12;
+  g *= 1.0 - smoothstep(0.8, 1.0, r);
+  gl_FragColor = vec4(vCol * g, 1.0);
+#ifdef USE_FOG
+  gl_FragColor.rgb *= 1.0 - sdFog() * 0.5;
+#endif
+}`,
+      });
+
+      // ── crown kit: pagodas, lattice globes, rooftop LED billboards, dish / tank clusters ──
+      // One shared shader; geometry carries colour + a part tag (aK: 0 lit surface, 1 emissive trim,
+      // 2 glyph screen, 3 lattice glass). Instance colour tints the emissive parts.
+      function tagGeo(g, col, k) {
+        g = g.index ? g.toNonIndexed() : g;
+        if (!g.attributes.normal) g.computeVertexNormals();
+        const n = g.attributes.position.count, c = new Float32Array(n * 3), kk = new Float32Array(n), uv = new Float32Array(n * 2);
+        const src = g.attributes.uv;
+        for (let i = 0; i < n; i++) { c[i * 3] = col[0]; c[i * 3 + 1] = col[1]; c[i * 3 + 2] = col[2]; kk[i] = k; if (src) { uv[i * 2] = src.getX(i); uv[i * 2 + 1] = src.getY(i); } }
+        const o = new THREE.BufferGeometry();
+        o.setAttribute('position', g.attributes.position); o.setAttribute('normal', g.attributes.normal);
+        o.setAttribute('color', new THREE.BufferAttribute(c, 3)); o.setAttribute('aK', new THREE.BufferAttribute(kk, 1)); o.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        return o;
+      }
+      function mergeTagged(list) {
+        const keys = ['position', 'normal', 'color', 'aK', 'uv'];
+        let n = 0; for (const g of list) n += g.attributes.position.count;
+        const out = new THREE.BufferGeometry();
+        for (const k of keys) {
+          const sz = list[0].attributes[k].itemSize, arr = new Float32Array(n * sz); let o = 0;
+          for (const g of list) { arr.set(g.attributes[k].array, o); o += g.attributes[k].array.length; }
+          out.setAttribute(k, new THREE.BufferAttribute(arr, sz));
+        }
+        out.computeBoundingSphere();
+        return out;
+      }
+      const T = (g, x, y, z) => g.translate(x, y, z);
+      const KIT = {};
+      {
+        // pagoda (unit footprint ~1, height ~1.9): square tiers, upswept eaves with lit trim, finial
+        const P = [], wall = [0.22, 0.05, 0.05], roof = [0.06, 0.05, 0.06], gold = [1.0, 0.72, 0.3];
+        P.push(tagGeo(T(new THREE.BoxGeometry(0.9, 0.12, 0.9), 0, 0.06, 0), [0.08, 0.07, 0.08], 0));
+        let y = 0.12, r = 0.36;
+        for (let k = 0; k < 4; k++) {
+          const h = 0.26 - k * 0.03;
+          P.push(tagGeo(T(new THREE.BoxGeometry(r * 2, h, r * 2), 0, y + h / 2, 0), wall, 0));
+          // lit window band
+          P.push(tagGeo(T(new THREE.BoxGeometry(r * 2 + 0.01, h * 0.32, r * 2 + 0.01), 0, y + h * 0.55, 0), [1.0, 0.55, 0.22], 1));
+          y += h;
+          const er = r * 1.55;
+          const eave = new THREE.LatheGeometry([new THREE.Vector2(er * 1.04, -0.005), new THREE.Vector2(er, 0.03), new THREE.Vector2(er * 0.72, 0.075), new THREE.Vector2(r * 0.55, 0.12), new THREE.Vector2(0.001, 0.13)], 4).rotateY(Math.PI / 4);
+          P.push(tagGeo(T(eave, 0, y, 0), roof, 0));
+          const trim = new THREE.LatheGeometry([new THREE.Vector2(er * 1.05, -0.012), new THREE.Vector2(er * 1.05, 0.012)], 4).rotateY(Math.PI / 4);
+          P.push(tagGeo(T(trim, 0, y, 0), gold, 1));
+          y += 0.06; r *= 0.8;
+        }
+        P.push(tagGeo(T(new THREE.CylinderGeometry(0.012, 0.03, 0.42, 6), 0, y + 0.2, 0), gold, 1));
+        for (const f of [0.1, 0.2, 0.3]) P.push(tagGeo(T(new THREE.TorusGeometry(0.045 - f * 0.08, 0.008, 4, 10).rotateX(Math.PI / 2), 0, y + f, 0), gold, 1));
+        KIT.pagoda = mergeTagged(P);
+        // lattice globe on a drum + struts (ref-1 geodesic spheres)
+        const G = [];
+        G.push(tagGeo(T(new THREE.CylinderGeometry(0.34, 0.4, 0.16, 16), 0, 0.08, 0), [0.07, 0.07, 0.085], 0));
+        G.push(tagGeo(T(new THREE.CylinderGeometry(0.345, 0.345, 0.025, 16, 1, true), 0, 0.15, 0), [1, 1, 1], 1));
+        for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; G.push(tagGeo(T(new THREE.CylinderGeometry(0.018, 0.022, 0.32, 5).rotateZ(0.35).rotateY(a), Math.cos(a) * 0.18, 0.3, Math.sin(a) * 0.18), [0.1, 0.1, 0.12], 0)); }
+        const ico = new THREE.IcosahedronGeometry(0.42, 2).toNonIndexed();
+        const bary = new Float32Array(ico.attributes.position.count * 3);
+        for (let i = 0; i < ico.attributes.position.count; i++) bary[i * 3 + (i % 3)] = 1;
+        const globe = tagGeo(T(ico, 0, 0.82, 0), [1, 1, 1], 3);
+        globe.setAttribute('aBary', new THREE.BufferAttribute(bary, 3));
+        for (const g of G) g.setAttribute('aBary', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(0.34), 3));
+        KIT.globe = mergeTagged(G.concat([globe]).map((g) => g));
+        KIT.globe.setAttribute('aBary', (() => { let n = 0; const all = G.concat([globe]); for (const g of all) n += g.attributes.position.count; const a = new Float32Array(n * 3); let o = 0; for (const g of all) { a.set(g.attributes.aBary.array, o); o += g.attributes.aBary.array.length; } return new THREE.BufferAttribute(a, 3); })());
+        // rooftop LED billboard: tall screen on a lattice frame with legs (screen faces +z)
+        const Bd = [];
+        Bd.push(tagGeo(T(new THREE.PlaneGeometry(0.62, 1.0), 0, 0.72, 0.03), [1, 1, 1], 2));
+        Bd.push(tagGeo(T(new THREE.BoxGeometry(0.68, 1.06, 0.05), 0, 0.72, 0), [0.05, 0.05, 0.06], 0));
+        for (const sx of [-0.28, 0.28]) Bd.push(tagGeo(T(new THREE.BoxGeometry(0.03, 0.24, 0.03), sx, 0.12, 0), [0.09, 0.09, 0.1], 0));
+        Bd.push(tagGeo(T(new THREE.BoxGeometry(0.7, 0.02, 0.02), 0, 1.26, 0.03), [1, 1, 1], 1));
+        for (const sx of [-0.3, 0.3]) Bd.push(tagGeo(T(new THREE.BoxGeometry(0.02, 0.3, 0.02).rotateX(-0.5), sx, 0.12, -0.1), [0.09, 0.09, 0.1], 0));
+        KIT.billboard = mergeTagged(Bd);
+        // utility cluster: two water tanks on legs, a satellite dish, an antenna mast with cross-arms, AC boxes
+        const U = [], steel = [0.11, 0.11, 0.12], rust = [0.16, 0.09, 0.06];
+        const tank = (x, z, r, h, col) => {
+          for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) U.push(tagGeo(T(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 4), x + lx * r * 0.6, 0.06, z + lz * r * 0.6), steel, 0));
+          U.push(tagGeo(T(new THREE.CylinderGeometry(r, r, h, 12), x, 0.12 + h / 2, z), col, 0));
+          U.push(tagGeo(T(new THREE.ConeGeometry(r * 1.05, r * 0.6, 12), x, 0.12 + h + r * 0.3, z), [0.07, 0.06, 0.06], 0));
+          U.push(tagGeo(T(new THREE.CylinderGeometry(r * 1.01, r * 1.01, 0.012, 12, 1, true), x, 0.12 + h * 0.5, z), [0.25, 0.18, 0.1], 0));
+        };
+        tank(-0.25, -0.2, 0.13, 0.24, rust); tank(-0.02, -0.28, 0.1, 0.2, steel);
+        const dish = new THREE.LatheGeometry([new THREE.Vector2(0.001, 0), new THREE.Vector2(0.08, 0.012), new THREE.Vector2(0.15, 0.045), new THREE.Vector2(0.18, 0.07)], 16).rotateX(-1.0).rotateY(0.7);
+        U.push(tagGeo(T(dish, 0.22, 0.26, 0.15), [0.32, 0.32, 0.34], 0));
+        U.push(tagGeo(T(new THREE.CylinderGeometry(0.015, 0.02, 0.24, 6), 0.22, 0.12, 0.15), steel, 0));
+        U.push(tagGeo(T(new THREE.CylinderGeometry(0.008, 0.016, 0.95, 5), 0.3, 0.48, -0.25), steel, 0));
+        for (const [yy, w] of [[0.6, 0.16], [0.78, 0.11]]) U.push(tagGeo(T(new THREE.BoxGeometry(w, 0.008, 0.008), 0.3, yy, -0.25), steel, 0));
+        U.push(tagGeo(T(new THREE.SphereGeometry(0.018, 6, 4), 0.3, 0.96, -0.25), [1, 0.15, 0.1], 1));
+        for (const [x, z] of [[0.05, 0.25], [-0.2, 0.22], [0.32, 0.38]]) U.push(tagGeo(T(new THREE.BoxGeometry(0.13, 0.08, 0.1), x, 0.04, z), [0.13, 0.13, 0.14], 0));
+        U.push(tagGeo(T(new THREE.BoxGeometry(0.95, 0.03, 0.012), 0, 0.06, 0.47), steel, 0));     // railing
+        U.push(tagGeo(T(new THREE.BoxGeometry(0.012, 0.03, 0.95), -0.47, 0.06, 0), steel, 0));
+        KIT.utility = mergeTagged(U);
+        for (const k of ['pagoda', 'billboard', 'utility']) {
+          const g = KIT[k]; const n = g.attributes.position.count;
+          g.setAttribute('aBary', new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.34), 3));
+        }
+      }
+      const kitMat = new THREE.ShaderMaterial({
+        uniforms: fogU({}), fog: true,
+        vertexShader: `
+uniform float uTime;
+attribute float aK; attribute vec3 aBary;
+varying vec3 vC; varying float vK; varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vB; varying vec3 vTint; varying float vSeed; varying vec3 vW;
+#include <fog_pars_vertex>
+void main() {
+  vC = color; vK = aK; vUv = uv; vB = aBary;
+  vTint = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vTint = instanceColor;
+#endif
+  vSeed = fract(instanceMatrix[3].x * 0.071 + instanceMatrix[3].z * 0.037);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vec4 mvPosition = viewMatrix * wp;
+  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  vV = normalize(cameraPosition - wp.xyz);
+  gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec3 vC; varying float vK; varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vB; varying vec3 vTint; varying float vSeed; varying vec3 vW;
+#include <fog_pars_fragment>
+float kh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec3 n = normalize(vN);
+  float rim = pow(1.0 - abs(dot(n, vV)), 3.0);
+  // dark city light: sky-glow from above, neon bounce (magenta / teal) from below, rim from the haze
+  vec3 amb = vec3(0.05, 0.045, 0.08) * (0.6 + 0.4 * n.y) + vec3(0.09, 0.03, 0.08) * max(-n.y, 0.0) + vec3(0.02, 0.07, 0.08) * max(n.x, 0.0) * 0.5;
+  vec3 col = vC * (0.5 + 2.5 * amb / 0.08) * 0.22 + rim * vec3(0.035, 0.022, 0.06);
+  if (vK > 0.5 && vK < 1.5) {
+    col = vC * vTint * 2.4 * (0.9 + 0.1 * sin(uTime * 2.0 + vSeed * 30.0));
+  } else if (vK > 1.5 && vK < 2.5) {
+    // LED billboard: columns of blocky glyphs, scrolling, with a scanline + pixel grid
+    vec2 uv = vUv;
+    float cols = 2.0, rows = 9.0;
+    vec2 cell = vec2(floor(uv.x * cols), floor(uv.y * rows - uTime * 0.6 * step(0.5, vSeed)));
+    vec2 f = fract(vec2(uv.x * cols, uv.y * rows - uTime * 0.6 * step(0.5, vSeed)));
+    vec2 g = floor(f * vec2(5.0, 5.0));
+    float on = step(0.45, kh(g + cell * 7.1 + floor(vSeed * 50.0))) * step(0.1, f.x) * step(f.x, 0.9) * step(0.1, f.y) * step(f.y, 0.9);
+    float stroke = max(step(abs(g.x - 2.0), 0.5), step(abs(g.y - 2.0), 0.5));
+    on = max(on * 0.85, stroke * step(0.3, kh(cell + 3.3)) * step(0.1, f.x) * step(f.x, 0.9) * step(0.12, f.y) * step(f.y, 0.88));
+    vec3 bg = mix(vTint * 0.25, vTint.zxy * 0.35, uv.y);
+    float scan = 0.85 + 0.15 * sin(vUv.y * 420.0);
+    float pg = 0.75 + 0.25 * step(0.2, fract(vUv.x * 90.0)) * step(0.2, fract(vUv.y * 140.0));
+    col = (bg + vec3(1.0, 0.95, 0.9) * on * 1.7) * scan * pg * 1.5;
+    col *= 0.85 + 0.15 * step(0.03, fract(uTime * 0.21 + vSeed));
+  } else if (vK > 2.5) {
+    // lattice globe: glowing struts on the geodesic edges, faint glass panels, slow pulse
+    float e = min(vB.x, min(vB.y, vB.z));
+    float line = 1.0 - smoothstep(0.0, 0.06, e);
+    float pulse = 0.75 + 0.25 * sin(uTime * 1.3 + vW.y * 0.4 + vSeed * 6.0);
+    col = vTint * (line * 2.6 * pulse + 0.05 + 0.25 * rim) + vec3(0.02, 0.02, 0.03);
+  }
+  gl_FragColor = vec4(col, 1.0);
+#include <fog_fragment>
+}`,
+      });
+      kitMat.vertexColors = true;
+
+      // ── sprawl: the city does not stop at its slab. Rings of cheap impostor blocks (one instanced
+      // draw: unit boxes, window pattern in the shader, dissolving into the height fog) out to the hills.
+      const sprawlGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+      const sprawlMat = new THREE.ShaderMaterial({
+        uniforms: fogU({}), fog: true,
+        vertexShader: `
+varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec3 vSz; varying float vSeed; varying vec3 vTint;
+#include <fog_pars_vertex>
+void main() {
+  vTint = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vTint = instanceColor;
+#endif
+  vSz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vL = position * vSz;
+  vSeed = fract(instanceMatrix[3].x * 0.0731 + instanceMatrix[3].z * 0.0377);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vN = normal;
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec3 vSz; varying float vSeed; varying vec3 vTint;
+#include <fog_pars_fragment>
+float sh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec3 base = vec3(0.028, 0.026, 0.04) * (0.8 + 0.4 * vSeed);
+  vec3 col = base;
+  if (vN.y < 0.5) {
+    float u = abs(vN.x) > 0.5 ? vL.z : vL.x;
+    float fl = 3.3, bay = 2.6 + 1.2 * fract(vSeed * 7.0);
+    vec2 cell = vec2(floor(u / bay), floor(vL.y / fl));
+    vec2 f = vec2(fract(u / bay), fract(vL.y / fl));
+    float win = step(0.26, f.x) * step(f.x, 0.74) * step(0.36, f.y) * step(f.y, 0.76);
+    float floorLit = step(0.35, sh(vec2(cell.y, vSeed * 91.0)));                     // dark floors
+    float lit = step(0.72 - 0.2 * vSeed, sh(cell + vSeed * 17.0 + vN.xz * 3.1)) * floorLit;
+    float top = step(vSz.y - 1.2, vL.y);                                                // no windows at the parapet
+    vec3 wc = mix(vec3(1.0, 0.62, 0.32), vec3(0.55, 0.78, 1.0), step(0.6, fract(vSeed * 13.0)));
+    // far away the window grid is sub-pixel: fade it to its average so it does not shimmer into noise
+    float aa = clamp(1.6 - 1.2 * max(fwidth(u / bay), fwidth(vL.y / fl)) * 2.0, 0.0, 1.0);
+    float pat = mix(0.06 * floorLit, win * lit * (0.3 + 0.4 * sh(cell * 1.7)), aa);
+    col += wc * pat * (1.0 - top) * step(4.0, vL.y);
+    // slab edges every floor + a pilaster every third bay: the walls are not flat cards up close
+    col *= mix(1.0, 0.8 + 0.5 * step(0.9, f.y) + 0.25 * step(0.94, fract(u / (bay * 3.0))), aa);
+    // a sliver of neon-bounce on the lower walls (magenta / teal by block)
+    col += vTint * 0.012 * smoothstep(30.0, 0.0, vL.y);
+    // street-level shop glow and the odd neon band under the roof
+    col += vTint * 0.35 * smoothstep(3.6, 0.5, vL.y);
+    col += vTint * 1.6 * step(0.92, fract(vSeed * 5.3)) * smoothstep(0.35, 0.0, abs(vL.y - (vSz.y - 1.6)));
+  } else {
+    // roof: parapet rim, plant boxes / tanks as darker and lighter patches, the odd red beacon
+    vec2 rq = vL.xz + vSz.xz * 0.5;
+    vec2 rc = floor(rq / 3.0);
+    float pr = step(min(min(rq.x, vSz.x - rq.x), min(rq.y, vSz.z - rq.y)), 0.5);
+    float rpatch = step(0.62, sh(rc + vSeed * 9.0));
+    col = base * (0.75 + 0.5 * rpatch + 0.6 * pr) + vec3(1.0, 0.15, 0.1) * 2.0 * step(0.97, fract(vSeed * 31.0)) * step(length(vL.xz), 0.6);
+  }
+  gl_FragColor = vec4(col, 1.0);
+#include <fog_fragment>
 }`,
       });
 
@@ -13632,7 +14039,9 @@ void main() {
         const awayMono = (b, r) => !mono || Math.hypot(b.x - mono.x, b.z - mono.z) > r;
         const near = tall.filter((b) => awayMono(b, 40)).sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
         // 1. holograms on big flat roofs (mid-height towers so they stand among taller ones)
-        const holoRoofs = near.filter((b) => Math.min(b.w, b.d) > 7 && b.h < 62).slice(0, 12)
+        const crownSet = ((window.__cityscapeBuildings && window.__cityscapeBuildings.stats.crowns) || []);
+        const isCrown = (b) => crownSet.some((c) => Math.abs(c.x - b.x) < 0.5 && Math.abs(c.z - b.z) < 0.5);
+        const holoRoofs = near.filter((b) => Math.min(b.w, b.d) > 7 && b.h < 62 && !isCrown(b)).slice(0, 12)
           .filter((b, i) => H(b.x, b.z, 1) < 0.55 || i < 2).slice(0, 3);
         const HOLO_COLS = [0x26f0ff, 0xff3fb4, 0x7dff9a];
         if (holoRoofs.length) {
@@ -13649,29 +14058,32 @@ void main() {
           });
           add(hm, 1400); add(cm, 1400);
         }
-        // 2. laser fans from 4 roofs
-        const fanRoofs = near.filter((b) => !holoRoofs.includes(b)).filter((b) => H(b.x, b.z, 4) < 0.35).slice(0, 3);
+        const halos = [];                // [x, y, z, size, r, g, b, bob]
+        // 2. searchlight beams: 2 roofs x 2 shafts, sweeping slowly (r2: was 15 hair-thin laser lines)
+        const fanRoofs = near.filter((b) => !holoRoofs.includes(b)).filter((b) => H(b.x, b.z, 4) < 0.45).slice(0, 2);
         if (fanRoofs.length) {
-          const per = 5, n = fanRoofs.length * per;
+          const per = 2, n = fanRoofs.length * per;
           const lg = laserGeo.clone();
           const fan = new Float32Array(n * 4);
-          const lm = new THREE.InstancedMesh(lg, laserMat, n); lm.name = 'skyLaserFans'; lm.renderOrder = 13;
-          const LCOL = [0x39ff7a, 0xff2bd0, 0x2bd5ff, 0xb4ff2b];
+          const lm = new THREE.InstancedMesh(lg, laserMat, n); lm.name = 'skyBeams'; lm.renderOrder = 13;
+          const LCOL = [[0.55, 1.0, 0.75], [1.0, 0.45, 0.85], [0.5, 0.85, 1.0]];
           fanRoofs.forEach((b, k) => {
-            const col = new THREE.Color(LCOL[k % LCOL.length]);
+            const c = LCOL[k % LCOL.length], col = new THREE.Color(c[0], c[1], c[2]);
             for (let j = 0; j < per; j++) {
               const i = k * per + j;
-              _m.compose(_p.set(b.x, b.top + 0.3, b.z), _q.identity(), _s.set(1.1, 150 + 60 * H(b.x, b.z, 5), 1));
+              _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q.identity(), _s.set(2.6, 240 + 60 * H(b.x, b.z, 5 + j), 1));
               lm.setMatrixAt(i, _m); lm.setColorAt(i, col);
-              fan[i * 4] = H(b.x, b.z, 6) * 6.28; fan[i * 4 + 1] = 0.5 + 0.4 * H(b.x, b.z, 7); fan[i * 4 + 2] = 0.08 + 0.06 * (j - per / 2); fan[i * 4 + 3] = j;
+              fan[i * 4] = H(b.x, b.z, 6) * 6.28 + j * 2.1; fan[i * 4 + 1] = 0.6 + 0.5 * H(b.x, b.z, 7);
+              fan[i * 4 + 2] = 0.2 + 0.16 * j; fan[i * 4 + 3] = H(b.x, b.z, 8 + j) * 6.28 + j * 3.14;
             }
+            halos.push([b.x, b.top + 1.2, b.z, 7, c[0] * 1.4, c[1] * 1.4, c[2] * 1.4, 0]);
           });
           lg.setAttribute('aFan', new THREE.InstancedBufferAttribute(fan, 4));
           add(lm, 1600);
         }
-        // 3. floating lanterns between the towers
+        // 3. floating lanterns between the towers (warm globes, a few neon ones), each with a halo
         const NL = 26, lan = new THREE.InstancedMesh(lanternGeo, lanternMat, NL); lan.name = 'skyLanterns'; lan.renderOrder = 2;
-        const LAN = [[1.0, 0.72, 0.36], [1.0, 0.55, 0.25], [0.35, 1.0, 0.85], [1.0, 0.35, 0.7]];
+        const LAN = [[1.0, 0.62, 0.28], [1.0, 0.5, 0.2], [1.0, 0.75, 0.42], [0.35, 1.0, 0.8], [1.0, 0.35, 0.65]];
         let placed = 0;
         for (let i = 0; i < 400 && placed < NL; i++) {
           const a = H(i, 3.1, 8) * 6.283, r = 18 + 120 * Math.sqrt(H(i, 7.7, 9));
@@ -13680,15 +14092,121 @@ void main() {
           if (mono && Math.hypot(x - mono.x, z - mono.z) < 30) continue;
           const s = 1.1 + 1.6 * H(i, 2.2, 11);
           _m.compose(_p.set(x, y, z), _q.identity(), _s.set(s, s, s)); lan.setMatrixAt(placed, _m);
-          const c = LAN[Math.floor(H(i, 5.5, 12) * 4) % 4]; lan.setColorAt(placed, new THREE.Color(c[0] * 0.75, c[1] * 0.6, c[2] * 0.6));
+          const ci = H(i, 5.5, 12) < 0.72 ? Math.floor(H(i, 6.5, 13) * 3) : 3 + Math.floor(H(i, 6.6, 14) * 2);
+          const c = LAN[ci % LAN.length]; lan.setColorAt(placed, new THREE.Color(c[0], c[1], c[2]));
+          halos.push([x, y, z, s * 4.2, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1]);
           placed++;
         }
         lan.count = placed;
         if (placed) add(lan, 900);
+        // halo sprites (one draw for lanterns + beam emitters)
+        if (halos.length) {
+          const hg = haloGeo.clone(), bob = new Float32Array(halos.length);
+          const hm = new THREE.InstancedMesh(hg, haloMat, halos.length); hm.name = 'skyHalos'; hm.renderOrder = 14;
+          halos.forEach((h, i) => { _m.compose(_p.set(h[0], h[1], h[2]), _q.identity(), _s.set(h[3], h[3], h[3])); hm.setMatrixAt(i, _m); hm.setColorAt(i, new THREE.Color(h[4], h[5], h[6])); bob[i] = h[7]; });
+          hg.setAttribute('aBob', new THREE.InstancedBufferAttribute(bob, 1));
+          add(hm, 1000);
+        }
+        // 4. crown kit on the roofs the buildings module left clean
+        const crowns = (window.__cityscapeBuildings && window.__cityscapeBuildings.stats.crowns) || [];
+        const KCOL = { pagoda: [[1.0, 0.45, 0.2], [1.0, 0.7, 0.3]], globe: [[0.2, 0.95, 1.0], [1.0, 0.3, 0.8], [0.5, 1.0, 0.6]], billboard: [[0.15, 0.7, 1.0], [1.0, 0.2, 0.55], [1.0, 0.55, 0.15], [0.6, 0.25, 1.0]], utility: [[1, 1, 1]] };
+        for (const kind of ['pagoda', 'globe', 'billboard', 'utility']) {
+          const list = crowns.filter((c) => c.kind === kind && awayMono(c, 32));
+          if (!list.length) continue;
+          const extra = kind === 'billboard' ? 2 : 1;
+          const im = new THREE.InstancedMesh(KIT[kind], kitMat, list.length * extra); im.name = 'skyCrown_' + kind;
+          let n = 0;
+          for (const c of list) {
+            const m = Math.min(c.w, c.d), yaw = Math.floor(H(c.x, c.z, 20) * 4) * Math.PI / 2;
+            const cols = KCOL[kind], cc = cols[Math.floor(H(c.x, c.z, 21) * cols.length) % cols.length];
+            if (kind === 'billboard') {
+              // two tall screens on adjacent roof edges, facing out
+              for (let k = 0; k < 2; k++) {
+                const face = (Math.floor(H(c.x, c.z, 22) * 4) + k) % 4, ang = face * Math.PI / 2;
+                const sz = Math.min(m * 0.8, 9 + 6 * H(c.x, c.z, 23 + k)), hh = sz * (1.3 + 0.6 * H(c.x, c.z, 25));
+                const ex = Math.sin(ang), ez = Math.cos(ang), half = (face % 2 ? c.w : c.d) / 2;
+                const off = (face % 2 === 0 ? c.d : c.w) / 2 - 0.6;
+                const along = (H(c.x, c.z, 26 + k) - 0.5) * Math.max(0, (face % 2 === 0 ? c.w : c.d) - sz) * 0.8;
+                const px = c.x + ex * off + Math.cos(ang) * along, pz = c.z + ez * off - Math.sin(ang) * along;
+                _q.setFromEuler(_e.set(0, ang, 0));
+                _m.compose(_p.set(px, c.y, pz), _q, _s.set(sz, hh, sz)); im.setMatrixAt(n, _m);
+                const c2 = cols[(Math.floor(H(c.x, c.z, 21) * cols.length) + k) % cols.length];
+                im.setColorAt(n++, new THREE.Color(c2[0], c2[1], c2[2]));
+                void half;
+              }
+            } else {
+              const sc = kind === 'pagoda' ? m * (0.62 + 0.15 * H(c.x, c.z, 27)) : kind === 'globe' ? m * (0.55 + 0.2 * H(c.x, c.z, 27)) : m * 0.92;
+              const sy = kind === 'pagoda' ? sc * (0.9 + 0.35 * H(c.x, c.z, 28)) : sc;
+              _q.setFromEuler(_e.set(0, yaw, 0));
+              _m.compose(_p.set(c.x, c.y, c.z), _q, _s.set(sc, sy, sc)); im.setMatrixAt(n, _m);
+              im.setColorAt(n++, new THREE.Color(cc[0], cc[1], cc[2]));
+            }
+          }
+          im.count = n;
+          add(im, kind === 'utility' ? 700 : 1500);
+        }
+        // 5. sprawl: impostor blocks beyond the slab edge, out to the hills, dissolving into the haze
+        const T = window.__cityTerrain, hAt = T && (T.hAt || T.heightAt);
+        if (hAt) {
+          let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+          for (const b of B) { x0 = Math.min(x0, b.x - b.w / 2); x1 = Math.max(x1, b.x + b.w / 2); z0 = Math.min(z0, b.z - b.d / 2); z1 = Math.max(z1, b.z + b.d / 2); }
+          const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+          const env = window.__cityscapeEnv, river = env && env.river, life = window.__cityscapeLife;
+          const avoid = [];
+          if (life && life.stats && life.stats.lake) avoid.push([life.stats.lake.x, life.stats.lake.z, life.stats.lake.r + 22]);
+          if (T.falls) for (const fl of T.falls) if (fl.pool) avoid.push([fl.pool.x, fl.pool.z, fl.pool.r + 30]);
+          const ft = T.features || {};
+          for (const k of ['deck', 'beacon', 'mast', 'hydro']) if (ft[k] && ft[k].x != null) avoid.push([ft[k].x, ft[k].z, 40]);
+          if (ft.cable && ft.cable.base) avoid.push([ft.cable.base.x, ft.cable.base.z, 30]);
+          const rp = river && river.pts ? river.pts.filter((_, i) => i % 3 === 0) : [];
+          const rw = river ? (river.halfW || 10) + 16 : 0;
+          const nearRiver = (x, z) => { for (const p of rp) { const dx = x - p.x, dz = z - p.y; if (dx * dx + dz * dz < rw * rw) return true; } return false; };
+          const pts = [];
+          const SP = 15;
+          for (let gx = -470; gx <= 470; gx += SP) for (let gz = -470; gz <= 470; gz += SP) {
+            const x = mx + gx + (H(gx, gz, 30) - 0.5) * SP * 0.7, z = mz + gz + (H(gx, gz, 31) - 0.5) * SP * 0.7;
+            const out = Math.max(x0 - x, x - x1, z0 - z, z - z1);         // distance outside the city rect
+            if (out < 5) continue;
+            const r = Math.hypot(x - mx, z - mz);
+            if (r > 480) continue;
+            const keep = 1 - 0.75 * THREE.MathUtils.smoothstep(out, 20, 190);
+            if (H(gx, gz, 32) > keep) continue;
+            if (avoid.some((a) => Math.hypot(x - a[0], z - a[1]) < a[2]) || nearRiver(x, z)) continue;
+            const h0 = hAt(x, z), hs = [hAt(x + 5, z), hAt(x - 5, z), hAt(x, z + 5), hAt(x, z - 5)];
+            const lo = Math.min(h0, ...hs), hi = Math.max(h0, ...hs);
+            if (hi - lo > 5 || h0 > 70 || h0 < -1.5) continue;
+            const w = 7 + 7 * H(gx, gz, 33), d = 7 + 7 * H(gx, gz, 34);
+            const tallK = 1 - THREE.MathUtils.smoothstep(out, 10, 220);
+            const hr = H(gx, gz, 35);
+            const ht = 7 + 22 * hr * hr + tallK * (12 + 38 * Math.pow(H(gx, gz, 36), 3)) + (hr > 0.975 ? 36 : 0);
+            pts.push([x, lo - 2, z, w, ht + (h0 - lo) + 2, d, H(gx, gz, 37)]);
+          }
+          if (pts.length) {
+            const sm = new THREE.InstancedMesh(sprawlGeo, sprawlMat, pts.length); sm.name = 'skySprawl';
+            const NC = [[1.0, 0.2, 0.6], [0.15, 0.9, 1.0], [1.0, 0.55, 0.15], [0.6, 0.3, 1.0]];
+            pts.forEach((p, i) => {
+              _q.setFromEuler(_e.set(0, (p[6] - 0.5) * 0.3, 0));
+              _m.compose(_p.set(p[0], p[1], p[2]), _q, _s.set(p[3], p[4], p[5])); sm.setMatrixAt(i, _m);
+              const c = NC[Math.floor(p[6] * 97) % 4]; sm.setColorAt(i, new THREE.Color(c[0], c[1], c[2]));
+            });
+            add(sm, 2600);
+          }
+        }
       }
       setTimeout(() => { try { build(); } catch (e) { console.warn('[skyDress]', e); } }, 0);
       document.getElementById('generate-btn').addEventListener('click', () => setTimeout(() => { try { build(); } catch (e) { console.warn('[skyDress]', e); } }, 60));
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { uTime.value = t; });
+      // r2: named shots / scripted cameras must never sit inside the terrain (heroTop / horizon shots did)
+      const CC = window.__cityCam;
+      if (CC && CC.set && !CC.set.__clamped) {
+        const orig = CC.set;
+        CC.set = function (pos, look, fov) {
+          const Tr = window.__cityTerrain, h = Tr && Tr.hAt ? Tr.hAt(pos[0], pos[2]) : -Infinity;
+          if (pos[1] < h + 3) pos = [pos[0], h + 3, pos[2]];
+          return orig.call(this, pos, look, fov);
+        };
+        CC.set.__clamped = true;
+      }
       return { root, build };
     })();
     // ========== END SKYLINE DRESSING MODULE ==========
