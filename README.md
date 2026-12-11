@@ -36,7 +36,19 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.41)
+## Current State (v0.42)
+
+- **Life-Districts module** (`window.__cityscapeLife`, between `BEGIN/END LIFE-DISTRICTS MODULE`; rebuilt after every Generate, ~20 instanced draw calls, custom fog-aware shaders):
+  - **Streets**: wet asphalt on every road gap (lane dashes, edge lines, zebra crossings, manholes, smeared neon reflections), raised paved sidewalks with curbs and window-light spill, street lamps that light the ground, sagging overhead cables with lanterns, blade/hanging signs
+  - **People**: ~1,200 instanced pedestrians (coat, hat, top hat, umbrella, backpack variants, a few with glowing accents) walking sidewalk circuits, standing in plazas, crossing skyway decks and crowding the slum; walk cycle runs in the vertex shader
+  - **Robots**: walking bipeds with lit visors, 16 quadruped mechs striding road circuits, hover drones with blinking lights
+  - **Black market** in a slum clearing (`slum.market`): tarp stalls, string lamps, neon and painted signs in CJK/Cyrillic/Devanagari/Arabic (canvas atlas), dealers and buyer clusters, crates, leaking toxic drums with glowing puddles, bio vats with floating specimens and tubes
+  - **Frozen lake** separate from the river: cracked glossy ice with parallax crack layers and subsurface glow, snow banks, drifting frost mist, crystal growths and skaters
+  - hooks added for it: `window.__cityGrid` (street grid + lots), `__cityscapeBuildings.stats.decks`, `__cityscapeEnv.slum.market`; `shots`, `locate(kind, i)`, `stats`, `paused`, `density` exposed
+  - cost (headless SwiftShader, 700 buildings): 633 -> 653 draw calls, 0.65M -> 1.11M triangles
+
+### v0.41
+
 
 - **Steampunk-Platforms module** (`window.__cityscapeSteampunk`, between `BEGIN/END STEAMPUNK-PLATFORMS MODULE`): after every Generate it picks a site in the tall cluster (clear of the river/slum, slid sideways onto a real street) and builds, in ~27 instanced draw calls:
   - a colossal tiered **monolith** (246 u, vertical neon spine, giant gears, portal) and a Victorian **clock tower** (four animated dials, gear trains, verdigris spire)
