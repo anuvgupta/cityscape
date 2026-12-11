@@ -36,7 +36,11 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.45)
+## Current State (v0.46)
+
+- Added `HANDOFF.md` (how the code works, what is in progress, the agent team design, quality rubric, and the owner's verbatim instructions) and `docs/handoff/` (workflow script, director notes, reference image, screenshot tooling) so another agent can take over.
+
+### v0.45
 
 - **LOD + quality manager** (`window.__cityLOD`, `BEGIN/END LOD MODULE` after the facade module; called once per frame from `tick()` before render):
   - **Buildings**: the ~700 facade boxes are re-batched into ~16 spatial-chunk InstancedMeshes (shared unit box + `BUILDING_MATERIAL`, same facade shader, so pixel-identical); the source meshes stay in `cityGroup` for other modules on a hidden layer and are re-batched whenever they change (Generate, slum lowering)
