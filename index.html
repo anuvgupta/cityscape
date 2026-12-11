@@ -365,6 +365,71 @@
   <script type="module">
     import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.166.1/three.module.min.js';
 
+    // ========== BEGIN PRODUCTION-TOOLS EARLY HOOK (seeded RNG) ==========
+    // Reproducible cities: Math.random is replaced by seeded mulberry32 streams, one per
+    // module ("context"), all re-seeded from the city seed whenever generateCity() runs.
+    // Init-time draws (marked with __citySeed.ctx('name') before each module) and
+    // regeneration-time draws (each update fn remembers the context it was registered in)
+    // come from the same per-module stream, so seed N gives the same city on load and on
+    // Generate. Outside generation frames, per-frame randomness (lightning etc.) uses a
+    // separate runtime stream so it cannot disturb generation.
+    window.__citySeed = (() => {
+      const mk = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const hash = (n, str) => { let h = (n ^ 0x9E3779B9) >>> 0; for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0; h ^= h >>> 13; } return h >>> 0; };
+      const q = new URLSearchParams(location.search).get('seed');
+      const api = { seed: q !== null && q !== '' && isFinite(+q) ? (Math.floor(+q) >>> 0) : 2077, fromUrl: q !== null && q !== '', cur: 'main', genFrames: 0, inUpdate: false, generation: 0, rb: false, trace: null };
+      let streams = {}, runtime = mk(0xC0FFEE);
+      const stream = (name) => streams[name] || (streams[name] = mk(hash(api.seed, name)));
+      Math.random = () => { if (api.inUpdate && api.genFrames <= 0 && !api.rb) return runtime(); if (api.trace) api.trace.push(api.cur); return stream(api.cur)(); };
+      // three.js also draws Math.random for every object UUID, so stream positions differ between
+      // first-time init and later rebuilds. rebuild(name) therefore restarts a dedicated stream:
+      // modules call it at the top of their (re)build so load and Generate give identical results.
+      api.rebuild = (name) => { const k = name + ':rebuild'; delete streams[k]; api.cur = k; api.rb = true; };
+      const seedBuildingsApi = () => {
+        const B = window.__cityscapeBuildings;
+        if (!B || typeof B.rebuild !== 'function' || B.rebuild.__seeded) return;
+        const r = B.rebuild;
+        B.rebuild = function () { const prev = api.cur; api.rebuild('buildings'); try { return r.apply(this, arguments); } finally { api.cur = prev; } };
+        B.rebuild.__seeded = true;
+      };
+      api.ctx = (name) => { api.cur = name; seedBuildingsApi(); };
+      api.begin = () => { streams = {}; api.genFrames = 8; api.generation++; };
+      // per-frame update runner: every update fn draws from the stream of the module that registered it
+      api.runUpdates = (t) => {
+        const list = window.__cityscapeUpdates, prev = api.cur;
+        api.inUpdate = true;
+        for (let i = 0; i < list.length; i++) { api.cur = list[i].__ctx || 'main'; api.rb = false; list[i](t); }
+        api.rb = false;
+        api.inUpdate = false; api.cur = prev;
+        if (api.genFrames > 0) api.genFrames--;
+      };
+      // Generate-click listeners (most modules rebuild from one) run in the context they were registered in.
+      const gb = document.getElementById('generate-btn');
+      if (gb) {
+        const add = gb.addEventListener.bind(gb);
+        gb.addEventListener = (type, fn, opts) => {
+          if (type !== 'click' || typeof fn !== 'function') return add(type, fn, opts);
+          const c = api.cur;
+          return add(type, function (e) { const prev = api.cur; api.cur = c; try { return fn.call(this, e); } finally { api.cur = prev; } }, opts);
+        };
+      }
+      const updates = [];
+      updates.push = function (...fns) { for (const f of fns) { if (!f.__ctx) f.__ctx = api.cur; } return Array.prototype.push.apply(this, fns); };
+      window.__cityscapeUpdates = updates;
+      return api;
+    })();
+    // generateCity is a hoisted declaration: wrap it here (before its click listener is bound)
+    // so every generation starts from freshly seeded streams.
+    {
+      const _generateCity = generateCity;
+      generateCity = function () {
+        const S = window.__citySeed, prev = S.cur;
+        S.begin(); S.cur = 'city';
+        try { return _generateCity.apply(this, arguments); } finally { S.cur = prev === 'city' ? 'post' : prev; if (S.cur === 'main') S.cur = 'post'; }
+      };
+    }
+    // ========== END PRODUCTION-TOOLS EARLY HOOK ==========
+
     // ─── Renderer ───────────────────────────────────────────────────────
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -876,15 +941,19 @@ if (absN.y < 0.5 && vWorldPos.y > 1.5) {
     const debugEl = document.getElementById('debug');
     function tick() {
       requestAnimationFrame(tick);
+      const PT = window.__cityProd;   // production-tools hook (damped camera, paths, freeze clock)
+      if (PT) PT._pre();
       activeActions.forEach(applyAction);
       const p = camera.position;
       debugEl.textContent =
         `cam ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}` +
         (activeActions.size ? `  •  ${[...activeActions].join(',')}` : '');
-      (window.__cityscapeUpdates||[]).forEach(fn=>fn(performance.now()*0.001));
+      if (PT) PT._frame(); else window.__citySeed.runUpdates(performance.now() * 0.001);
       renderer.render(scene, camera);
+      if (PT) PT._post();
     }
     tick();
+    window.__citySeed.ctx('sky'); // production-tools: seeded RNG context
     // ========== BEGIN SKY MODULE ==========
     // Layered night sky: gradient dome, procedural moon + halo, seeded starfield,
     // drifting cloud strata lit from below by the city, FogExp2 + ground-mist layers,
@@ -1363,6 +1432,7 @@ if (absN.y < 0.5 && vWorldPos.y > 1.5) {
     })();
     // ========== END SKY MODULE ==========
 
+    window.__citySeed.ctx('buildings'); // production-tools: seeded RNG context
     // ========== BEGIN BUILDINGS MODULE ==========
     // Architectural variety post-pass. After every generateCity() it walks
     // cityGroup.children (only meshes using BUILDING_MATERIAL), and rebuilds a
@@ -1994,6 +2064,7 @@ void main() {
     window.__cityscapeBuildings = __bld;
     // ========== END BUILDINGS MODULE ==========
 
+    window.__citySeed.ctx('environment'); // production-tools: seeded RNG context
     // ========== BEGIN ENVIRONMENT MODULE ==========
     // Ground surface overlay (wet asphalt + baked light spill), sinuous neon river with
     // animated flow shader, bank kerbs + lit bridges, low mist tendrils, emissive crystal
@@ -2496,6 +2567,7 @@ void main() {
         flicker.length = 0;
         built = new THREE.Group();
         root.add(built);
+        window.__citySeed.rebuild('environment'); // production-tools: reproducible seed
         rand = mulberry32(Math.floor(Math.random() * 1e9));
 
         const boxes = cityBoxes();
@@ -2924,6 +2996,7 @@ void main() {
     })();
     // ========== END ENVIRONMENT MODULE ==========
 
+    window.__citySeed.ctx('particles'); // production-tools: seeded RNG context
     // ========== BEGIN PARTICLES MODULE ==========
     // Atmospheric life: drizzle, ground mist (noise layers + drifting puffs), rooftop
     // steam plumes, rising embers and moon god-rays. All GPU-animated via uniforms;
@@ -3237,6 +3310,7 @@ void main() {
         return pts;
       })();
       function P_placePlumes() {
+        window.__citySeed.rebuild('particles'); // production-tools: reproducible seed
         const roofs = [];
         for (const m of cityGroup.children) {
           const p = m.geometry && m.geometry.parameters;
@@ -3449,6 +3523,7 @@ void main() {
     }
     // ========== END PARTICLES MODULE ==========
 
+    window.__citySeed.ctx('entities'); // production-tools: seeded RNG context
     // ========== BEGIN ENTITIES MODULE ==========
     // Populates the city with moving + glowing life:
     //   (a) spinner cars on slow parametric loops at y=40-80 with underglow, head/tail
@@ -3871,6 +3946,7 @@ void main() {
 
       function rebuild() {
         clearRoot();
+        window.__citySeed.rebuild('entities'); // production-tools: reproducible seed
         seedState = 12345 + Math.floor(Math.random() * 1e6);
         const B = collectBuildings();
         if (!B.length) return;
@@ -4200,6 +4276,7 @@ void main() {
       return api;
     })();
     // ========== END ENTITIES MODULE ==========
+    window.__citySeed.ctx('steampunk-platforms'); // production-tools: seeded RNG context
     // ========== BEGIN STEAMPUNK-PLATFORMS MODULE ==========
     // Steampunk layer + raised city + landmarks. After every Generate it picks a site in the
     // tall cluster (clear of the river / slum, aligned to a real street) and builds:
@@ -5061,6 +5138,7 @@ if (abs(vSpN.z) > 0.5) {
           built.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !sharedGeos.has(o.geometry)) o.geometry.dispose(); });
         }
         built = new THREE.Group(); root.add(built);
+        window.__citySeed.rebuild('steampunk'); // production-tools: reproducible seed
         let seed = Math.floor(Math.random() * 2147483000) + 1;
         const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
         const rr = (a, b) => a + (b - a) * rnd();
@@ -6329,6 +6407,7 @@ if (abs(vSpN.z) > 0.5) {
       return api;
     })();
     // ========== END STEAMPUNK-PLATFORMS MODULE ==========
+    window.__citySeed.ctx('life-districts'); // production-tools: seeded RNG context
     // ========== BEGIN LIFE-DISTRICTS MODULE ==========
     // Street life + districts. After every Generate it builds (all instanced / merged, ~22 draws):
     //   * STREETS: wet asphalt road surfaces on the real street grid (lane dashes, edge lines,
@@ -7459,6 +7538,7 @@ void main(){
       function rebuild() {
         clearBuilt();
         built = new THREE.Group(); root.add(built);
+        window.__citySeed.rebuild('life'); // production-tools: reproducible seed
         seed = (Math.random() * 1e9) | 0;
         const G = window.__cityGrid, env = window.__cityscapeEnv, sp = window.__cityscapeSteampunk, bldApi = window.__cityscapeBuildings;
         if (!G || !G.lots.length) return;
@@ -8219,6 +8299,775 @@ void main(){
       return api;
     })();
     // ========== END LIFE-DISTRICTS MODULE ==========
+    window.__citySeed.ctx('post'); // production-tools: seeded RNG context
+    // ========== BEGIN PRODUCTION-TOOLS MODULE ==========
+    // Video-production tooling for using the city as a VFX backdrop:
+    //   cinema mode (H), night/sunset time of day, damped camera + scripted Catmull-Rom
+    //   camera paths, freeze (F) on a virtual clock, rain / mist sliders, city seed, and a
+    //   Shots menu fed by window.__cityShots = [{name,pos,look,fov}].
+    // Reads THREE, scene, camera, target, renderer, activeActions from the enclosing scope.
+    // Public handle: window.__cityProd (see `api` below). Time-of-day state for other
+    // modules: window.__cityTime = { sunset: 0..1, sunDir: Vector3, sunColor: Color }.
+    window.__cityProd = (() => {
+      const SEED = window.__citySeed;
+      const sky = window.__cityscapeSky || null;
+      const parts = window.__cityscapeParticles || null;
+      const clamp01 = (x) => Math.max(0, Math.min(1, x));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+      const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+      const api = { state: { cinema: false, frozen: false, tod: 'night', todMix: 0, rain: 0.5, mist: 0.5, path: null, shotMode: 'fly', seedLocked: SEED.fromUrl } };
+
+      // ── UI ────────────────────────────────────────────────────────────
+      const css = document.createElement('style');
+      css.textContent = `
+        #prod-tools {
+          position: fixed; left: calc(env(safe-area-inset-left, 0px) + 16px); top: 110px; z-index: 10;
+          width: 214px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;
+          background: rgba(15, 17, 28, 0.55); backdrop-filter: blur(16px) saturate(140%);
+          -webkit-backdrop-filter: blur(16px) saturate(140%);
+          border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px;
+        }
+        #prod-tools.collapsed .pt-body { display: none; }
+        .pt-body { display: flex; flex-direction: column; gap: 7px; }
+        .pt-row { display: flex; gap: 6px; align-items: center; }
+        .pt-label { flex: none; width: 36px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(180, 190, 210, 0.55); }
+        button.pt-btn { flex: 1; width: auto; height: 28px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+        button.pt-sq { flex: none; width: 28px; height: 28px; font-size: 11px; }
+        button.pt-btn.on, button.pt-sq.on { background: rgba(212, 255, 95, 0.18); border-color: rgba(212, 255, 95, 0.4); color: #d4ff5f; }
+        .pt-select, .pt-input {
+          flex: 1; min-width: 0; height: 28px; padding: 0 6px; outline: none;
+          background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
+          color: rgba(220, 225, 240, 0.9); font-family: inherit; font-size: 10px; letter-spacing: 0.06em;
+        }
+        .pt-select:focus, .pt-input:focus { border-color: rgba(212, 255, 95, 0.4); }
+        .pt-select option { background: #0f111c; color: #dce1f0; }
+        .pt-input { -webkit-user-select: text; user-select: text; }
+        .pt-click { cursor: pointer; }
+        body.cinema > *:not(#stage):not(script):not(style):not(#pt-toast) { display: none !important; }
+        body.cinema canvas { cursor: none; }
+        #pt-toast {
+          position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); transform: translateX(-50%);
+          z-index: 20; padding: 7px 12px; border-radius: 8px; pointer-events: none;
+          background: rgba(15, 17, 28, 0.6); color: rgba(220, 225, 240, 0.85);
+          font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+          opacity: 0; transition: opacity 0.35s ease; white-space: nowrap;
+        }
+        #pt-toast.show { opacity: 1; }
+        @media (max-width: 480px) { #prod-tools { width: 186px; } }
+      `;
+      document.head.appendChild(css);
+
+      const panel = document.createElement('div');
+      panel.id = 'prod-tools';
+      panel.innerHTML = `
+        <div class="pt-row">
+          <button class="pt-btn" id="pt-cinema" title="Hide all UI (H)">Cinema</button>
+          <button class="pt-btn" id="pt-freeze" title="Freeze all animation (F)">Freeze</button>
+          <button class="pt-sq" id="pt-collapse" aria-label="Toggle production tools">▾</button>
+        </div>
+        <div class="pt-body">
+          <div class="pt-row">
+            <span class="pt-label">Path</span>
+            <select class="pt-select" id="pt-path" aria-label="Camera path"></select>
+            <button class="pt-sq" id="pt-play" aria-label="Play / stop camera path" title="Play / stop (P)">▶</button>
+          </div>
+          <div class="pt-row">
+            <span class="pt-label">Shot</span>
+            <select class="pt-select" id="pt-shot" aria-label="Saved shots"></select>
+            <button class="pt-sq" id="pt-shotmode" aria-label="Fly or cut to shot" title="Fly to shot / hard cut" style="width:34px;font-size:9px;letter-spacing:0.08em">FLY</button>
+          </div>
+        </div>`;
+      document.body.appendChild(panel);
+      const toast = document.createElement('div');
+      toast.id = 'pt-toast';
+      document.body.appendChild(toast);
+      const $ = (id) => document.getElementById(id);
+      const infoEl = $('info');
+      const placePanel = () => { if (infoEl) panel.style.top = Math.round(infoEl.getBoundingClientRect().bottom + 8) + 'px'; };
+      placePanel();
+      window.addEventListener('resize', placePanel);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(placePanel).catch(() => {});
+      if (window.innerWidth < 700) panel.classList.add('collapsed');
+      $('pt-collapse').addEventListener('click', () => {
+        panel.classList.toggle('collapsed');
+        $('pt-collapse').textContent = panel.classList.contains('collapsed') ? '▸' : '▾';
+      });
+      if (panel.classList.contains('collapsed')) $('pt-collapse').textContent = '▸';
+
+      let toastTimer = 0;
+      function showToast(msg, ms = 1800) {
+        toast.textContent = msg; toast.classList.add('show');
+        clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), ms);
+      }
+
+      // settings-panel additions (seed, time of day, weather)
+      const settingsEl = $('settings');
+      if (settingsEl) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <div class="setting">
+            <div class="setting-row"><span>Seed</span><span class="setting-value pt-click" id="pt-seed-lock" title="Locked: Generate rebuilds this exact city. Random: Generate rolls a new seed."></span></div>
+            <input class="pt-input" id="pt-seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" style="flex:none;width:100%">
+          </div>
+          <div class="setting">
+            <div class="setting-row"><span>Time</span><span class="setting-value" id="pt-tod-val">Night</span></div>
+            <div class="pt-row">
+              <button class="pt-btn on" id="pt-tod-night">Night</button>
+              <button class="pt-btn" id="pt-tod-sunset">Sunset</button>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="setting-row"><span>Rain</span><span class="setting-value" id="pt-rain-val"></span></div>
+            <input type="range" id="pt-rain" min="0" max="100" value="50">
+          </div>
+          <div class="setting">
+            <div class="setting-row"><span>Mist</span><span class="setting-value" id="pt-mist-val"></span></div>
+            <input type="range" id="pt-mist" min="0" max="100" value="50">
+          </div>`;
+        // seed + time go first (most used), weather next to the existing fog slider at the end
+        const first = settingsEl.firstElementChild;
+        settingsEl.insertBefore(wrap.children[0], first);
+        settingsEl.insertBefore(wrap.children[0], first);
+        while (wrap.firstElementChild) settingsEl.appendChild(wrap.firstElementChild);
+      }
+
+      // ── Seed ──────────────────────────────────────────────────────────
+      const seedInput = $('pt-seed'), seedLock = $('pt-seed-lock'), genBtn = $('generate-btn');
+      const trueRandomSeed = () => {
+        try { return crypto.getRandomValues(new Uint32Array(1))[0] % 1000000; } catch (e) { return (Date.now() ^ (performance.now() * 1000)) % 1000000 >>> 0; }
+      };
+      const parseSeed = (v) => {
+        const s = String(v).trim();
+        if (/^\d+$/.test(s)) return (+s) >>> 0;
+        let h = 2166136261 >>> 0;                       // any text works as a seed (FNV-1a)
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+        return s.length ? h : SEED.seed;
+      };
+      function refreshSeedUI() {
+        if (seedInput && document.activeElement !== seedInput) seedInput.value = String(SEED.seed);
+        if (seedLock) seedLock.textContent = api.state.seedLocked ? 'LOCKED' : 'RANDOM';
+      }
+      if (seedLock) seedLock.addEventListener('click', () => { api.state.seedLocked = !api.state.seedLocked; refreshSeedUI(); });
+      if (seedInput) {
+        seedInput.addEventListener('input', () => { api.state.seedLocked = true; refreshSeedUI(); });
+        seedInput.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') { seedInput.blur(); genBtn.click(); }
+        });
+      }
+      // Runs in the capture phase, i.e. before generateCity's own click listener.
+      document.addEventListener('click', (e) => {
+        if (!genBtn || !(e.target === genBtn || genBtn.contains(e.target))) return;
+        if (api.state.seedLocked && seedInput) SEED.seed = parseSeed(seedInput.value);
+        else if (!api.state.seedLocked) SEED.seed = trueRandomSeed();
+        stopDriver();
+        if (seedInput) seedInput.value = String(SEED.seed);
+        refreshSeedUI();
+      }, true);
+      api.regenerate = (seed) => {
+        if (seed !== undefined && seed !== null) { SEED.seed = parseSeed(seed); api.state.seedLocked = true; if (seedInput) seedInput.value = String(SEED.seed); }
+        else api.state.seedLocked = true;
+        refreshSeedUI();
+        genBtn.click();
+        return SEED.seed;
+      };
+      api.getSeed = () => SEED.seed;
+      refreshSeedUI();
+
+      // ── Virtual clock + freeze ────────────────────────────────────────
+      let vt = performance.now() * 0.001, lastReal = vt;
+      function setFrozen(on) {
+        api.state.frozen = !!on;
+        $('pt-freeze').classList.toggle('on', api.state.frozen);
+        $('pt-freeze').textContent = api.state.frozen ? 'Frozen' : 'Freeze';
+      }
+      api.freeze = (on) => setFrozen(on === undefined ? !api.state.frozen : on);
+      api.time = () => vt;
+      // jump the virtual clock (e.g. freeze + setTime(120) reproduces the exact same still plate)
+      api.setTime = (t) => { vt = +t || 0; };
+      $('pt-freeze').addEventListener('click', () => api.freeze());
+
+      // ── Cinema mode ───────────────────────────────────────────────────
+      function setCinema(on) {
+        api.state.cinema = !!on;
+        document.body.classList.toggle('cinema', api.state.cinema);
+        $('pt-cinema').classList.toggle('on', api.state.cinema);
+        if (api.state.cinema) showToast('Cinema mode · H or double-tap to exit', 1600);
+        else { toast.classList.remove('show'); placePanel(); }
+      }
+      api.cinema = (on) => setCinema(on === undefined ? !api.state.cinema : on);
+      $('pt-cinema').addEventListener('click', () => api.cinema());
+      canvas.addEventListener('dblclick', () => { if (api.state.cinema) setCinema(false); });
+      let lastTap = 0;
+      canvas.addEventListener('pointerup', (e) => {
+        if (!api.state.cinema || e.pointerType === 'mouse') return;
+        const now = performance.now();
+        if (now - lastTap < 320) setCinema(false);
+        lastTap = now;
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' && e.target.type !== 'range' || tag === 'TEXTAREA') return;
+        const k = e.key.toLowerCase();
+        if (k === 'h') { api.cinema(); e.preventDefault(); }
+        else if (k === 'f') { api.freeze(); e.preventDefault(); }
+        else if (k === 'p') { if (driver && driver.kind === 'path') stopDriver(); else api.playPath(); e.preventDefault(); }
+        else if (k === 'escape') { if (driver) stopDriver(); else if (api.state.cinema) setCinema(false); }
+      });
+
+      // ── Time of day: night ↔ sunset ───────────────────────────────────
+      // A second sky dome (sun disc, aureole, orange→magenta→indigo gradient, lit cirrus)
+      // cross-fades over the night dome / stars / moon; the shared "moon" light direction
+      // and colour, fog, ambient, hemisphere, cloud and mist tints are lerped alongside.
+      const TOD = (() => {
+        const deg = THREE.MathUtils.degToRad;
+        const moonDir = sky ? sky.moonDir : new THREE.Vector3(-0.611, 0.122, -0.782).normalize();
+        const nightDir = moonDir.clone();
+        const SUN_ELEV = deg(3.2), SUN_AZ = Math.atan2(nightDir.z, nightDir.x) + deg(6);
+        const sunDir = new THREE.Vector3(Math.cos(SUN_ELEV) * Math.cos(SUN_AZ), Math.sin(SUN_ELEV), Math.cos(SUN_ELEV) * Math.sin(SUN_AZ)).normalize();
+        const C = (h) => new THREE.Color(h);
+        let ambient = null, dir = null;
+        scene.traverse((o) => { if (o.isAmbientLight && !ambient) ambient = o; if (o.isDirectionalLight && !o.userData.sky && !dir) dir = o; });
+        const hemi = sky && sky.hemi;
+        const uMix = { value: 0 }, uTimeU = { value: 0 }, uSun = { value: sunDir };
+        const uFog = { value: C('#000000') };
+        // every colour that changes: [live Color object, night value, sunset value]
+        const pairs = [];
+        const reg = (col, sunsetHex) => { if (col && col.isColor) pairs.push([col, col.clone(), C(sunsetHex)]); };
+        const nums = [];   // [object, key, night, sunset]
+        const regN = (o, k, v) => { if (o && typeof o[k] === 'number') nums.push([o, k, o[k], v]); };
+        if (scene.fog) reg(scene.fog.color, '#66465a');
+        if (scene.background && scene.background.isColor) reg(scene.background, '#66465a');
+        if (ambient) { reg(ambient.color, '#6a5278'); regN(ambient, 'intensity', 0.95); }
+        if (dir) { reg(dir.color, '#ff9450'); regN(dir, 'intensity', 2.4); }
+        if (hemi) { reg(hemi.color, '#e08a86'); reg(hemi.groundColor, '#33202e'); regN(hemi, 'intensity', 0.95); }
+        if (sky) {
+          reg(sky.dome.material.uniforms.uMoonCol.value, '#ffae6a');          // PAL.moon (shared by dome / clouds / mist)
+          for (const c of sky.cloudLayers) reg(c.material.uniforms.uBase.value, '#4a2638');
+          for (const m of sky.mistLayers) reg(m.material.uniforms.uCol.value, '#8a5a5e');
+        }
+        // particles module: shared mist colour + moon-shaft colour (found through their materials)
+        const seen = new Set(pairs.map((p) => p[0]));
+        const partMist = [], partPuffs = [];
+        scene.traverse((o) => {
+          const u = o.material && o.material.uniforms;
+          if (!u) return;
+          if (u.uStart && u.uEnd && u.uColor && !seen.has(u.uColor.value)) { seen.add(u.uColor.value); reg(u.uColor.value, '#ffb070'); }
+          if (u.uCenter && u.uRadius && u.uAlpha && u.uColor) { partMist.push(o); if (!seen.has(u.uColor.value)) { seen.add(u.uColor.value); reg(u.uColor.value, '#a0707a'); } }
+          if (o.isPoints && u.uExtent && u.uColor && !u.uHeight) partPuffs.push(o);
+        });
+
+        const NOISE = `
+          float pt_hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+          float pt_noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(pt_hash(i), pt_hash(i + vec2(1.0, 0.0)), f.x), mix(pt_hash(i + vec2(0.0, 1.0)), pt_hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+          float pt_fbm(vec2 p) { float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { v += a * pt_noise(p); p = m * p; a *= 0.5; } return v; }`;
+        const domeMat = new THREE.ShaderMaterial({
+          uniforms: { uMix, uTime: uTimeU, uSunDir: uSun, uFog },
+          vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `
+            uniform vec3 uSunDir, uFog; uniform float uMix, uTime; varying vec3 vDir;
+            ${NOISE}
+            void main() {
+              vec3 d = normalize(vDir);
+              float h = d.y, hp = max(h, 0.0);
+              vec2 sf = normalize(uSunDir.xz), df = normalize(d.xz + vec2(1e-5));
+              float az = dot(df, sf);                       // +1 toward the sun, -1 anti-solar
+              float s = az * 0.5 + 0.5, s2 = pow(s, 2.2);
+              float sdRaw = dot(d, uSunDir), sd = max(sdRaw, 0.0);
+              // vertical gradient, hue shifting with bearing from the sun
+              vec3 zen  = vec3(0.010, 0.018, 0.075);
+              vec3 high = mix(vec3(0.035, 0.032, 0.14), vec3(0.11, 0.040, 0.19), s);
+              vec3 mid  = mix(vec3(0.13, 0.065, 0.19), vec3(0.58, 0.085, 0.24), s2);
+              vec3 low  = mix(vec3(0.30, 0.13, 0.22), vec3(1.00, 0.27, 0.055), s2);
+              vec3 hor  = mix(uFog, vec3(1.0, 0.50, 0.10), pow(s, 4.0));
+              vec3 col = mix(hor, low, smoothstep(0.0, 0.06, hp));
+              col = mix(col, mid, smoothstep(0.035, 0.21, hp));
+              col = mix(col, high, smoothstep(0.15, 0.44, hp));
+              col = mix(col, zen, smoothstep(0.36, 0.95, hp));
+              // aureole around the sun
+              col += vec3(1.0, 0.36, 0.08) * pow(sd, 5.0) * 0.26;
+              col += vec3(1.0, 0.56, 0.18) * pow(sd, 36.0) * 0.42;
+              col += vec3(1.0, 0.80, 0.46) * pow(sd, 420.0) * 0.45;
+              // cirrus / altocumulus deck projected on a plane, streaked across the sun bearing
+              vec2 q = vec2(dot(d.xz, sf), d.x * sf.y - d.z * sf.x) / (hp + 0.11);
+              vec2 cp = vec2(q.x * 0.55, q.y * 0.24) + vec2(uTime * 0.0025, 0.0);
+              float n = pt_fbm(cp + pt_fbm(cp * 0.6 + 3.1) * 1.3);
+              float band = smoothstep(0.015, 0.06, h) * (1.0 - smoothstep(0.30, 0.62, h));
+              float cl = smoothstep(0.50, 0.70, n) * band;
+              float edge = smoothstep(0.50, 0.58, n) * (1.0 - smoothstep(0.60, 0.78, n));
+              vec3 lit = mix(vec3(0.62, 0.15, 0.22), vec3(1.0, 0.47, 0.13), pow(s, 2.5)) * (0.6 + 1.1 * pow(sd, 3.0));
+              vec3 body = mix(vec3(0.075, 0.050, 0.12), vec3(0.24, 0.075, 0.13), s);
+              float under = clamp(edge * 1.1 + 0.30 * s2 + 0.5 * pow(sd, 6.0), 0.0, 1.0);
+              col = mix(col, mix(body, lit, under), cl * 0.88);
+              // sun disc, reddened and flattened into the horizon haze
+              float cosR = cos(radians(2.1));
+              float disc = smoothstep(cosR - 0.00016, cosR + 0.00008, sdRaw);
+              vec3 sunCol = mix(vec3(1.0, 0.34, 0.06), vec3(1.0, 0.93, 0.70), smoothstep(0.0, 0.085, h)) * 1.6;
+              float strata = 0.75 + 0.25 * smoothstep(0.35, 0.6, pt_noise(vec2(q.y * 0.4, h * 260.0)));
+              col = mix(col, sunCol * strata, disc * (1.0 - cl * 0.75) * smoothstep(-0.004, 0.006, h));
+              // horizon haze, then pure fog below the horizon (seamless with scene fog)
+              col = mix(col, hor, exp(-hp * 42.0) * 0.55);
+              // below the horizon: a sea of haze that still carries the sun's glow, settling to scene fog
+              vec3 sea = mix(uFog, hor, 0.6 * exp(h * 30.0)) + vec3(1.0, 0.40, 0.10) * pow(sd, 10.0) * 0.30 * exp(h * 24.0);
+              col = mix(col, sea, smoothstep(0.012, -0.012, h));
+              col = mix(col, uFog, smoothstep(-0.02, -0.12, h));
+              gl_FragColor = vec4(col, uMix);
+              #include <colorspace_fragment>
+              gl_FragColor.rgb += (pt_hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
+            }`,
+          side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
+        });
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(2050, 64, 32), domeMat);
+        dome.name = 'SunsetDome'; dome.renderOrder = -78; dome.frustumCulled = false; dome.visible = false;
+        // Low-sun atmospheric veil: additive glow drawn over the skyline so towers in front
+        // of the sun sit in warm haze instead of being cut out against it.
+        const veilMat = new THREE.ShaderMaterial({
+          uniforms: { uMix, uCol: { value: C('#ff6a26') } },
+          vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          fragmentShader: `
+            uniform float uMix; uniform vec3 uCol; varying vec2 vUv;
+            void main() {
+              vec2 p = (vUv - 0.5) * 2.0; p.y *= 1.9;
+              float r = length(p);
+              float g = (exp(-r * r * 5.0) * 0.22 + exp(-r * r * 46.0) * 0.12) * (1.0 - smoothstep(0.75, 1.0, length((vUv - 0.5) * 2.0)));
+              gl_FragColor = vec4(uCol * g * uMix, 1.0);
+              #include <colorspace_fragment>
+            }`,
+          transparent: true, depthWrite: false, depthTest: false, fog: false, blending: THREE.AdditiveBlending,
+        });
+        const veil = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), veilMat);
+        veil.name = 'SunsetVeil'; veil.renderOrder = 30; veil.frustumCulled = false; veil.visible = false;
+        veil.position.copy(sunDir).multiplyScalar(1500);
+        const root = sky ? sky.skyRoot : new THREE.Group();
+        if (!sky) scene.add(root);
+        root.add(dome); root.add(veil);
+
+        const time = { sunset: 0, sunDir, sunColor: C('#ff9450') };
+        window.__cityTime = time;
+        let mix = 0, goal = 0, applied = -1;
+        function apply(m) {
+          const e = smooth(m);
+          for (const [c, a, b] of pairs) c.copy(a).lerp(b, e);
+          for (const [o, k, a, b] of nums) o[k] = lerp(a, b, e);
+          moonDir.copy(nightDir).lerp(sunDir, e).normalize();
+          if (dir) dir.position.copy(moonDir).multiplyScalar(100);
+          if (scene.fog) uFog.value.copy(scene.fog.color);
+          uMix.value = e;
+          dome.visible = veil.visible = e > 0.001;
+          if (sky) { sky.stars.visible = sky.moon.visible = sky.dome.visible = e < 0.999; }   // fully covered at sunset: skip their fill cost
+          time.sunset = e;
+          applied = m;
+        }
+        function update(dt, t) {
+          uTimeU.value = t;
+          if (mix !== goal) { const step = dt / 4.5; mix = goal > mix ? Math.min(goal, mix + step) : Math.max(goal, mix - step); }
+          if (mix !== applied) apply(mix);
+          if (veil.visible) veil.quaternion.copy(camera.quaternion);
+          if (!sky) root.position.copy(camera.position);
+        }
+        return {
+          update, partMist, partPuffs,
+          set(name, immediate) { goal = name === 'sunset' ? 1 : 0; if (immediate) { mix = goal; apply(mix); } },
+          get mix() { return mix; },
+        };
+      })();
+      function setTimeOfDay(name, immediate) {
+        name = name === 'sunset' ? 'sunset' : 'night';
+        api.state.tod = name;
+        TOD.set(name, immediate);
+        const n = $('pt-tod-night'), s = $('pt-tod-sunset'), v = $('pt-tod-val');
+        if (n) n.classList.toggle('on', name === 'night');
+        if (s) s.classList.toggle('on', name === 'sunset');
+        if (v) v.textContent = name === 'sunset' ? 'Sunset' : 'Night';
+      }
+      api.setTimeOfDay = setTimeOfDay;
+      if ($('pt-tod-night')) {
+        $('pt-tod-night').addEventListener('click', () => setTimeOfDay('night'));
+        $('pt-tod-sunset').addEventListener('click', () => setTimeOfDay('sunset'));
+      }
+
+      // ── Weather: rain intensity + mist density ────────────────────────
+      const W0 = {
+        rainI: parts && parts.rain ? parts.rain.material.uniforms.uIntensity.value : 0.3,
+        rainLen: parts && parts.rain ? parts.rain.material.uniforms.uLen.value : 1.5,
+        skyMist: sky ? sky.mistLayers.map((m) => m.material.uniforms.uAlpha.value) : [],
+        partMist: TOD.partMist.map((m) => m.material.uniforms.uAlpha.value),
+      };
+      function setRain(v) {
+        v = clamp01(v); api.state.rain = v;
+        if (parts && parts.rain) {
+          const k = v / 0.5;                                   // 1 at the default slider position
+          parts.setRainDensity(Math.min(1, 0.15 + v * 1.7));
+          parts.rain.material.uniforms.uIntensity.value = W0.rainI * Math.pow(k, 1.7);
+          parts.rain.material.uniforms.uLen.value = W0.rainLen * (0.6 + 0.8 * k);
+          parts.rain.visible = v > 0.005;
+        }
+        const el = $('pt-rain-val'); if (el) el.textContent = Math.round(v * 100) + '%';
+        const sl = $('pt-rain'); if (sl && +sl.value !== Math.round(v * 100)) sl.value = Math.round(v * 100);
+      }
+      // mist also thickens / thins the distance fog set by the existing Fog slider
+      const fogSlider = $('slider-sky-fog');
+      const mistFogFactor = () => { const v = api.state.mist; return v < 0.5 ? 0.5 + v : 1 + (v - 0.5) * 1.5; };
+      function applyFogDensity() {
+        if (!scene.fog || !scene.fog.isFogExp2) return;
+        const base = fogSlider ? (+fogSlider.value / 100) * 0.005 : 0.0023;
+        scene.fog.density = base * mistFogFactor();
+      }
+      if (fogSlider) fogSlider.addEventListener('input', applyFogDensity);
+      function setMist(v) {
+        v = clamp01(v); api.state.mist = v;
+        const k = v / 0.5;
+        if (sky) sky.mistLayers.forEach((m, i) => { m.material.uniforms.uAlpha.value = W0.skyMist[i] * k; m.visible = v > 0.005; });
+        TOD.partMist.forEach((m, i) => { m.material.uniforms.uAlpha.value = Math.min(1, W0.partMist[i] * k); m.visible = v > 0.005; });
+        TOD.partPuffs.forEach((p) => { p.visible = v > 0.12; });
+        applyFogDensity();
+        const el = $('pt-mist-val'); if (el) el.textContent = Math.round(v * 100) + '%';
+        const sl = $('pt-mist'); if (sl && +sl.value !== Math.round(v * 100)) sl.value = Math.round(v * 100);
+      }
+      api.setRain = setRain; api.setMist = setMist;
+      if ($('pt-rain')) {
+        $('pt-rain').addEventListener('input', (e) => setRain(+e.target.value / 100));
+        $('pt-mist').addEventListener('input', (e) => setMist(+e.target.value / 100));
+      }
+      setRain(0.5); setMist(0.5);
+
+      // ── Damped camera ─────────────────────────────────────────────────
+      // The existing controls keep writing the *goal* pose into camera.position / target.
+      // Each frame the rendered pose eases toward it (spherical, so orbits stay on their
+      // arc); after rendering the goal is written back so the next input continues from it.
+      // Programmatic moves (window.__cityCam.set, scripts) are not eased: they snap.
+      const TAU = 0.17;
+      const gPos = camera.position.clone(), gTgt = target.clone();
+      const sPos = gPos.clone(), sTgt = gTgt.clone();
+      const lastGPos = gPos.clone(), lastGTgt = gTgt.clone();
+      const _sg = new THREE.Spherical(), _ss = new THREE.Spherical(), _o = new THREE.Vector3();
+      let userDirty = false, settling = false, forceSnap = true;
+      const markUser = () => { userDirty = true; };
+      canvas.addEventListener('pointermove', markUser);
+      canvas.addEventListener('wheel', () => { markUser(); stopDriver(); }, { passive: true });
+      canvas.addEventListener('pointerdown', () => { markUser(); stopDriver(); });
+      document.querySelectorAll('#controls button[data-action]').forEach((b) => b.addEventListener('pointerdown', () => stopDriver()));
+      if (window.__cityCam) {
+        const _set = window.__cityCam.set;
+        window.__cityCam.set = function (pos, look, fov) { stopDriver(); _set.call(this, pos, look, fov); forceSnap = true; };
+      }
+      function snapCamera() { sPos.copy(gPos); sTgt.copy(gTgt); settling = false; }
+      function dampCamera(dt) {
+        const k = 1 - Math.exp(-dt / TAU);
+        _sg.setFromVector3(_o.subVectors(gPos, gTgt));
+        _ss.setFromVector3(_o.subVectors(sPos, sTgt));
+        let dth = _sg.theta - _ss.theta;
+        dth = ((dth + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        const dphi = _sg.phi - _ss.phi;
+        const lr = Math.log(Math.max(_sg.radius, 1e-4) / Math.max(_ss.radius, 1e-4));
+        const dT = sTgt.distanceTo(gTgt);
+        if (Math.abs(dth) < 2e-5 && Math.abs(dphi) < 2e-5 && Math.abs(lr) < 2e-5 && dT < 1e-3 * Math.max(1, _sg.radius * 0.01)) { snapCamera(); return; }
+        _ss.theta += dth * k; _ss.phi += dphi * k; _ss.radius *= Math.exp(lr * k);
+        sTgt.lerp(gTgt, k);
+        sPos.copy(sTgt).add(_o.setFromSpherical(_ss));
+        settling = true;
+      }
+
+      // ── Camera drivers: scripted paths + fly-to-shot ──────────────────
+      let driver = null;
+      const playBtn = $('pt-play'), pathSel = $('pt-path'), shotSel = $('pt-shot');
+      // trapezoid speed profile: ease in over the first 14%, cruise, ease out over the last 14%
+      const easeCruise = (x, a = 0.14) => {
+        x = clamp01(x); const v = 1 / (1 - a);
+        if (x < a) return v * x * x / (2 * a);
+        if (x > 1 - a) return 1 - v * (1 - x) * (1 - x) / (2 * a);
+        return v * (x - a / 2);
+      };
+      const easeInOut = (x) => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); };
+      function stopDriver() {
+        if (!driver) return;
+        driver = null; api.state.path = null;
+        if (playBtn) { playBtn.textContent = '▶'; playBtn.classList.remove('on'); }
+      }
+      function poseCamera(p, l, fov) {
+        // keep the orbit pivot a sensible distance ahead so manual control resumes naturally
+        const dist = Math.max(8, Math.min(260, p.distanceTo(l)));
+        _o.subVectors(l, p).normalize();
+        gPos.copy(p); gTgt.copy(p).addScaledVector(_o, dist);
+        camera.position.copy(gPos); target.copy(gTgt);
+        if (fov && Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
+        snapCamera(); lastGPos.copy(gPos); lastGTgt.copy(gTgt);
+      }
+
+      const sp = () => window.__cityscapeSteampunk, env = () => window.__cityscapeEnv, life = () => window.__cityscapeLife;
+      const grid = () => window.__cityGrid;
+      // nearest road intersection to (x,z): returns the centre of the crossing
+      function nearestCrossing(x, z, ok) {
+        const G = grid(); if (!G) return { x, z };
+        let best = null;
+        for (let i = 0; i < G.COLS - 1; i++) {
+          const cx = (G.xEdges[i] + G.CELL + G.xEdges[i + 1]) / 2 + G.offX, wx = G.xEdges[i + 1] - G.xEdges[i] - G.CELL;
+          for (let j = 0; j < G.ROWS - 1; j++) {
+            const cz = (G.zEdges[j] + G.CELL + G.zEdges[j + 1]) / 2 + G.offZ, wz = G.zEdges[j + 1] - G.zEdges[j] - G.CELL;
+            if (ok && !ok(cx, cz)) continue;
+            const d = Math.hypot(cx - x, cz - z) - (wx + wz) * 2.5;      // prefer wide roads
+            if (!best || d < best.d) best = { d, x: cx, z: cz, i, j };
+          }
+        }
+        return best || { x, z };
+      }
+      // footprints of the visible base buildings, for keeping scripted cameras out of walls
+      function cityBoxes() {
+        const out = [];
+        for (const m of cityGroup.children) {
+          const p = m.geometry && m.geometry.parameters;
+          if (!p || !m.visible) continue;
+          const hw = p.width * m.scale.x / 2, hd = p.depth * m.scale.z / 2;
+          out.push([m.position.x - hw, m.position.x + hw, m.position.z - hd, m.position.z + hd]);
+        }
+        return out;
+      }
+      const boxClear = (B, x, z, r) => { for (const b of B) if (x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r) return false; return true; };
+      // a crossing near (x,z) with open sky above it and an unobstructed street toward (tx,tz)
+      function openCrossing(x, z, tx, tz, ok) {
+        const G = grid(); if (!G) return null;
+        const B = cityBoxes(), cands = [];
+        for (let i = 0; i < G.COLS - 1; i++) {
+          const cx = (G.xEdges[i] + G.CELL + G.xEdges[i + 1]) / 2 + G.offX;
+          if (Math.abs(cx - x) > 110) continue;
+          for (let j = 0; j < G.ROWS - 1; j++) {
+            const cz = (G.zEdges[j] + G.CELL + G.zEdges[j + 1]) / 2 + G.offZ;
+            const d = Math.hypot(cx - x, cz - z);
+            if (d < 110 && (!ok || ok(cx, cz))) cands.push({ x: cx, z: cz, d });
+          }
+        }
+        cands.sort((a, b) => a.d - b.d);
+        for (const c of cands) {
+          if (!boxClear(B, c.x, c.z, 1.0)) continue;
+          const dirs = Math.abs(tx - c.x) > Math.abs(tz - c.z) ? [[Math.sign(tx - c.x), 0], [0, Math.sign(tz - c.z)]] : [[0, Math.sign(tz - c.z)], [Math.sign(tx - c.x), 0]];
+          for (const [sx, sz] of dirs) {
+            if (!sx && !sz) continue;
+            let free = true;
+            for (let k = 3; k <= 48 && free; k += 3) free = boxClear(B, c.x + sx * k, c.z + sz * k, 0.6) && (!ok || ok(c.x + sx * k, c.z + sz * k));
+            if (free) return { x: c.x, z: c.z, sx, sz };
+          }
+        }
+        return null;
+      }
+      function monolithInfo() {
+        const s = sp() && sp().site;
+        if (s && s.monolith) return { x: s.monolith.x, z: s.monolith.z, h: s.monolith.h, half: s.monolith.half };
+        let best = { x: 0, z: 0, h: 60, half: 6 };          // fallback: tallest building
+        for (const m of cityGroup.children) { const p = m.geometry && m.geometry.parameters; if (p && p.height > best.h) best = { x: m.position.x, z: m.position.z, h: p.height, half: Math.max(p.width, p.depth) / 2 }; }
+        return best;
+      }
+      // Path definitions are rebuilt from the live city each time one is played.
+      const PATHS = [
+        { id: 'canyon', name: 'Canyon dolly', build() {
+          const S = sp(), W = S && S.toWorld, M = monolithInfo();
+          if (W && S.site) {
+            return { dur: 30, fov: [64, 58],
+              pos: [W(0.3, 1.25, 208), W(0.3, 1.3, 196), W(0.25, 1.45, 182), W(0.2, 1.7, 168), W(0.6, 2.1, 157), W(1.6, 2.8, 148)].map(V),
+              look: [W(0, 30, 70), W(0, 46, 20), W(0, 62, 0), W(0, 80, 0)].map(V) };
+          }
+          const c = nearestCrossing(M.x + 60, M.z + 60);
+          return { dur: 26, fov: [64, 58], pos: [[c.x, 1.3, c.z + 70], [c.x, 1.5, c.z + 35], [c.x, 2.0, c.z]].map(V), look: [[c.x, 8, c.z - 30], [c.x, 22, c.z - 60]].map(V) };
+        } },
+        { id: 'reveal', name: 'Rooftop reveal', build() {
+          const M = monolithInfo(), S = sp();
+          const md = (window.__cityTime && window.__cityTime.sunDir) || new THREE.Vector3(-0.61, 0, -0.78);
+          const fx = -md.x, fz = -md.z, fl = Math.hypot(fx, fz) || 1, bx = fx / fl, bz = fz / fl;   // "back" = away from moon / sun
+          const occ = S && S.occupied ? (x, z) => !S.occupied(x, z) : null;
+          const c = openCrossing(M.x + bx * 175, M.z + bz * 175, M.x, M.z, occ) || nearestCrossing(M.x + bx * 175, M.z + bz * 175, occ);
+          const up = (y, back) => new THREE.Vector3(c.x + bx * back, y, c.z + bz * back);
+          return { dur: 34, fov: [58, 50],
+            pos: [up(2.2, 0), up(9, 0), up(26, 0), up(52, 0), up(78, 4), up(104, 24), up(126, 62), up(140, 105)],
+            // open looking down the street that heads most directly toward the landmark, then tilt up to it
+            look: (() => {
+              const ax = Math.abs(M.x - c.x) > Math.abs(M.z - c.z);
+              const sx = c.sx !== undefined ? c.sx : (ax ? Math.sign(M.x - c.x) : 0), sz = c.sz !== undefined ? c.sz : (ax ? 0 : Math.sign(M.z - c.z));
+              return [[c.x + sx * 45, 3.5, c.z + sz * 45], [c.x + sx * 60, 16, c.z + sz * 60], [lerp(c.x + sx * 80, M.x, 0.6), 44, lerp(c.z + sz * 80, M.z, 0.6)], [M.x, 84, M.z], [M.x, 104, M.z], [M.x, 112, M.z]].map(V);
+            })() };
+        } },
+        { id: 'orbit', name: 'Landmark orbit', build() {
+          const M = monolithInfo(), pos = [], N = 12;
+          const a0 = Math.atan2(0.78, 0.61) + 1.05, sweep = Math.PI * 1.35;
+          for (let i = 0; i <= N; i++) {
+            const u = i / N, a = a0 - sweep * u, r = lerp(215, 150, smooth(u)), y = lerp(58, 150, smooth(u));
+            pos.push(new THREE.Vector3(M.x + Math.cos(a) * r, y, M.z + Math.sin(a) * r));
+          }
+          return { dur: 46, fov: [52, 46], pos, look: [[M.x, M.h * 0.36, M.z], [M.x, M.h * 0.46, M.z]].map(V) };
+        } },
+        { id: 'skyway', name: 'Skyway walk', build() {
+          const S = sp(), W = S && S.toWorld;
+          if (W && S.site) {
+            const e = 0.98;                                   // eye height above the deck
+            return { dur: 34, fov: [64, 60],
+              pos: [W(-24, 14 + e, 120), W(-13, 14 + e, 116.5), W(0, 14 + e, 110), W(9, 14 + e, 104.5), W(14, 14 + e, 101)].map(V),
+              look: [W(-4, 15.5, 112), W(12, 16, 103), W(20, 18.5, 86), W(10, 26, 58)].map(V) };
+          }
+          const B = window.__cityscapeBuildings, d = B && B.stats && B.stats.decks && B.stats.decks[0];
+          if (!d) return null;
+          const at = (s, y) => new THREE.Vector3(d.x + d.ux * s, d.y + y, d.z + d.uz * s);
+          return { dur: 18, fov: [64, 60], pos: [at(-d.L / 2 + 0.6, 0.95), at(0, 0.95), at(d.L / 2 - 0.8, 0.95)], look: [at(d.L / 2, 0.9), at(d.L, 1.4)] };
+        } },
+        { id: 'river', name: 'River flyover', build() {
+          const E = env(), R = E && E.river;
+          if (!R || !R.pts || R.pts.length < 40) return null;
+          const cx = E.center ? E.center.x : 0, cz = E.center ? E.center.z : 0;
+          const P = R.pts.map((p) => ({ x: p.x, z: p.y !== undefined && p.z === undefined ? p.y : p.z }));
+          let i0 = P.findIndex((p) => Math.hypot(p.x - cx, p.z - cz) < 185), i1 = P.length - 1 - [...P].reverse().findIndex((p) => Math.hypot(p.x - cx, p.z - cz) < 185);
+          if (i0 < 0 || i1 - i0 < 30) { i0 = 0; i1 = P.length - 1; }
+          const pos = [], look = [], N = 16;
+          for (let k = 0; k <= N; k++) {
+            const u = k / N, i = Math.round(lerp(i0, i1, u)), j = Math.min(P.length - 1, i + 14);
+            const y = 9.5 + 9 * Math.pow(Math.sin(u * Math.PI), 2) * 0.6 + 10 * (1 - smooth(u * 5)) + 16 * smooth((u - 0.82) / 0.18);
+            pos.push(new THREE.Vector3(P[i].x, y, P[i].z));
+            look.push(new THREE.Vector3(P[j].x, Math.max(2, y - 5.5), P[j].z));
+          }
+          return { dur: 52, fov: [60, 56], pos, look };
+        } },
+        { id: 'slum', name: 'Slum crawl', build() {
+          const E = env(), s = E && E.slum;
+          if (!s) return null;
+          const mk = s.market || { x: s.x + Math.cos(s.a || 0) * s.r * 0.7, z: s.z + Math.sin(s.a || 0) * s.r * 0.7 };
+          let dx = mk.x - s.x, dz = mk.z - s.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+          const px = -dz, pz = dx;
+          const at = (f, side, y) => new THREE.Vector3(s.x + dx * f * s.r + px * side, y, s.z + dz * f * s.r + pz * side);
+          return { dur: 40, fov: [66, 62],
+            pos: [at(-0.52, 6, 5.2), at(-0.36, -5, 4.4), at(-0.18, 5, 3.9), at(0.0, -4, 3.6), at(0.18, 4, 3.8), at(0.36, -3, 4.2), at(0.5, 2, 4.8)],
+            look: [at(-0.2, -2, 2.6), at(0.0, 3, 2.4), at(0.25, -2, 2.4), at(0.5, 2, 2.6), at(0.78, 0, 3.4)] };
+        } },
+      ];
+      function makeDriver(def, id) {
+        const cp = new THREE.CatmullRomCurve3(def.pos, false, 'centripetal');
+        const cl = def.look.length > 1 ? new THREE.CatmullRomCurve3(def.look, false, 'centripetal') : null;
+        cp.arcLengthDivisions = 400; if (cl) cl.arcLengthDivisions = 200;
+        const p = new THREE.Vector3(), l = new THREE.Vector3();
+        return {
+          kind: 'path', id, t: 0, dur: def.dur,
+          sample(x) {
+            const u = easeCruise(x);
+            cp.getPointAt(u, p);
+            if (cl) cl.getPointAt(u, l); else l.copy(def.look[0]);
+            poseCamera(p, l, def.fov ? lerp(def.fov[0], def.fov[1], smooth(x)) : 0);
+          },
+        };
+      }
+      function pathById(id) { return PATHS.find((p) => p.id === id || p.name === id) || PATHS.find((p) => p.id === (pathSel && pathSel.value)) || PATHS[0]; }
+      api.paths = () => PATHS.map((p) => ({ id: p.id, name: p.name }));
+      api.playPath = (id) => {
+        const P = pathById(id), def = P.build();
+        if (!def) { showToast(P.name + ' unavailable in this city'); return false; }
+        driver = makeDriver(def, P.id); api.state.path = P.id;
+        if (pathSel) pathSel.value = P.id;
+        if (playBtn) { playBtn.textContent = '■'; playBtn.classList.add('on'); }
+        driver.sample(0);
+        return true;
+      };
+      api.stopPath = stopDriver;
+      // place the camera at a fraction (0..1) of a path without playing it (stills / tests)
+      api.seekPath = (id, x) => { const P = pathById(id), def = P.build(); if (!def) return false; stopDriver(); makeDriver(def, P.id).sample(clamp01(x)); return true; };
+      if (pathSel) {
+        pathSel.innerHTML = PATHS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+        pathSel.addEventListener('change', () => { if (driver && driver.kind === 'path') api.playPath(pathSel.value); });
+        playBtn.addEventListener('click', () => { if (driver && driver.kind === 'path') stopDriver(); else api.playPath(pathSel.value); });
+      }
+
+      // ── Shots ─────────────────────────────────────────────────────────
+      // window.__cityShots = [{ name, pos:[x,y,z], look:[x,y,z], fov }] (cinematographer).
+      // Until that exists the menu lists the framing hints the district modules publish.
+      function collectShots() {
+        const out = [];
+        const cs = window.__cityShots;
+        if (Array.isArray(cs) && cs.length) {
+          cs.forEach((s, i) => { if (s && s.pos && s.look) out.push({ name: s.name || 'Shot ' + (i + 1), pos: s.pos, look: s.look, fov: s.fov || 55 }); });
+          return out;
+        }
+        const add = (prefix, shots) => { if (shots) for (const k of Object.keys(shots)) { const s = shots[k]; if (s && s.p && s.t) out.push({ name: prefix + k, pos: s.p, look: s.t, fov: s.fov || 55 }); } };
+        out.push({ name: 'aerial', pos: [250, 175, 250], look: [0, 0, 0], fov: 55 });
+        add('', sp() && sp().shots);
+        const ls = life() && life().shots; if (ls) { const c = { ...ls }; delete c.aerial; add('', c); }
+        return out;
+      }
+      let shotList = [], shotSig = '';
+      function refreshShots() {
+        const list = collectShots();
+        const sig = list.map((s) => s.name + ':' + s.pos.join(',')).join('|');
+        if (sig === shotSig) return;
+        shotSig = sig; shotList = list;
+        if (shotSel) shotSel.innerHTML = `<option value="">${list.length ? '— ' + list.length + ' shots —' : '— none —'}</option>` + list.map((s, i) => `<option value="${i}">${String(s.name).replace(/[<>&]/g, '')}</option>`).join('');
+      }
+      api.shots = () => { refreshShots(); return shotList.map((s) => ({ ...s })); };
+      api.goShot = (which, mode) => {
+        refreshShots();
+        const s = typeof which === 'number' ? shotList[which] : shotList.find((x) => x.name === which);
+        if (!s) return false;
+        stopDriver();
+        const p1 = V(s.pos), l1 = V(s.look), f1 = s.fov || camera.fov;
+        if ((mode || api.state.shotMode) === 'cut') { poseCamera(p1, l1, f1); return true; }
+        const p0 = sPos.clone(), l0 = sTgt.clone(), f0 = camera.fov;
+        const dist = p0.distanceTo(p1);
+        if (dist < 0.05 && l0.distanceTo(l1) < 0.05) { poseCamera(p1, l1, f1); return true; }
+        // look point travels at a matched distance so the view sweeps instead of whipping
+        const d1 = Math.max(8, Math.min(260, p1.distanceTo(l1)));
+        const l1n = p1.clone().addScaledVector(l1.clone().sub(p1).normalize(), d1);
+        const lift = Math.min(70, dist * 0.22);
+        const p = new THREE.Vector3(), l = new THREE.Vector3();
+        driver = {
+          kind: 'fly', t: 0, dur: Math.max(1.6, Math.min(4.5, 1.2 + dist / 90)),
+          sample(x) {
+            const u = easeInOut(x);
+            p.lerpVectors(p0, p1, u); p.y += Math.sin(Math.PI * u) * lift;
+            l.lerpVectors(l0, l1n, u);
+            poseCamera(p, x >= 1 ? l1 : l, lerp(f0, f1, u));
+          },
+        };
+        return true;
+      };
+      if (shotSel) {
+        shotSel.addEventListener('change', () => { if (shotSel.value !== '') api.goShot(+shotSel.value); });
+        shotSel.addEventListener('pointerdown', refreshShots);
+        $('pt-shotmode').addEventListener('click', () => {
+          api.state.shotMode = api.state.shotMode === 'fly' ? 'cut' : 'fly';
+          $('pt-shotmode').textContent = api.state.shotMode === 'fly' ? 'FLY' : 'CUT';
+        });
+      }
+      refreshShots();
+
+      // ── Frame hooks (called from tick) ────────────────────────────────
+      let frameNo = 0;
+      api._pre = () => {};
+      api._frame = () => {
+        const now = performance.now() * 0.001;
+        const dtReal = Math.max(0, Math.min(0.5, now - lastReal));
+        lastReal = now;
+        if (!api.state.frozen) vt += dtReal;
+        if (driver) {
+          driver.t += dtReal;
+          const x = driver.dur > 0 ? driver.t / driver.dur : 1;
+          driver.sample(Math.min(1, x));
+          if (x >= 1) stopDriver();
+        } else {
+          gPos.copy(camera.position); gTgt.copy(target);
+          const moved = gPos.distanceToSquared(lastGPos) > 1e-12 || gTgt.distanceToSquared(lastGTgt) > 1e-12;
+          if (activeActions.size) userDirty = true;
+          if (forceSnap || (moved && !userDirty && !settling)) snapCamera();
+          else if (moved || settling) dampCamera(Math.min(dtReal, 0.1));
+          forceSnap = false; userDirty = false;
+          lastGPos.copy(gPos); lastGTgt.copy(gTgt);
+        }
+        camera.position.copy(sPos);
+        camera.lookAt(sTgt);
+        TOD.update(dtReal, vt);
+        if ((frameNo++ & 63) === 0) refreshShots();
+        SEED.runUpdates(vt);
+      };
+      api._post = () => { camera.position.copy(gPos); };
+
+      api.camera = { get pos() { return sPos.toArray(); }, get look() { return sTgt.toArray(); } };
+      // If a seed came in on the URL the page already generated with it (early hook).
+      return api;
+    })();
+    // ========== END PRODUCTION-TOOLS MODULE ==========
   </script>
 </body>
 </html>
