@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.49)
+## Current State (v0.50)
+
+- **Realism pass r1 (meshes + materials, no layout changes)**:
+  - **Gears**: `GEO.gear` is now a cast gear (16 flanked teeth, thick rim, thinner web with five windows, raised bored hub, hex bolts); the shader works in the gear's own spinning frame (lathe-turned faces, polished tooth flanks, oil grime in roots, verdigris on the web, rivet ring); monolith gears are 2-3 m thick on axles with bearing housings
+  - **Robots + mechs**: rounder biped (lathe chest shell, segmented belly, capsule feet, ear pods, respirator jaw); new `actorMetalMat` (define `LD_METAL`) shades robots and mechs as dark worn metal with reflected neon signs, panel seams and low grime instead of pale plastic
+  - **Crystals**: quartz points (irregular hex prism + off-centre termination, B variant with two sibling points); shader adds refracted internal fracture veils, a root-bright core glow, facet contrast and glints
+  - **Slum huts / tarps**: per-sheet salvage colours, analytic corrugation bump (aliasing-safe fade), lapped seams with rivets, rust weeping from seams, splash grime, rust-driven roughness/metalness
+  - **Market drums**: new `GEO.drum` (chime rims, rolling hoops, recessed lid) in `ldDrums` with a chipped-paint/rust/drip/dent style
+
+## Previous State (v0.49)
 
 - **Round-1 fixers A+B merged**:
   - **Bloom + atmosphere (A)**: self-contained HDR mip-chain bloom (`window.__cityBloom`, no addon download, follows `__cityLOD` tiers, `?bloom=0` to disable); HDR neon/sign/hologram/lantern emissives; analytic exponential height fog with neon-tinted in-scattering replaces the hard-edged mist planes; moon god-ray wedges removed; rain drives a new `uOvercast` sky (lit rain deck, veiled moon, sunset deck); moon raised to 12.5 degrees

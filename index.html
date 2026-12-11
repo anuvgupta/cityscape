@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.49</div>
+    <div class="title">Cityscape · v0.50</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -3574,7 +3574,7 @@ void main() {
         vertexShader: `
           attribute vec3 bary;
           uniform float uTime;
-          varying vec3 vBary; varying vec3 vN; varying vec3 vWorld; varying vec3 vCol; varying float vH; varying float vPulse;
+          varying vec3 vBary; varying vec3 vN; varying vec3 vWorld; varying vec3 vCol; varying float vH; varying float vPulse; varying vec3 vLoc;
           #include <fog_pars_vertex>
           void main() {
             vBary = bary;
@@ -3584,7 +3584,7 @@ void main() {
             #endif
             mat4 m = modelMatrix * instanceMatrix;
             vec4 wp = m * vec4(position, 1.0);
-            vWorld = wp.xyz;
+            vWorld = wp.xyz; vLoc = position;
             vN = normalize(mat3(m) * normal);
             vH = position.y * 0.5 + 0.5;
             vPulse = 0.75 + 0.25 * sin(uTime * 1.3 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.21);
@@ -3593,30 +3593,44 @@ void main() {
             #include <fog_vertex>
           }`,
         fragmentShader: `
-          varying vec3 vBary; varying vec3 vN; varying vec3 vWorld; varying vec3 vCol; varying float vH; varying float vPulse;
+          varying vec3 vBary; varying vec3 vN; varying vec3 vWorld; varying vec3 vCol; varying float vH; varying float vPulse; varying vec3 vLoc;
           #include <fog_pars_fragment>
+          float cH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+          float cN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(mix(cH(i), cH(i + vec3(1,0,0)), f.x), mix(cH(i + vec3(0,1,0)), cH(i + vec3(1,1,0)), f.x), f.y),
+                       mix(mix(cH(i + vec3(0,0,1)), cH(i + vec3(1,0,1)), f.x), mix(cH(i + vec3(0,1,1)), cH(i + vec3(1,1,1)), f.x), f.y), f.z); }
           void main() {
+            // realism r1: quartz. Dark smoky body seen through a refracted ray: internal fracture
+            // veils at two depths, a glowing core along the c-axis that is brightest at the root,
+            // milky inclusions, a hard specular glint per facet, a thin bright facet edge (very
+            // subtle, catches light rather than drawing a wireframe) and fresnel rim.
             float e = min(vBary.x, min(vBary.y, vBary.z));
             float w = fwidth(e);
-            float edge = 1.0 - smoothstep(w * 0.6, w * 2.2, e);
-            float edgeSoft = 1.0 - smoothstep(0.0, 0.12, e);
+            float edge = 1.0 - smoothstep(w * 0.5, w * 1.6, e);
             vec3 V = normalize(cameraPosition - vWorld);
             vec3 N = normalize(vN);
             if (!gl_FrontFacing) N = -N;
-            float fres = pow(1.0 - abs(dot(N, V)), 2.0);
-            float facet = 0.35 + 0.65 * clamp(dot(N, normalize(vec3(-0.3, 0.8, -0.5))) * 0.5 + 0.5, 0.0, 1.0);
-            // r1/B: no wireframe edge lines. Mineral look: dark translucent body, internal glow
-            // rising from the base, fresnel rim, a soft specular glint per facet, faint inclusions.
-            vec3 Lr = reflect(-V, N);
-            float glint = pow(max(dot(Lr, normalize(vec3(-0.3, 0.8, -0.5))), 0.0), 24.0);
-            float inner = smoothstep(0.0, 0.7, 1.0 - vH) * 0.55 + 0.15;
-            float incl = smoothstep(0.55, 0.9, fract(sin(dot(floor(vWorld * 3.0), vec3(12.9, 78.2, 37.7))) * 43758.5));
-            vec3 col = vCol * (0.03 + 0.12 * facet + 0.55 * fres + inner * 0.45) * vPulse;
-            col += vCol * edgeSoft * 0.08 + vec3(0.8, 0.9, 1.0) * glint * 0.35;
-            col *= 0.85 + 0.15 * incl;
-            col += vCol * smoothstep(0.75, 1.0, vH) * 0.25 * vPulse;
-            col = min(col, vCol * 1.4 + 0.1);   // keep hue: no clipping to white
-            float a = clamp(0.45 + 0.45 * fres + edge * 0.0, 0.0, 1.0);
+            float NV = abs(dot(N, V));
+            float fres = pow(1.0 - NV, 3.0);
+            vec3 rd = refract(-V, N, 0.66);
+            vec3 p1 = vWorld + rd * 0.35, p2 = vWorld + rd * 0.9;
+            float veil1 = smoothstep(0.62, 0.7, cN(p1 * vec3(2.2, 0.6, 2.2))) * (1.0 - smoothstep(0.7, 0.8, cN(p1 * vec3(2.2, 0.6, 2.2))));
+            float veil2 = smoothstep(0.55, 0.75, cN(p2 * 1.4 + 7.0));
+            float milk = cN(vWorld * 4.0) * cN(vWorld * 1.3 + 3.0);
+            float axis = length(vLoc.xz);
+            float core = exp(-axis * axis * 9.0) * (0.25 + 0.75 * smoothstep(1.0, -0.8, vLoc.y));
+            vec3 L1 = normalize(vec3(-0.3, 0.8, -0.5)), L2 = normalize(vec3(0.6, 0.3, 0.7));
+            vec3 Rr = reflect(-V, N);
+            float glint = pow(max(dot(Rr, L1), 0.0), 60.0) + 0.5 * pow(max(dot(Rr, L2), 0.0), 40.0);
+            vec3 body = vCol * (0.02 + 0.05 * milk);
+            vec3 inner = vCol * (core * 0.8 * core + veil1 * 0.3 + veil2 * 0.08) * vPulse * (0.45 + 0.55 * NV);
+            vec3 col = body + inner + vCol * fres * 0.28 + vec3(0.85, 0.92, 1.0) * glint * 0.7;
+            col += mix(vCol, vec3(1.0), 0.5) * edge * 0.12 * (0.3 + fres);
+            col += vCol * smoothstep(0.85, 1.0, vH) * 0.25 * vPulse;
+            col += vCol * smoothstep(0.25, 0.0, vH) * 0.4 * vPulse;      // root glow where it meets the ground
+            col *= 0.45 + 0.85 * clamp(dot(N, L1) * 0.5 + 0.5, 0.0, 1.0) * (0.8 + 0.4 * cH(floor(vN * 7.0)));   // facet-to-facet contrast
+            col = min(col, vCol * 1.6 + 0.25);
+            float a = clamp(0.68 + 0.3 * fres + veil1 * 0.1, 0.0, 1.0);
             gl_FragColor = vec4(col, a);
             ${OUT_K(0.5, false)}
           }`,
@@ -3674,41 +3688,87 @@ void main() {
       const hutMat    = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.25, emissive: 0x040902 });
       const roofMat   = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, emissive: 0x030702 });
       // Corrugated sheet-metal + rust/grime streaks in world space (huts & tarp roofs).
-      const grime = (mat, ribAxis) => {
+      const grime = (mat, ribAxis, keep) => {
+        // realism r1: sheet-metal shacks. In instance-local metres: overlapping corrugated sheets
+        // (~0.9 x 1.9 m, each its own salvage colour: rust, faded paint, galvanised grey), bump-
+        // mapped ribs that catch the neon, dark lapped seams with rivet rows, rust weeping down
+        // from every seam and the roof line, splash grime at the foot, roughness from rust.
         mat.onBeforeCompile = (sh) => {
           sh.vertexShader = sh.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW;')
+            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW; varying vec3 vHutL; varying vec3 vHutN; varying vec3 vHutO; varying vec3 vHutT;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
               vec4 envW = vec4(transformed, 1.0);
+              vec3 hutS = vec3(1.0); vHutO = vec3(0.0);
               #ifdef USE_INSTANCING
                 envW = instanceMatrix * envW;
+                hutS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+                vHutO = instanceMatrix[3].xyz;
               #endif
+              vHutL = position * hutS; vHutN = normal;
+              vec3 hT = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+              #ifdef USE_INSTANCING
+                hT = mat3(instanceMatrix) * hT;
+              #endif
+              vHutT = normalize(mat3(modelMatrix) * hT);
               vEnvW = (modelMatrix * envW).xyz;`);
           sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW;\n' + GLSL_NOISE)
-            .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
-              float rib = 0.82 + 0.18 * sin(${ribAxis} * 9.0);
-              float rust = env_fbm(vEnvW.xz * 0.6 + vEnvW.y * vec2(0.9, 0.3));
-              float drip = env_noise(vec2((vEnvW.x + vEnvW.z) * 3.0, vEnvW.y * 0.25));
-              diffuseColor.rgb *= rib * (0.35 + 1.1 * rust) * (0.6 + 0.6 * drip);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.07, 0.02), smoothstep(0.6, 0.8, rust) * 0.75);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.20, 0.02), smoothstep(0.75, 0.95, drip) * 0.5);`)
+            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW; varying vec3 vHutL; varying vec3 vHutN; varying vec3 vHutO; varying vec3 vHutT;\n' + GLSL_NOISE)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+              vec3 hN = abs(vHutN);
+              vec2 huv = hN.x > 0.5 ? vec2(vHutL.z, vHutL.y) : hN.z > 0.5 ? vec2(vHutL.x, vHutL.y) : vec2(vHutL.x, vHutL.z);
+              huv += vec2(vHutO.x * 0.37 + vHutO.z * 0.61, 0.0);
+              vec2 sh2 = vec2(0.92, 1.85);
+              vec2 sid = floor(huv / sh2), sf = fract(huv / sh2);
+              float sr = env_hash(sid + vHutO.xz * 0.11);
+              float sr2 = env_hash(sid * 1.7 + 3.3 + vHutO.zx * 0.07);
+              vec3 paint = sr < 0.3 ? vec3(0.30, 0.13, 0.06) : sr < 0.5 ? vec3(0.13, 0.20, 0.24) : sr < 0.68 ? vec3(0.22, 0.23, 0.22) : sr < 0.82 ? vec3(0.13, 0.19, 0.11) : sr < 0.92 ? vec3(0.30, 0.25, 0.12) : vec3(0.28, 0.08, 0.07);
+              float ribAA = clamp(1.6 - fwidth(huv.x) * 45.0, 0.0, 1.0);
+              float hRib = sin(huv.x * 6.2832 / 0.115);
+              hutBump = ((hN.y > 0.5 ? sin(${ribAxis} * 6.2832 / 0.115) : hRib) * ribAA) * 0.5 + 0.5;
+              hutSlope = hN.y > 0.5 ? 0.0 : cos(huv.x * 6.2832 / 0.115) * ribAA * (hN.x > 0.5 ? sign(vHutN.x) : -sign(vHutN.z));
+              float seamX = smoothstep(0.035, 0.0, min(sf.x, 1.0 - sf.x) * sh2.x);
+              float seamY = smoothstep(0.03, 0.0, min(sf.y, 1.0 - sf.y) * sh2.y);
+              float seam = max(seamX, seamY);
+              vec2 rv = vec2(fract(huv.x / 0.23), sf.y * sh2.y);
+              float rivet = smoothstep(0.02, 0.008, length(vec2((rv.x - 0.5) * 0.23, (min(rv.y, sh2.y - rv.y) - 0.06)))) * step(hN.y, 0.5);
+              float rust = env_fbm(huv * vec2(1.3, 0.7) + sid * 3.1);
+              float weep = env_noise(vec2(huv.x * 3.5, sid.y)) * smoothstep(0.55, 0.0, sf.y) * smoothstep(0.35, 0.9, env_noise(vec2(huv.x * 2.3 + 5.0, sid.y + 1.0)));
+              float splash = smoothstep(0.9, 0.0, vEnvW.y) * (0.6 + 0.4 * env_noise(huv * 2.0));
+              vec3 base = mix(paint, diffuseColor.rgb * ${keep ? '1.8' : '1.4'}, ${keep ? '0.8' : '0.3'}) * (0.75 + 0.5 * sr2);
+              base *= 0.86 + 0.14 * hutBump;
+              base = mix(base, vec3(0.21, 0.085, 0.03) * (0.6 + 0.6 * rust), smoothstep(0.52, 0.78, rust) * 0.85);
+              base = mix(base, vec3(0.12, 0.05, 0.02), clamp(weep * 1.4, 0.0, 0.8));
+              base = mix(base, vec3(0.025, 0.022, 0.02), seam * 0.85);
+              base = mix(base, vec3(0.035, 0.03, 0.025), splash * 0.7);
+              base += vec3(0.08) * rivet * ribAA;
+              hutRust = clamp(smoothstep(0.52, 0.78, rust) + weep, 0.0, 1.0);
+              diffuseColor.rgb = base;`)
+            .replace('void main() {', 'float hutBump = 0.5; float hutRust = 0.0; float hutSlope = 0.0;\nvoid main() {')
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+              {
+                // analytic rib bump: tilt the normal along the sheet's horizontal tangent
+                vec3 hTv = normalize((viewMatrix * vec4(vHutT, 0.0)).xyz);
+                normal = normalize(normal - hTv * hutSlope * 0.45);
+              }`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(0.42 + 0.5 * hutRust, 0.0, 1.0);')
+            .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor = ${keep ? '0.2' : '0.55'} * (1.0 - hutRust);`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-              // r1/B: walls are never pitch black: sky/haze fill, neon rim from the alleys, toxic
+              // walls are never pitch black: sky/haze fill, neon rim from the alleys, toxic
               // green bounce off the ground and warm spill pockets from lamps + windows
               {
                 float envRim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);
                 float pocket = env_noise(vEnvW.xz * 0.12);
                 vec3 neonTint = mix(vec3(0.25, 0.95, 0.35), vec3(1.0, 0.35, 0.6), smoothstep(0.55, 0.75, env_noise(vEnvW.xz * 0.05 + 7.0)));
-                totalEmissiveRadiance += diffuseColor.rgb * (vec3(0.10, 0.10, 0.17) + vec3(1.0, 0.55, 0.25) * smoothstep(0.6, 0.8, pocket) * 0.7);
-                totalEmissiveRadiance += neonTint * envRim * 0.06;
-                totalEmissiveRadiance += vec3(0.08, 0.20, 0.05) * exp(-max(vEnvW.y, 0.0) * 1.2) * 0.25;
+                totalEmissiveRadiance = diffuseColor.rgb * (vec3(0.05, 0.05, 0.08) + vec3(1.0, 0.55, 0.25) * smoothstep(0.62, 0.8, pocket) * 0.45);
+                totalEmissiveRadiance += neonTint * envRim * 0.05 * (0.6 + 0.4 * hutBump);
+                totalEmissiveRadiance += vec3(0.08, 0.20, 0.05) * exp(-max(vEnvW.y, 0.0) * 1.5) * 0.12;
               }`);
         };
+        mat.customProgramCacheKey = () => 'hutSheet' + ribAxis + (keep ? 'k' : '');
         return mat;
       };
       grime(hutMat, '(vEnvW.x + vEnvW.z)');
-      grime(roofMat, '(vEnvW.x - vEnvW.z)');
+      grime(roofMat, '(vEnvW.x - vEnvW.z)', true);
       // Slum shop-sign atlas: 8 vertical boards of foreign glyphs (kanji / hangul / arabic / cyrillic)
       // in a neon frame; instanceColor tints, the instance position picks the board.
       const signAtlas = (() => {
@@ -3853,9 +3913,36 @@ void main() {
         g.computeVertexNormals();
         return g;
       }
-      const crystalGeoA = addBary(new THREE.OctahedronGeometry(1, 0));
-      const crystalGeoB = addBary(new THREE.LatheGeometry(
-        [new THREE.Vector2(0, -1), new THREE.Vector2(0.75, -0.7), new THREE.Vector2(0.85, 0.45), new THREE.Vector2(0, 1)], 6));
+      // realism r1: quartz-habit points instead of octahedra. A slightly irregular hexagonal prism
+      // (faces of unequal width, a gentle taper) with a six-face rhombohedral termination whose apex
+      // is off-centre; B adds two smaller sibling points grown out of the same root.
+      const quartz = (r, h0, h1, tip, ox, oz, tilt, seed) => {
+        const pos = [], rs = [], N = 6;
+        for (let i = 0; i < N; i++) rs.push(r * (0.78 + 0.44 * (((i * 7 + seed * 13) % 5) / 4)));
+        const ang = (i) => (i / N) * Math.PI * 2 + seed;
+        const ring = (y, k) => rs.map((rr, i) => [Math.cos(ang(i)) * rr * k, y, Math.sin(ang(i)) * rr * k]);
+        const b = ring(h0, 1.0), t = ring(h1, 0.9), apex = [r * 0.12 * Math.cos(seed * 3), h1 + tip, r * 0.12 * Math.sin(seed * 3)];
+        const tri = (a, c, d) => pos.push(...a, ...c, ...d);
+        for (let i = 0; i < N; i++) {
+          const j = (i + 1) % N;
+          tri(b[i], t[j], b[j]); tri(b[i], t[i], t[j]);
+          tri(t[i], apex, t[j]);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.rotateX(tilt).rotateY(seed * 2.0).translate(ox, 0, oz);
+        return g;
+      };
+      const mergePos = (gs) => {
+        const out = []; gs.forEach((g) => out.push(...g.attributes.position.array));
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); return g;
+      };
+      const crystalGeoA = addBary(quartz(0.82, -1, 0.42, 0.58, 0, 0, 0, 0.3));
+      const crystalGeoB = addBary(mergePos([
+        quartz(0.8, -1, 0.3, 0.62, 0, 0, 0, 1.1),
+        quartz(0.42, -1, -0.1, 0.4, 0.55, 0.2, 0.42, 2.3),
+        quartz(0.32, -1, -0.35, 0.32, -0.45, -0.35, -0.5, 3.7),
+      ]));
       const boxGeo    = new THREE.BoxGeometry(1, 1, 1);
       const barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 14);
       const bandGeo   = new THREE.CylinderGeometry(0.43, 0.43, 0.14, 14, 1, true);
@@ -6014,16 +6101,49 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
       };
       hullMat.customProgramCacheKey = () => 'spHull2';
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
-      const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.33 });
+      const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.95, roughness: 0.28, envMapIntensity: 1.6 });
       gearMat.onBeforeCompile = (sh) => {
-        rimPatch(sh, 1.15, 0.05, 0.3);
+        rimPatch(sh, 0.55, 0.08);
         sh.uniforms.uTime = uTime;
+        // realism r1: shading in the gear's own (pre-spin) frame so wear rotates with it:
+        // lathe-turned rings on the faces, polished tooth flanks, oil-black grime in the roots and
+        // around the hub, verdigris blooms on the web, darker bolt heads.
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec2 aFx; uniform float uTime;')
+          .replace('#include <common>', '#include <common>\nattribute vec2 aFx; attribute float aPart; uniform float uTime; varying vec3 vGl; varying vec3 vGn; varying float vGp; varying float vGs;')
           .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+vGl = position; vGn = normal; vGp = aPart; vGs = aFx.y * 7.13 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.11;
 float spA = uTime * aFx.x + aFx.y; float spC = cos(spA), spS = sin(spA);
 objectNormal.xy = mat2(spC, spS, -spS, spC) * objectNormal.xy;`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xy = mat2(spC, spS, -spS, spC) * transformed.xy;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec3 vGl; varying vec3 vGn; varying float vGp; varying float vGs;
+float gH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float gN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(gH(i), gH(i+vec2(1.,0.)), u.x), mix(gH(i+vec2(0.,1.)), gH(i+vec2(1.,1.)), u.x), u.y); }
+float gF(vec2 p){ return gN(p) * 0.5 + gN(p * 2.1 + 3.7) * 0.3 + gN(p * 4.3 - 1.3) * 0.2; }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+float gR = length(vGl.xy), gA = atan(vGl.y, vGl.x);
+float gFace = step(0.6, abs(vGn.z));
+vec2 gP = vec2(gA * 2.5, gR * 6.0) + vGs;
+float gNz = gF(vGl.xy * 7.0 + vGs);
+float gTurn = 0.93 + 0.07 * sin(gR * 420.0 + gNz * 6.0);
+float gRoot = smoothstep(0.9, 0.85, gR) * step(0.83, gR);
+float gGrime = clamp(smoothstep(0.38, 0.22, gR) * 0.6 * step(vGp, 2.5) + gRoot * 0.8 + smoothstep(0.55, 0.8, gF(vGl.xy * 3.0 + vGs + 9.0)) * 0.5, 0.0, 1.0);
+float gVerd = smoothstep(0.58, 0.78, gF(vGl.xy * 2.4 - vGs)) * (vGp > 1.5 && vGp < 2.5 ? 1.0 : 0.35) * gFace;
+float gWorn = (1.0 - gFace) * step(0.94, gR) + step(0.5, vGp - 3.0) * 0.0;
+vec3 gAlb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.72) * 0.72;
+float gRiv = gFace * step(0.74, gR) * step(gR, 0.79) * smoothstep(0.35, 0.2, length(vec2(fract(gA * 24.0 / 6.2832) - 0.5, (gR - 0.765) * 40.0)));
+vec3 gBase = gAlb * mix(1.0, gTurn, gFace) * (0.78 + 0.4 * gNz) * (1.0 + gRiv * 0.6);
+gBase = mix(gBase, gBase * 0.18 + vec3(0.012, 0.01, 0.008), gGrime);
+gBase = mix(gBase, vec3(0.16, 0.36, 0.30) * (0.6 + 0.6 * gNz), gVerd);
+gBase = mix(gBase, diffuseColor.rgb * 1.15 + vec3(0.05, 0.035, 0.0), gWorn * 0.8);
+if (vGp > 3.5) gBase *= 0.55;
+diffuseColor.rgb = gBase;`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor * (0.8 + 0.5 * gNz) + gGrime * 0.45 + gVerd * 0.5 - gWorn * 0.15, 0.12, 1.0);`)
+          .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`);
       };
       gearMat.customProgramCacheKey = () => 'spGear';
 
@@ -6645,25 +6765,39 @@ if (abs(vSpN.z) > 0.5) {
         beam: new THREE.CylinderGeometry(0.03, 1, 1, 28, 1, true).translate(0, -0.5, 0),
       };
       GEO.gear = (() => {
-        const sh = new THREE.Shape(); const N = 14;
+        // realism r1: a cast gear, not a cut-out. Thick toothed rim (involute-ish flanks, root
+        // fillets), a thinner web with five lightening windows, a raised hub boss with a bore and
+        // a ring of hex bolts. aPart tags the regions for the shader (1 rim, 2 web, 3 hub, 4 bolts).
+        const N = 16, tooth = [];
         for (let i = 0; i < N; i++) {
           const a = (i / N) * Math.PI * 2, d = (Math.PI * 2) / N;
-          const pts = [[a, 0.84], [a + d * 0.18, 1.0], [a + d * 0.48, 1.0], [a + d * 0.66, 0.84]];
-          pts.forEach(([an, rr], j) => { const x = Math.cos(an) * rr, y = Math.sin(an) * rr; if (i === 0 && j === 0) sh.moveTo(x, y); else sh.lineTo(x, y); });
+          tooth.push([a, 0.845], [a + d * 0.14, 0.87], [a + d * 0.26, 0.975], [a + d * 0.36, 1.0], [a + d * 0.48, 0.975], [a + d * 0.6, 0.87], [a + d * 0.76, 0.843]);
         }
-        sh.closePath();
+        const rimS = new THREE.Shape();
+        tooth.forEach(([an, rr], j) => { const x = Math.cos(an) * rr, y = Math.sin(an) * rr; if (j === 0) rimS.moveTo(x, y); else rimS.lineTo(x, y); });
+        rimS.closePath();
+        const rimHole = new THREE.Path(); rimHole.absarc(0, 0, 0.7, 0, Math.PI * 2, true); rimS.holes.push(rimHole);
+        const rim = new THREE.ExtrudeGeometry(rimS, { depth: 0.30, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.02, bevelSegments: 1, curveSegments: 8 }).translate(0, 0, -0.15);
+        const webS = new THREE.Shape(); webS.absarc(0, 0, 0.71, 0, Math.PI * 2, false);
         for (let i = 0; i < 5; i++) {
-          const a0 = (i / 5) * Math.PI * 2 + 0.16, a1 = ((i + 1) / 5) * Math.PI * 2 - 0.16;
+          const a0 = (i / 5) * Math.PI * 2 + 0.2, a1 = ((i + 1) / 5) * Math.PI * 2 - 0.2;
           const h = new THREE.Path();
-          h.moveTo(Math.cos(a0) * 0.3, Math.sin(a0) * 0.3);
-          h.absarc(0, 0, 0.68, a0, a1, false);
-          h.lineTo(Math.cos(a1) * 0.3, Math.sin(a1) * 0.3);
-          h.absarc(0, 0, 0.3, a1, a0, true);
-          sh.holes.push(h);
+          h.absarc(0, 0, 0.6, a0 + 0.06, a1 - 0.06, false);
+          h.absarc(0, 0, 0.33, a1, a0, true);
+          h.closePath();
+          webS.holes.push(h);
         }
-        const g = new THREE.ExtrudeGeometry(sh, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.025, bevelSegments: 1, curveSegments: 3 });
-        g.translate(0, 0, -0.11);
-        return g;
+        const web = new THREE.ExtrudeGeometry(webS, { depth: 0.16, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -0.08);
+        const hubS = new THREE.Shape(); hubS.absarc(0, 0, 0.24, 0, Math.PI * 2, false);
+        const bore = new THREE.Path(); bore.absarc(0, 0, 0.09, 0, Math.PI * 2, true); hubS.holes.push(bore);
+        const hub = new THREE.ExtrudeGeometry(hubS, { depth: 0.42, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 1, curveSegments: 9 }).translate(0, 0, -0.21);
+        const parts = [{ geo: rim, part: 1 }, { geo: web, part: 2 }, { geo: hub, part: 3 }];
+        // keyway + bolt heads on both faces of the hub
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + 0.26;
+          for (const sz of [-1, 1]) parts.push({ geo: new THREE.CylinderGeometry(0.028, 0.028, 0.05, 6).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.17, Math.sin(a) * 0.17, sz * 0.255), part: 4 });
+        }
+        return mergeGeos(parts);
       })();
       GEO.person = (() => {
         // Lathe-built silhouette: long coat flaring at the hem, shoulders, tapered legs with
@@ -7131,10 +7265,16 @@ void main() {
           // giant half-sunk gears + pipes on the flanks
           for (const s of [-1, 1]) {
             const x = s * (MONO + 0.5);
-            lbox(B.gear, x, 44, -8, 11, 11, 4, s * Math.PI / 2, COL.brass, 0.10 * s, 0);
-            lbox(B.gear, x, 31.5, 5.2, 7, 7, 4, s * Math.PI / 2, COL.copper, -0.157 * s, 0.2);
-            lbox(B.gear, x + s * 0.5, 44, -8, 3, 3, 6, s * Math.PI / 2, COL.brassDk, 0.10 * s, 0);
-            lbox(B.brassCyl, x, 44, -8, 1.0, 1.4, 1.0, 0, COL.brassDk, 0, 0, 0, 0, 0, Math.PI / 2);
+            // realism r1: heavy cast gears (2-3 m thick) on stub axles in iron bearing housings
+            lbox(B.gear, x + s * 0.9, 44, -8, 11, 11, 7.5, s * Math.PI / 2, COL.brass, 0.10 * s, 0);
+            lbox(B.gear, x + s * 0.9, 31.5, 5.2, 7.2, 7.2, 7.5, s * Math.PI / 2, COL.copper, -0.153 * s, 0.2);
+            lbox(B.gear, x + s * 2.4, 44, -8, 3.4, 3.4, 6, s * Math.PI / 2, COL.brassDk, 0.10 * s, 0.5);
+            lbox(B.brassCyl, x + s * 2.0, 44, -8, 1.0, 5.2, 1.0, 0, COL.brassDk, 0, 0, 0, 0, 0, Math.PI / 2);
+            lbox(B.brassCyl, x + s * 2.0, 31.5, 5.2, 0.8, 4.6, 0.8, 0, COL.brassDk, 0, 0, 0, 0, 0, Math.PI / 2);
+            for (const [gy, gz, gr] of [[44, -8, 3.0], [31.5, 5.2, 2.2]]) {
+              lbox(B.iron, x + s * 0.2, gy, gz, 1.4, gr * 2, gr * 2, 0, COL.soot);
+              lbox(B.ironCyl, x + s * 3.9, gy, gz, gr * 0.42, 0.7, gr * 0.42, 0, COL.iron, 0, 0, 0, 0, 0, Math.PI / 2);
+            }
           }
         }
 
@@ -8586,6 +8726,24 @@ void main(){
   } else if (st > 2.5 && st < 3.5) {
     float d = fract((atan(vL.z, vL.x) * 3.0 + vL.y * 9.0));
     alb = mix(vec3(0.015), vec3(0.42, 0.30, 0.03), step(0.5, d));
+  } else if (st > 4.5) {
+    // realism r1: steel drum. Chipped paint over rusty steel, dents (shading wobble), rust
+    // blooming at the chimes and hoops, toxic drips down the side, a worn rim highlight.
+    float h = vL.y / max(vSc.y, 1e-3);
+    float ang = atan(vL.z, vL.x);
+    bool lid = n.y > 0.6 || n.y < -0.6;
+    vec2 dq = lid ? vL.xz / max(vSc.x, 1e-3) * 5.0 : vec2(ang * 2.2, h * 4.0);
+    float dent = ldN(dq + vW.xz * 0.7);
+    float chime = smoothstep(0.42, 0.5, abs(h)) + smoothstep(0.035, 0.0, abs(abs(h) - 0.17)) * 0.7;
+    vec2 rq = lid ? vL.xz / max(vSc.x, 1e-3) * 9.0 : vec2(ang * 5.0, h * 9.0);
+    float rustN = ldN(rq + vW.xz * 1.3) * 0.6 + ldN(rq * 2.6) * 0.4;
+    float rust = clamp(smoothstep(0.55, 0.8, rustN) + chime * smoothstep(0.35, 0.7, rustN), 0.0, 1.0);
+    float drip = smoothstep(0.72, 0.9, ldN(vec2(ang * 9.0, 0.0) + vW.xz)) * smoothstep(0.5, -0.1, h) * step(abs(n.y), 0.6);
+    alb *= 0.75 + 0.5 * dent;
+    alb = mix(alb, vec3(0.16, 0.06, 0.02) * (0.6 + 0.7 * rustN), rust);
+    alb = mix(alb, vLit.rgb * 2.2 + vec3(0.02), drip * 0.7);
+    alb *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(abs(h) - 0.17) - 0.012);
+    if (n.y > 0.6) alb *= 0.7 + 0.3 * smoothstep(0.38, 0.42, length(vL.xz) / max(vSc.x, 1e-3));
   } else if (st > 3.5) {
     alb *= 0.78 + 0.22 * abs(sin((abs(n.y) > 0.6 ? vL.x : vL.y) * 30.0));
     alb = mix(alb, vec3(0.10, 0.045, 0.02), smoothstep(0.55, 0.85, gr) * 0.6);
@@ -8906,14 +9064,14 @@ void main(){
 uniform float uTime;
 attribute vec3 aCol; attribute vec3 aTag; attribute vec4 aSwing;
 attribute vec4 aRect; attribute vec4 aMove; attribute vec4 aKit; attribute vec4 aTint;
-varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY;
+varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp;
 ${VS_FOG_PARS}
 ${GLSL_PATH}
 vec3 ldHue(float h){ return h < 0.2 ? vec3(0.0, 0.85, 1.0) : h < 0.4 ? vec3(1.0, 0.2, 0.5) : h < 0.6 ? vec3(1.0, 0.65, 0.2) : h < 0.8 ? vec3(0.7, 1.0, 0.2) : vec3(0.7, 0.4, 1.0); }
 void main(){
   vec2 pos, fwd; float dist;
   ldPath(aRect, aMove, uTime, pos, fwd, dist);
-  vec3 p = position; vec3 n = normal;
+  vec3 p = position; vec3 n = normal; vLp = position;
   float moving = step(0.0001, abs(aMove.z)) * step(0.001, aRect.z + aRect.w);
   float hover = step(aKit.w, 0.0);
   float cyc = dist * abs(aKit.w);
@@ -8945,7 +9103,7 @@ void main(){
   #include <fog_vertex>
 }`,
         fragmentShader: `
-varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY;
+varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
 void main(){
@@ -8959,12 +9117,36 @@ void main(){
   float hk = 0.5 + 0.5 * sin(wpos.x * 0.07 + 1.3) * cos(wpos.z * 0.05);
   vec3 rimC = mix(vec3(0.15, 0.85, 1.0), vec3(1.0, 0.25, 0.65), hk);
   vec3 col = vCol * (amb * 0.7 + vLitC * (0.16 + 0.55 * up)) + (rimC * 0.30 + vLitC * 0.12) * fres;
+#ifdef LD_METAL
+  // realism r1: robots + mechs are painted, worn metal: dark diffuse, a reflected neon city
+  // (warm street bounce below, cool sky above, a neon band at the horizon), panel seams, chipped
+  // edges and grime collecting low on the body.
+  {
+    vec3 R = reflect(-V, n);
+    float h2 = fract(sin(dot(floor(vLp * 9.0), vec3(39.3468, 11.135, 83.155))) * 23421.631);
+    float seam = max(step(0.955, fract(vLp.y * 5.0 + 0.5)), step(abs(vLp.x), 0.003) * step(0.6, vLp.y) * step(vLp.y, 0.9));
+    float grime = smoothstep(0.45, 0.0, vY) * 0.6 + h2 * 0.25;
+    float F = 0.05 + 0.95 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+    vec3 envC = mix(vec3(0.022, 0.012, 0.012), vec3(0.008, 0.011, 0.024), smoothstep(-0.3, 0.5, R.y));
+    float az = atan(R.z, R.x) * 4.0 + wpos.x * 0.03 + wpos.z * 0.02;
+    float signs = pow(max(sin(az), 0.0), 12.0) + 0.6 * pow(max(sin(az * 2.3 + 1.7), 0.0), 18.0);
+    envC += mix(rimC, vec3(1.0, 0.62, 0.32), step(0.0, sin(az * 0.5 + 2.0))) * 0.35 * signs * smoothstep(0.35, 0.0, abs(R.y - 0.08));
+    envC += vLitC * 0.04 * smoothstep(-0.1, -0.6, R.y);
+    vec3 alb = vCol / max(max(vCol.r, vCol.g), max(vCol.b, 1e-3));
+    float lum = dot(vCol, vec3(0.3, 0.59, 0.11));
+    float painted = smoothstep(0.06, 0.09, max(vCol.r, max(vCol.g, vCol.b)) - min(vCol.r, min(vCol.g, vCol.b)) + lum * 0.2);
+    vec3 spec = envC * mix(vec3(0.45) + alb * 0.2, vec3(0.1), painted) * (0.35 + 0.65 * F) * (1.0 - grime * 0.6);
+    vec3 dif = vCol * (amb * 0.35 + vLitC * (0.12 + 0.4 * up)) * (1.0 - grime * 0.5);
+    col = dif * (1.0 - seam * 0.7) + spec * (1.0 - seam * 0.85) + rimC * 0.12 * fres * fres;
+  }
+#endif
   col += vEm;
   gl_FragColor = vec4(col, 1.0);
   ${OUT(1.0)}
 }`,
       });
 
+      const actorMetalMat = actorMat.clone(); actorMetalMat.uniforms = actorMat.uniforms; actorMetalMat.defines = { LD_METAL: 1 };
       // Ice lake: irregular shore, parallax crack layers, subsurface glow, snow banks.
       const iceMat = new THREE.ShaderMaterial({
         uniforms: fogU({ uLake: { value: new THREE.Vector4(0, 0, 50, 0) } }), fog: true, transparent: true,
@@ -9092,6 +9274,13 @@ void main(){
       const GEO = {};
       GEO.box = new THREE.BoxGeometry(1, 1, 1);
       GEO.cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+      // realism r1: a 200 l steel drum (unit size, scaled by put()): rolled chime rims, two
+      // rolling hoops, a lid recessed below the chime with a raised ring.
+      GEO.drum = new THREE.LatheGeometry([
+        [0.0, -0.5], [0.47, -0.5], [0.5, -0.49], [0.505, -0.47], [0.49, -0.455], [0.49, -0.2], [0.502, -0.185], [0.506, -0.17], [0.502, -0.155],
+        [0.49, -0.14], [0.49, 0.14], [0.502, 0.155], [0.506, 0.17], [0.502, 0.185], [0.49, 0.2], [0.49, 0.455], [0.505, 0.47], [0.5, 0.49],
+        [0.485, 0.5], [0.47, 0.48], [0.4, 0.475], [0.39, 0.482], [0.38, 0.475], [0.0, 0.475],
+      ].map(([r, y]) => new THREE.Vector2(r, y)), 14);
       GEO.cylOpen = new THREE.CylinderGeometry(0.5, 0.5, 1, 18, 1, true);
       GEO.planeXZ = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       GEO.plane = new THREE.PlaneGeometry(1, 1);
@@ -9197,8 +9386,8 @@ void main(){
         // r1/B: chamfered armour + round joints instead of stacked boxes. Cylinders/spheres keep the
         // same swing groups as before (legs, arms) so the walk cycle is unchanged.
         const B = 0.02, m = [1, 1, 1], d = [0.45, 0.45, 0.5], acc = [2.2, 1.4, 0.3], j = [0.3, 0.3, 0.34];
-        const Cy = (rt, rb, h, x, y, z, seg, sx, sz) => new THREE.CylinderGeometry(rt, rb, h, Math.min(seg || 6, 6), 1, true).scale(sx || 1, 1, sz || 1).translate(x, y, z);
-        const Sp = (r, x, y, z, sx, sy, sz) => new THREE.SphereGeometry(r, 6, 3).scale(sx || 1, sy || 1, sz || 1).translate(x, y, z);
+        const Cy = (rt, rb, h, x, y, z, seg, sx, sz) => new THREE.CylinderGeometry(rt, rb, h, Math.min(Math.max(seg || 7, 7), 8), 1, true).scale(sx || 1, 1, sz || 1).translate(x, y, z);
+        const Sp = (r, x, y, z, sx, sy, sz) => new THREE.SphereGeometry(r, 7, 4).scale(sx || 1, sy || 1, sz || 1).translate(x, y, z);
         const parts = [];
         for (const [sx, ph] of [[1, 0], [-1, 0.5]]) {
           const sw = [0.5, ph, 0.56, 0];
@@ -9206,11 +9395,17 @@ void main(){
           parts.push({ g: Sp(0.046, sx * 0.085, 0.29, 0.0), c: j, sw, bob: B });                               // knee
           parts.push({ g: Cy(0.036, 0.03, 0.26, sx * 0.085, 0.16, 0.0, 8), c: d, sw, bob: B });                // shin piston
           parts.push({ g: Cy(0.015, 0.015, 0.2, sx * 0.085 + sx * 0.035, 0.2, -0.03, 4), c: j, sw, bob: B });  // exposed piston rod
-          parts.push({ g: new THREE.BoxGeometry(0.1, 0.045, 0.17).translate(sx * 0.085, 0.025, 0.03), c: m, sw, bob: B });
+          // realism r1: rounded sabaton foot (half capsule) + ankle disc instead of a box
+          parts.push({ g: new THREE.CapsuleGeometry(0.048, 0.09, 2, 7).rotateX(Math.PI / 2).scale(1.05, 0.55, 1).translate(sx * 0.085, 0.03, 0.035), c: m, sw, bob: B });
+          parts.push({ g: Cy(0.034, 0.034, 0.03, sx * 0.085, 0.07, 0, 10), c: j, sw, bob: B });
+          parts.push({ g: Cy(0.06, 0.05, 0.05, sx * 0.085, 0.52, 0.0, 10, 1, 1.1), c: d, sw, bob: B });     // thigh cuff
           parts.push({ g: Sp(0.06, sx * 0.085, 0.56, 0), c: j, bob: B });                                       // hip joint
         }
         parts.push({ g: Cy(0.09, 0.075, 0.12, 0, 0.6, 0, 10, 1.15, 0.8), c: d, bob: B });                      // pelvis / waist
-        parts.push({ g: Cy(0.16, 0.12, 0.27, 0, 0.79, 0, 10, 1.05, 0.62), c: m, bob: B });                     // chest shell
+        // realism r1: lathe-turned chest/abdomen shell with a pectoral bulge and segmented belly
+        parts.push({ g: new THREE.LatheGeometry([[0.07, 0.62], [0.1, 0.64], [0.11, 0.67], [0.095, 0.69], [0.13, 0.72], [0.165, 0.79], [0.17, 0.85], [0.15, 0.9], [0.09, 0.93]].map(([r, y]) => new THREE.Vector2(r, y)), 10).scale(1.05, 1, 0.62), c: m, bob: B });
+        parts.push({ g: Cy(0.105, 0.105, 0.014, 0, 0.655, 0, 14, 1.06, 0.66), c: d, bob: B });
+        parts.push({ g: Cy(0.1, 0.1, 0.012, 0, 0.685, 0, 14, 1.06, 0.66), c: d, bob: B });
         parts.push({ g: Sp(0.15, 0, 0.92, 0, 1.1, 0.35, 0.68), c: m, bob: B });                                  // shoulder yoke
         parts.push({ g: Cy(0.07, 0.07, 0.012, 0, 0.8, 0.095, 10, 1.25, 1).rotateX(Math.PI / 2).translate(0, 0.8 - 0.8, 0), c: acc, bob: B });
         parts.push({ g: new THREE.BoxGeometry(0.05, 0.05, 0.012).translate(0.09, 0.86, 0.1), em: 1, bob: B });
@@ -9225,6 +9420,9 @@ void main(){
         }
         parts.push({ g: Cy(0.03, 0.035, 0.05, 0, 0.955, 0, 6), c: j, bob: B });                                 // neck
         parts.push({ g: Sp(0.09, 0, 1.02, 0.01, 1, 0.82, 1.05), c: m, bob: B });                                // head dome
+        parts.push({ g: Cy(0.035, 0.035, 0.03, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(0.088, 1.01, 0.0), c: acc, bob: B });   // ear pods
+        parts.push({ g: Cy(0.035, 0.035, 0.03, 0, 0, 0, 10).rotateZ(Math.PI / 2).translate(-0.088, 1.01, 0.0), c: acc, bob: B });
+        parts.push({ g: Sp(0.06, 0, 0.965, 0.035, 1.1, 0.5, 0.9), c: d, bob: B });                               // jaw / respirator
         parts.push({ g: new THREE.SphereGeometry(0.092, 6, 1, -0.9, 1.8, 1.35, 0.32).scale(1, 0.82, 1.05).translate(0, 1.02, 0.012), em: 1, bob: B });  // wrap visor
         parts.push({ g: Cy(0.006, 0.006, 0.16, 0.06, 1.14, -0.05, 4), c: d, bob: B });
         parts.push({ g: Sp(0.014, 0.06, 1.23, -0.05), em: 3, bob: B });
@@ -9316,7 +9514,7 @@ void main(){
         g.setAttribute('aKit', new THREE.InstancedBufferAttribute(new Float32Array(A.kit), 4));
         g.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(A.tint), 4));
         g.instanceCount = A.n;
-        const mesh = new THREE.Mesh(g, actorMat);
+        const mesh = new THREE.Mesh(g, /Robots|Mechs/.test(name) ? actorMetalMat : actorMat);
         mesh.frustumCulled = false; mesh.name = name;
         parent.add(mesh);
         return mesh;
@@ -9417,7 +9615,7 @@ void main(){
         const visB = (i, j) => { const o = owner[i][j]; return o >= 0 && blds[o].vis ? blds[o] : null; };
 
         // batches
-        const B = { slab: newBatch(), box: newBatch(), cyl: newBatch(), glow: newBatch(), glowCyl: newBatch(), lamp: newBatch(), tarp: newBatch(), sign: newBatch(), decal: newBatch(), vat: newBatch(), crystal: newBatch() };
+        const B = { slab: newBatch(), box: newBatch(), cyl: newBatch(), drum: newBatch(), glow: newBatch(), glowCyl: newBatch(), lamp: newBatch(), tarp: newBatch(), sign: newBatch(), decal: newBatch(), vat: newBatch(), crystal: newBatch() };
         const H = newHalos();
         const lines = [];
         const people = newActors(), robots = newActors(), mechs = newActors(), drones = newActors();
@@ -9872,8 +10070,8 @@ void main(){
           const drumAt = (x, z, lvl, tip, tc) => {
             const R = 0.21, Hh = 0.58, y = YG + (tip ? R : Hh / 2 + lvl * (Hh + 0.01)), ry = rr(0, 6.28);
             const o = { ry, rx: tip ? Math.PI / 2 : 0, c: pick(DRUMC), x: [tc.r * 0.14, tc.g * 0.14, tc.b * 0.14, 4] };
-            put(B.cyl, x, y, z, R * 2, Hh, R * 2, o);
-            put(B.cyl, x, y, z, R * 2 + 0.014, 0.15, R * 2 + 0.014, { ry, rx: o.rx, c: 0xffffff, x: [tc.r * 0.14, tc.g * 0.14, tc.b * 0.14, 3] });
+            o.x[3] = 5; put(B.drum, x, y, z, R * 2, Hh, R * 2, o);
+            put(B.cyl, x, y, z, R * 2 + 0.006, 0.15, R * 2 + 0.006, { ry, rx: o.rx, c: 0xffffff, x: [tc.r * 0.14, tc.g * 0.14, tc.b * 0.14, 3] });
             nDrums++;
             if (chance(tip ? 0.9 : 0.4) && lvl === 0) {
               const pr = rr(1.1, 2.6), px = x + (tip ? Math.sin(ry) * 0.55 : rr(-0.3, 0.3)), pz = z + (tip ? Math.cos(ry) * 0.55 : rr(-0.3, 0.3));
@@ -10042,6 +10240,7 @@ void main(){
         flush(built, B.slab, GEO.box, slabMat, 'ldPavement', 'aBld', ['aLampC', 4], ['aSty', 2]);
         flush(built, B.box, GEO.box, solidMat, 'ldBoxes', 'aLit');
         flush(built, B.cyl, GEO.cyl, solidMat, 'ldCyls', 'aLit');
+        flush(built, B.drum, GEO.drum, solidMat, 'ldDrums', 'aLit');
         flush(built, B.lamp, GEO.lamp, solidMat, 'ldLamps', 'aLit');
         flush(built, B.tarp, GEO.tarp, solidMat, 'ldTarps', 'aLit');
         flush(built, B.glow, GEO.box, glowMat, 'ldGlow', 'aFx');
