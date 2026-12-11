@@ -36,7 +36,25 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.53)
+## Current State (v0.54)
+
+- **Cinematic shots gallery**: 31 candidate frames rendered at 1920x1080 @2x (3840x2160) through `window.__cityCam`, scored for composition and mood, and the top 10 kept in `shots/`. Their camera setups are now the first ten entries of `window.__cityShots`, so they appear at the top of the Shots menu (district and terrain shots are still appended after them)
+- Renderer cost at these cameras on the High tier: 151 to 394 draw calls and 0.81M to 1.83M triangles (the dense skyline views are above the 300-call iPad target)
+
+### Cinematic shots
+
+1. `shots/best-01.png`: **Rooftop to monolith** (matches reference 1). Silhouetted rooftop tanks and pipes in front of neon billboards, laser fans and the monolith
+2. `shots/best-02.png`: **Dutch searchlights**. Tilted aerial over the core with a pagoda, a hologram sphere, zeppelins and searchlight beams
+3. `shots/best-03.png`: **Neon canal**. Low shot down the cyan-edged canal, with neon reflections streaking the water into the haze
+4. `shots/best-04.png`: **Monolith and falls**. The neon monolith over the clock tower, with the cliff waterfall and the lake behind
+5. `shots/best-05.png`: **Zeppelin searchlights**. A zeppelin's searchlight cone sweeps past the pagoda and gear-crowned towers
+6. `shots/best-06.png`: **Rainy skyway deck** (matches reference 3). A wet plaza deck under the steel truss skyway, with LED strips, people with umbrellas and heavy rain
+7. `shots/best-07.png`: **Lighthouse cliff overlook**. A cliff-top lighthouse looks down on the whole city, with the moon behind the monolith
+8. `shots/best-08.png`: **Canyon to monolith** (matches reference 2). A street canyon at eye level with wet asphalt and the colossal neon-spined tower at its end
+9. `shots/best-09.png`: **Cliff-top wide**. Looking down from the escarpment onto the dense skyline and its searchlights
+10. `shots/best-10.png`: **Frozen waterfall**. The cliff waterfall drops into the frozen lake, which is ringed with glowing ice crystals
+
+## Previous State (v0.53)
 
 - **Perf / LOD audit** (no visual changes at the audited cameras; Medium tier, 1280x720, before -> after):
   - Wide aerial 388 -> 349 calls, 1.36M -> 1.24M tris; mid-height skyline 406 -> 368 calls, 1.60M -> 1.49M; street level 407 -> 370 calls, 1.71M -> 1.52M; plaza tier 409 -> 377 calls, 1.86M -> 1.75M; slum 183 -> 182 calls, 0.92M -> 0.83M
