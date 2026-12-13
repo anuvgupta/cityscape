@@ -36,7 +36,11 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.56)
+## Current State (v0.57)
+
+- **Docs only:** recorded an owner-supplied Instagram reel as video inspiration in HANDOFF.md (section 9). No scene or code changes besides the version label
+
+### Previously (v0.56)
 
 - **Ten cinematic video clips** rendered with the v0.55 capture API and given a final editor review; three weak clips were re-shot with new camera plans (canyon push-in + crane up in heavier rain, a low canal glide that keeps the river centred, a slum flyover that closes on the train trestle). No scene or code changes besides the version label
 

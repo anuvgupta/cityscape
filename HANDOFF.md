@@ -131,6 +131,10 @@ Planned approach (in the workflow's Video phase):
 - **Review:** two operators render 5 clips each in parallel and check contact sheets and frames (up to 2 retakes). An editor rates every clip and re-renders anything below 7/10.
 - **Output:** `clips/` (git-ignored, large files) plus `clips/README.md`, a README section, and adding the clips to the gallery artifact.
 
+### Inspiration from the owner (added 2026-12-13, not yet acted on)
+
+- Instagram reel: https://www.instagram.com/reel/Dgc-bDGNRfy/?avpt=MWc4dWprbzYyZGRycw==. The owner flagged it as inspiration for the next round of clips and look. It can't be fetched from the cloud container (Instagram needs a login), so ask the owner what to take from it (shot style, motion, colour, subject) before using it as a brief.
+
 ## 10. The owner's recent instructions, verbatim (chronological)
 
 **Original brief (Dec 10):**
