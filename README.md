@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.64)
+## Current State (v0.65)
+
+- **Realism r6 (art pass):**
+  - **Monolith flank gears:** each now sits in a recessed riveted gear well (soot backplate, brass lip, 16 bolts) and is held by a four-arm iron yoke to the outer axle cap, with warm work lamps and a warm light wash. Stronger worn-brass edge and fresnel catch on every gear, so they no longer read as floating flat cut-outs.
+  - **Slum sheet-metal shacks:** deeper corrugation contrast, neon/amber specular glints on the rib crests (killed by rust), and a wet-ground bounce on the bottom metre. At 4 m the walls read as corrugated tin, not a flat box.
+  - **Viaduct and deck soffits:** riveted beam flanges get a cool street bounce. Lit fixtures throw wide sodium pools across the joists, with sparse cable-tray LEDs and condensation drip glints, so the underside is no longer an unlit black void.
+  - **Wet deck lamp reflections:** identical round pale-yellow blobs on a 12 m grid are now per-lamp on/off, tinted (amber, cyan or red) and ripple-broken, smeared into vertical streaks toward the viewer. The lamp pools on the deck surface follow the same on/off pattern.
+  - **Close-range tower facades:** within about 28 m, walls carry broken rain runnels, wet floor-ledge highlights with drip stains, and dark panel seams in the specular, so a wall at 2-10 m is wet precast concrete rather than a pure-black slab.
+
+## Previous State (v0.64)
+
 
 - **Round 6 merge (fixers A+B):**
   - **Volumetric mist (A):** a moving, ray-marched mist pass (half-res on high, quarter-res on medium) with wind-scrolled noise, a street light-river map (amber/cyan roads, hot intersections, traffic pulses), moon forward scatter, 3 sweeping searchlight shafts and a canyon-floor fog layer. Off with `?mist=0`; API `__cityBloom.mist`. Procedural rain on glass (automatic in heavy rain; `?glass=` / `__cityBloom.setGlass`). Wider, softer bloom. Distinct rose/violet sunset grade. Moon raised to 24 degrees with a skyline gap. Pastel cornice strips and the grey mullion lattice are removed.

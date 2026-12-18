@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.64</div>
+    <div class="title">Cityscape · v0.65</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -4108,7 +4108,7 @@ void main() {
               float weep = env_noise(vec2(huv.x * 3.5, sid.y)) * smoothstep(0.55, 0.0, sf.y) * smoothstep(0.35, 0.9, env_noise(vec2(huv.x * 2.3 + 5.0, sid.y + 1.0)));
               float splash = smoothstep(0.9, 0.0, vEnvW.y) * (0.6 + 0.4 * env_noise(huv * 2.0));
               vec3 base = mix(paint, diffuseColor.rgb * ${keep ? '1.8' : '1.4'}, ${keep ? '0.8' : '0.3'}) * (0.75 + 0.5 * sr2);
-              base *= 0.86 + 0.14 * hutBump;
+              base *= (0.62 + 0.3 * hutBump) * 0.85;   // realism r6: ribs read at 4 m (was 0.86/0.14: flat box)
               base = mix(base, vec3(0.21, 0.085, 0.03) * (0.6 + 0.6 * rust), smoothstep(0.52, 0.78, rust) * 0.85);
               base = mix(base, vec3(0.12, 0.05, 0.02), clamp(weep * 1.4, 0.0, 0.8));
               base = mix(base, vec3(0.025, 0.022, 0.02), seam * 0.85);
@@ -4136,6 +4136,18 @@ void main() {
                 totalEmissiveRadiance = diffuseColor.rgb * (vec3(0.025, 0.03, 0.05) + vec3(1.0, 0.55, 0.25) * smoothstep(0.62, 0.8, pocket) * 0.6);
                 totalEmissiveRadiance += neonTint * envRim * 0.05 * (0.6 + 0.4 * hutBump);
                 totalEmissiveRadiance += vec3(0.03, 0.12, 0.16) * exp(-max(vEnvW.y, 0.0) * 1.5) * 0.08;
+                // realism r6: close-range sheet metal caught flat. Each rib crest now carries a thin
+                // specular glint of the alley neon (stronger on galvanised, killed by rust) and the wet
+                // ground throws an amber/cyan bounce up the bottom metre, so walls read as corrugated
+                // tin with weather, not a dark untextured box.
+                {
+                  float hClose = 1.0 - smoothstep(6.0, 30.0, length(vViewPosition));
+                  float crest = pow(clamp(hutBump, 0.0, 1.0), 6.0);
+                  float side = 0.5 + 0.5 * hutSlope;
+                  vec3 glintC = mix(neonTint, vec3(1.0, 0.6, 0.3), smoothstep(0.55, 0.75, pocket));
+                  totalEmissiveRadiance += glintC * crest * (0.022 + 0.03 * side) * (1.0 - hutRust * 0.8) * hClose * step(hN.y, 0.5);
+                  totalEmissiveRadiance += mix(vec3(0.9, 0.45, 0.15), vec3(0.1, 0.5, 0.8), step(0.5, env_noise(vEnvW.xz * 0.2))) * exp(-max(vEnvW.y, 0.0) * 1.2) * 0.02 * (0.6 + 0.4 * hutBump) * step(hN.y, 0.5);
+                }
               }`)
             .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
               reflectedLight.directDiffuse *= 0.55; reflectedLight.indirectDiffuse *= 0.6; reflectedLight.indirectSpecular *= 0.7;`);
@@ -6785,7 +6797,7 @@ metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`)
   // warm fresnel edge, so giant canyon gears read as cast brass, not black cut-outs
   float gNV = abs(dot(normal, gV)); float gEdge = pow(1.0 - gNV, 3.0);
   vec3 gBr = vec3(0.95, 0.5, 0.16) * (1.0 - gGrime * 0.7) * (1.0 - gVerd * 0.8);
-  totalEmissiveRadiance += gBr * (gWorn * 0.12 + gEdge * 0.06 + 0.03 * max(dot(gWN, normalize(vec3(-0.3, -0.6, 0.5))), 0.0) + 0.012 * gFace); }`);
+  totalEmissiveRadiance += gBr * (gWorn * 0.2 + gEdge * 0.11 + 0.03 * max(dot(gWN, normalize(vec3(-0.3, -0.6, 0.5))), 0.0) + 0.012 * gFace); }`);
       };
       gearMat.customProgramCacheKey = () => 'spGear2';
 
@@ -6834,7 +6846,7 @@ if (vSpN.y > 0.5) {
   spGlow += SPC * (exp(-spEd * 2.2) * 0.05);
   // soft warm lamp pools (dimmer, no per-tile tint)
   vec2 lc = (fract(spG / 12.0) - 0.5) * 12.0; float ld = dot(lc, lc);
-  spGlow += SPW * (0.035 * (0.6 + 0.4 * stain) + 0.004) * exp(-ld * 0.09);
+  spGlow += SPW * (0.035 * (0.6 + 0.4 * stain) + 0.004) * exp(-ld * 0.09) * step(0.38, spHash(floor(spG / 12.0) + 5.1));
   // wet-ground mirror: the lamps themselves, then soft neon columns from the towers around
   vec3 spVv = normalize(cameraPosition - vSpW);
   vec2 rip = vec2(spNoise(spP * 6.0 + uTime * 0.5), spNoise(spP * 6.0 + 7.0 - uTime * 0.45)) - 0.5;
@@ -6843,8 +6855,15 @@ if (vSpN.y > 0.5) {
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(spVv, spNn), 0.0), 5.0);
   float wetK = mix(0.10, 1.0, wet);
   float tl = 2.25 / max(spR.y, 0.03);
-  vec2 lh = (fract((spG + spR.xz * tl) / 12.0) - 0.5) * 12.0;
-  spGlow += SPW * exp(-dot(lh, lh) * 2.2) * smoothstep(70.0, 8.0, tl) * (0.25 + fres * 5.0) * wetK;
+  // realism r6: lamp reflections were identical round pale-yellow blobs on a 12 m grid (decals).
+  // Per-lamp on/off, tint and strength, ripple-broken and smeared into vertical streaks toward the
+  // viewer like real wet-ground reflections.
+  vec2 lhW = (spG + spR.xz * tl) / 12.0; vec2 lhC = floor(lhW);
+  vec2 lh = (fract(lhW) - 0.5) * 12.0 + rip * 3.0;
+  vec2 lvd = normalize(spVv.xz + 1e-4); float lAl = dot(lh, lvd), lAc = lh.x * lvd.y - lh.y * lvd.x;
+  float lOn = step(0.38, spHash(lhC + 5.1)) * (0.4 + 0.9 * spHash(lhC + 2.3));
+  vec3 lCol = mix(SPW, spHash(lhC + 8.8) < 0.3 ? SPP : SPC, step(0.62, spHash(lhC + 4.4)));
+  spGlow += lCol * lOn * exp(-lAc * lAc * 3.5 - lAl * lAl * 0.12) * smoothstep(70.0, 8.0, tl) * (0.2 + fres * 4.0) * wetK * (0.6 + 0.8 * spNoise(spP * 3.0 + uTime * 0.3));
   float az = atan(spR.z, spR.x) * 13.0;
   float bid = floor(az); float bh = spHash(vec2(bid, 3.7));
   vec3 bc = bh < 0.36 ? SPP : (bh < 0.74 ? SPC : SPW);
@@ -6873,6 +6892,17 @@ if (vSpN.y > 0.5) {
   float fflk = 1.0 - 0.7 * step(0.93, spHash(fcell + 9.1)) * step(0.5, fract(uTime * 5.0 + spHash(fcell)));
   spGlow += SPW * min(fix, 1.0) * 0.5 * fon * fflk + SPW * 0.03 * exp(-dot(lc, lc) * 0.15) * fon + vec3(0.006, 0.005, 0.012) * soot;
   spGlow += SPC * exp(-spEd * 1.2) * 0.05;
+  // realism r6: the underside read as an unlit black void from below. Riveted beam flanges catch
+  // a cool street-glow bounce, each lit fixture throws a wide sodium pool across the joists,
+  // condensation drips glint under the fixtures, and cable trays run between the beams.
+  float spUC = 1.0 - smoothstep(10.0, 60.0, spDist);
+  float rivB = beam * step(0.5, fract(spP.x * 2.0 + spP.y * 2.0)) * step(min(bq.x, bq.y), 0.07);
+  spGlow += vec3(0.03, 0.07, 0.12) * (beam * 0.3 + joist * 0.15 + rivB * 0.6) * (0.3 + 0.9 * soot) * spUC;
+  spGlow += SPW * 0.06 * exp(-dot(lc, lc) * 0.035) * fon * (0.15 + 0.85 * beam + 0.5 * joist) * (0.5 + 0.7 * soot);
+  float tray = step(abs(fract(spG.y / 4.0) - 0.5) * 4.0, 0.12) * (1.0 - beam);
+  spGlow += vec3(0.012, 0.014, 0.02) * tray * spUC + SPC * tray * 0.025 * step(0.93, spHash(floor(spG / 2.0)));
+  vec2 dpc = floor(spP * 3.0); float dp = smoothstep(0.12, 0.0, length(fract(spP * 3.0) - 0.5)) * step(0.93, spHash(dpc + 1.7));
+  spGlow += mix(SPC, SPW, fon) * dp * 0.35 * spUC;
 } else {
   float hh = (0.5 - vSpL.y) * vSpS.y;
   float su = abs(vSpN.x) > 0.5 ? vSpW.z : vSpW.x;
@@ -8076,6 +8106,29 @@ void main() {
             for (const [gy, gz, gr] of [[44, -8, 3.0], [31.5, 5.2, 2.2]]) {
               lbox(B.iron, x + s * 0.2, gy, gz, 1.4, gr * 2, gr * 2, 0, COL.soot);
               lbox(B.ironCyl, x + s * 3.9, gy, gz, gr * 0.42, 0.7, gr * 0.42, 0, COL.iron, 0, 0, 0, 0, 0, Math.PI / 2);
+            }
+            // realism r6: the flank gears hovered in front of the facade (no contact, no mounting).
+            // Each now sits in a recessed riveted gear well (soot backplate + brass lip), is held by a
+            // four-arm iron yoke from the well rim to the outer axle cap, and is lit by warm work lamps
+            // on the upper arms (a warm wash quad in front so brass catches light against the slab).
+            for (const [gy, gz, R, ax] of [[44, -8, 11, 3.9], [31.5, 5.2, 7.2, 3.9]]) {
+              lbox(B.disc, x - s * 0.35, gy, gz, R * 1.24, 0.34, R * 1.24, 0, COL.brassDk, 0, 0, 0, 0, 0, Math.PI / 2);
+              lbox(B.disc, x - s * 0.2, gy, gz, R * 1.13, 0.5, R * 1.13, 0, COL.soot, 0, 0, 0, 0, 0, Math.PI / 2);
+              for (let k = 0; k < 16; k++) {   // rivet bolts round the lip
+                const a = (k / 16) * Math.PI * 2;
+                lbox(B.sph, x - s * 0.15, gy + Math.sin(a) * R * 1.19, gz + Math.cos(a) * R * 1.19, 0.22, 0.22, 0.22, 0, COL.brass);
+              }
+              for (const a of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
+                const ly = gy + Math.sin(a) * R * 1.08, lz = gz + Math.cos(a) * R * 1.08, cx0 = x - s * 0.1, cx1 = x + s * (ax + 0.2);
+                strut(B.iron, F.wx(cx0, lz), ly, F.wz(cx0, lz), F.wx(cx1, gz), gy, F.wz(cx1, gz), 0.55, COL.iron, 0.8);
+                if (a < Math.PI) {
+                  const mx = x + s * (ax * 0.55), my = gy + Math.sin(a) * R * 0.5, mz = gz + Math.cos(a) * R * 0.5;
+                  lbox(B.iron, mx, my + 0.35, mz, 0.6, 0.45, 0.6, 0, COL.soot);
+                  lglow(mx + s * 0.2, my, mz, COL.warm, 2.4);
+                }
+              }
+              lbox(B.ironCyl, x + s * (ax + 0.45), gy, gz, 0.9, 0.35, 0.9, 0, COL.brassDk, 0, 0, 0, 0, 0, Math.PI / 2);
+              lbox(B.halo, x + s * 4.6, gy, gz, R * 3.2, R * 3.2, 1, s * Math.PI / 2, 0x3a2410, 1, 0);
             }
           }
         }
@@ -12015,7 +12068,21 @@ vec3 r3Spill(vec3 wp, vec3 n) {
 { float r6d = distance(vFacWP, cameraPosition); float r6k = smoothstep(10.0, 90.0, r6d);
   float r6ao = mix(0.22, 1.0, smoothstep(1.0, 70.0, vFacWP.y));     // canyon occlusion: little moon / sky reaches the street walls
   reflectedLight.directDiffuse *= r6ao * mix(0.55, 1.0, r6k); reflectedLight.directSpecular *= r6ao;
-  reflectedLight.indirectDiffuse *= mix(0.5, 1.0, r6ao) * mix(0.45, 1.0, r6k); reflectedLight.indirectSpecular *= mix(0.5, 1.0, r6ao) * mix(0.3, 1.0, r6k); }`);
+  reflectedLight.indirectDiffuse *= mix(0.5, 1.0, r6ao) * mix(0.45, 1.0, r6k); reflectedLight.indirectSpecular *= mix(0.5, 1.0, r6ao) * mix(0.3, 1.0, r6k);
+  // realism r6 (art): at 2-10 m these walls were a pure-black untextured slab. Wet precast panels:
+  // rain runnels sheeting down the face catch the cool sky/neon glow, each floor ledge carries a
+  // thin wet highlight with a drip-stained shadow below it, panel joints read as dark seams.
+  { vec3 r6n = normalize(vFacNW); float r6near = 1.0 - smoothstep(3.0, 28.0, r6d);
+    if (abs(r6n.y) < 0.5 && r6near > 0.0) {
+      float r6u = dot(vFacWP.xz, vec2(-r6n.z, r6n.x)), r6v = vFacWP.y;
+      float r6run = pow(0.5 + 0.5 * sin(r6u * 9.0 + sin(r6v * 0.7 + r6u * 1.3) * 1.6), 14.0) * (0.4 + 0.6 * sin(r6u * 2.3 + 1.7) * sin(r6u * 0.61 + 0.4));
+      float r6fv = fract(r6v / 3.4), r6fu = fract(r6u / 1.6);
+      float r6ledge = smoothstep(0.035, 0.0, abs(r6fv - 0.97)), r6drip = smoothstep(0.97, 0.75, r6fv) * step(r6fv, 0.97);
+      float r6seam = smoothstep(0.03, 0.0, min(r6fu, 1.0 - r6fu));
+      float r6brk = smoothstep(0.2, 0.9, sin(r6v * 0.9 + r6u * 3.1) * sin(r6v * 0.37 - r6u * 1.7) + 0.3);
+      vec3 r6sh = vec3(0.006, 0.016, 0.03) * (max(r6run, 0.0) * r6brk * 0.9 + r6ledge * 0.6 * (0.5 + 0.5 * r6brk) + 0.35 * (1.0 - r6drip * 0.6)) * (1.0 - r6seam * 0.8);
+      reflectedLight.indirectSpecular += r6sh * r6near;
+    } } }`);
           sh.fragmentShader = sh.fragmentShader.replace('vec3 r3Spill(vec3 wp, vec3 n) {', 'vec3 r6SoftSpill(vec3 e) { e *= 2.4; return e * 1.25 / (1.0 + dot(e, vec3(0.6))); }\nvec3 r3Spill(vec3 wp, vec3 n) {')
             // the facade's fake bounce fill (fog colour + cyan street bounce) is what made close walls pale
             // grey-blue; it fades near the lens, and street-level glass reflects less flat sky
