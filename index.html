@@ -19732,7 +19732,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#4a1058') }, uFogDen = { value: 0.002 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#64167a') }, uFogDen = { value: 0.0015 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -19746,7 +19746,7 @@ void main() {
         float mn21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mh21(i), mh21(i + vec2(1.0, 0.0)), f.x), mix(mh21(i + vec2(0.0, 1.0)), mh21(i + vec2(1.0, 1.0)), f.x), f.y); }
         vec3 mFog(vec3 c){ float d = length(vW - cameraPosition); float f = 1.0 - exp(-uFogDen * uFogDen * d * d);
-          float low = exp(-max(vL.y, 0.0) * 0.012);                       // haze pools over the streets
+          float low = exp(-max(vL.y, 0.0) * 0.008);                       // haze pools over the streets
           return mix(c, uFogCol * (1.0 + 0.9 * low), clamp(f * (1.0 + 0.25 * low), 0.0, 1.0)); }
       `;
       const VERT_STD = `
@@ -19777,7 +19777,7 @@ void main() {
             { float l = floor(sz / 2.4), d = mh11(l + floor(p.y / 84.0) * 5.0) > 0.5 ? 1.0 : -1.0;
               float q = p.x / 11.0 + d * uTime * 0.55 + mh11(l * 5.1) * 9.0; car += az * smoothstep(0.32, 0.1, abs(fract(q) - 0.5)) * step(0.35, mh11(floor(q) + l * 17.0)); }
             vec3 stc = mix(vec3(1.0, 0.36, 0.86), vec3(1.0, 0.9, 1.0), n);
-            col += stc * st * (0.55 + 0.7 * n) + vec3(1.0, 0.95, 1.0) * car * 1.1;
+            col += stc * st * (0.4 + 0.5 * n) + vec3(1.0, 0.95, 1.0) * car * 0.8;
             col += vec3(0.85, 0.2, 0.9) * lane * (0.2 + 0.4 * n);
             vec2 c = floor(p / 5.0); float h = mh21(c + 3.1);
             vec2 f = fract(p / 5.0) - 0.5;
@@ -19788,7 +19788,7 @@ void main() {
       }
 
       // ── 2. Filler towers, podium blocks, the lettered LED tower (one InstancedMesh) ──
-      const LAND = { hero: [-70, -160, 46, 440], curved: [-10, -80, 19, 330], letter: [8, -140, 22, 310], crown: [22, -110, 19, 200] };
+      const LAND = { hero: [-150, -340, 86, 760], curved: [-24, -185, 27, 430], letter: [20, -300, 34, 470], crown: [44, -215, 28, 216] };
       {
         const items = [];   // x, z, w, h, d, rotY, seed, mode, lit
         const clear = (x, z, r) => {
@@ -19796,28 +19796,28 @@ void main() {
           for (const it of items) if (Math.hypot(x - it[0], z - it[1]) < r + Math.max(it[2], it[4]) * 0.6) return false;
           if (z > -30 && Math.abs(x) < 60 && z < 60) return false;      // the terrace tower itself
           // keep the hero sight-lines open from the terrace
-          if (z < -8 && z > -150 && x > -62 && x < 16 && x > -0.44 * -z - 30 && x < -0.2 * -z + 22) return false;
+          { const az = Math.atan2(x, -z) * 57.3, rr = Math.hypot(x, z); if (z < -8 && rr < 430 && az > -36 && az < 17) return false; }
           return true;
         };
         items.push([1, 7.4, 34, FY - 0.4, 25.2, 0, 0.37, 0, 0.05]);                 // terrace tower body (roof = terrace level)
-        items.push([8, -140, 22, 310, 22, 0, 0.61, 1, 0.1]);                        // lettered LED tower
-        items.push([-30, -150, 16, 250, 16, 0.2, 0.83, 2, 0.9]);                    // slim lavender tower beside the hero
-        items.push([-62, -128, 70, 96, 46, 0.25, 0.21, 3, 0.2]);                    // hero podium terraces
-        items.push([-34, -112, 46, 70, 34, 0.25, 0.47, 3, 0.2]);
+        items.push([LAND.letter[0], LAND.letter[1], LAND.letter[2], LAND.letter[3], LAND.letter[2], 0, 0.61, 1, 0.1]);                        // lettered LED tower
+        items.push([-72, -335, 24, 390, 24, 0.2, 0.83, 2, 0.9]);                    // slim lavender tower beside the hero
+        items.push([-125, -262, 130, 120, 84, 0.3, 0.21, 3, 0.2]);                    // hero podium terraces
+        items.push([-66, -236, 84, 84, 60, 0.3, 0.47, 3, 0.2]);
         items.push([14, -34, 46, 226, 30, 0.05, 0.93, 4, 0.03]);                    // dark roof right below the ledge
-        items.push([60, -150, 26, 240, 26, 0.5, 0.11, 0, 0.3]);
+        items.push([100, -300, 36, 300, 36, 0.5, 0.11, 0, 0.3]);
         let guard = 0;
-        while (items.length < 7 + 26 && guard++ < 4000) {                           // filler towers
-          const front = rnd() < 0.82, az = front ? (rnd() - 0.5) * 2.7 : Math.PI + (rnd() - 0.5) * 2.2, r = 150 + Math.pow(rnd(), 0.8) * 620;
+        while (items.length < 7 + 30 && guard++ < 6000) {                           // filler towers
+          const front = rnd() < 0.82, az = front ? (rnd() - 0.5) * 2.7 : Math.PI + (rnd() - 0.5) * 2.2, r = 240 + Math.pow(rnd(), 1.2) * 800;
           const x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 22 + rnd() * 22, d = 22 + rnd() * 22;
           if (!clear(x, z, Math.max(w, d) * 0.5)) continue;
-          const h = 110 + rnd() * rnd() * 300 + (r > 400 ? 60 : 0);
-          items.push([x, z, w, h, d, rnd() * 0.6, rnd(), rnd() < 0.12 ? 2 : 0, 0.1 + rnd() * 0.32]);
+          const h = 130 + rnd() * rnd() * 380 + (r > 500 ? 90 : 0);
+          items.push([x, z, w * 1.3, h, d * 1.3, rnd() * 0.6, rnd(), rnd() < 0.12 ? 2 : 0, 0.1 + rnd() * 0.32]);
         }
         guard = 0;
         const nTow = items.length;
         while (items.length < nTow + 18 && guard++ < 4000) {                        // low blocks / podiums
-          const az = (rnd() - 0.5) * 3.2, r = 40 + rnd() * 330, x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 30 + rnd() * 40, d = 26 + rnd() * 36;
+          const az = (rnd() - 0.5) * 3.2, r = 60 + rnd() * 520, x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 30 + rnd() * 40, d = 26 + rnd() * 36;
           if (z > -44 && Math.abs(x) < 70) continue;
           let ok = true; for (const k in LAND) { const L = LAND[k]; if (Math.hypot(x - L[0], z - L[1]) < Math.max(w, d) * 0.6 + L[2]) ok = false; }
           for (const it of items) if (Math.hypot(x - it[0], z - it[1]) < (Math.max(w, d) + Math.max(it[2], it[4])) * 0.5) ok = false;
@@ -19855,7 +19855,7 @@ void main() {
               float strip = step(0.88, mh11(id.y * 1.7 + seed * 31.0 + fid));
               float clus = step(0.8, mh21(floor(id / vec2(4.0, 2.0)) + seed * 5.0 + fid));
               float on = max(step(1.0 - lit, h1), max(strip * step(0.3, h1), clus * step(0.45, h1) * step(0.05, lit)));
-              on = mix(on, min(1.0, lit * 1.3 + 0.08), far);
+              on = mix(on, min(1.0, lit * 1.6 + 0.12), far);
               float win = smoothstep(0.08, 0.16, f.x) * smoothstep(0.92, 0.84, f.x) * smoothstep(0.14, 0.22, f.y) * smoothstep(0.84, 0.74, f.y);
               win = mix(win, 0.5, far);
               vec3 wc = mix(vec3(1.0, 0.16, 0.72), vec3(0.6, 0.22, 1.0), mh21(id * 1.3 + seed * 3.0));
@@ -19872,7 +19872,7 @@ void main() {
               } else if (mode > 3.5) {
                 col += wc * on * win * 0.5;
               } else {
-                col += wc * on * win * 1.45;
+                col += wc * on * win * 0.85;
               }
               if (mode > 0.5 && mode < 1.5) {
                 if (vN.z > 0.5) {                                         // made-up dot-matrix glyph column
@@ -19886,7 +19886,7 @@ void main() {
                     float g2 = max(hb, vb);
                     if (abs(gi - 3.0) < 0.5 || abs(gi - 6.0) < 0.5) g2 = step(3.5, di.x) * step(di.x, 4.5) * step(2.0, di.y) * step(di.y, 6.0);
                     float dotm = mix(smoothstep(0.42, 0.22, length(df)), 0.45, smoothstep(0.4, 1.0, fwidth(d.x)));
-                    col += vec3(1.0, 0.74, 0.86) * g2 * dotm * 2.3 * (0.9 + 0.1 * sin(uTime * 3.0 + gi));
+                    col += vec3(1.0, 0.74, 0.86) * g2 * dotm * 1.6 * (0.9 + 0.1 * sin(uTime * 3.0 + gi));
                   }
                   float edge = min(u, fw - u);
                   vec2 eg = vec2(u / 1.1, v / 1.1), ei = floor(eg), ef = fract(eg) - 0.5;
@@ -19931,22 +19931,22 @@ void main() {
           void main(){
             vec3 col = vec3(0.03, 0.008, 0.05);
             if (abs(vN.y) < 0.5) {
-              float y = vL.y, rowH = 6.4, N = 42.0;
+              float y = vL.y, rowH = 9.5, N = 42.0;
               float r = floor(y / rowH), fy = fract(y / rowH);
               float cx = vUv.x * N + mod(r, 2.0) * 0.5 + floor(mh11(r * 1.37) * 3.0) * 0.25, ci = floor(cx), fx = fract(cx);
               float w = fwidth(cx);
               float line = 1.0 - smoothstep(0.09, 0.11 + w * 1.3, abs(fx - 0.5));
               line = mix(line, 0.24, smoothstep(0.35, 1.0, w));
-              float seg = smoothstep(0.03, 0.08, fy) * smoothstep(0.97, 0.92, fy);
+              float seg = smoothstep(0.06, 0.11, fy) * smoothstep(0.94, 0.89, fy);
               seg = mix(seg, 0.9, smoothstep(0.4, 1.0, fwidth(y / rowH)));
-              float wave = 0.62 + 0.38 * sin(r * 0.45 - uTime * 1.5 + sin(ci * 0.21 + uTime * 0.3) * 1.4);
+              float wave = 0.82 + 0.18 * sin(r * 0.45 - uTime * 1.5 + sin(ci * 0.21 + uTime * 0.3) * 1.4);
               float flick = step(0.05, mh21(vec2(ci, r) + floor(uTime * 2.0) * 0.13));
               float sweep = smoothstep(0.75, 1.0, sin(y * 0.021 + vUv.x * 2.2 - uTime * 0.45));
               float skirt = smoothstep(0.0, 2.5, y - (0.2 + (vUv.x - 0.5) * 0.035) * uDim.y);
               vec3 led = mix(vec3(0.74, 0.56, 1.0), vec3(1.0, 0.93, 1.0), clamp(wave * 0.7 + sweep * 0.6, 0.0, 1.0));
               float face = 0.72 + 0.28 * abs(vN.z);
               col = vec3(0.07, 0.02, 0.13) * (0.6 + 0.4 * skirt);
-              col += led * (line * seg * wave * flick * (1.0 + 0.7 * sweep) * 2.0 + 0.1 * wave) * skirt * face;
+              col += led * (line * seg * wave * flick * (1.0 + 0.5 * sweep) * 1.3 + 0.05 * wave) * skirt * face;
               // dark glazed base under the media skin
               vec2 g = vec2(vUv.x * 30.0, y / 4.0), id = floor(g), f = fract(g);
               col += (1.0 - skirt) * (vec3(1.0, 0.25, 0.85) * step(0.8, mh21(id)) * step(0.2, f.x) * step(0.3, f.y) * 0.7 + vec3(0.9, 0.5, 1.0) * smoothstep(0.8, 0.9, f.y) * step(0.6, mh11(id.y)) * 0.5);
@@ -19969,7 +19969,7 @@ void main() {
           varying vec3 vN; varying vec2 vUv;
           void main(){
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN); if (dot(n, V) < 0.0) n = -n;
-            vec2 g = vec2(vUv.x * 76.0, vL.y / 3.7), id = floor(g), f = fract(g);
+            vec2 g = vec2(vUv.x * 112.0, vL.y / 3.8), id = floor(g), f = fract(g);
             float aa = max(fwidth(g.x), fwidth(g.y)), far = smoothstep(0.35, 0.95, aa);
             float clus = step(0.84, mh21(floor(id / vec2(4.0, 1.0)) + 2.3)), single = step(0.94, mh21(id + 11.0));
             float top = smoothstep(${(H * 0.7).toFixed(1)}, ${(H * 0.86).toFixed(1)}, vL.y);
@@ -19979,7 +19979,7 @@ void main() {
             float win = smoothstep(0.06, 0.14, f.x) * smoothstep(0.94, 0.86, f.x) * smoothstep(0.2, 0.3, f.y) * smoothstep(0.8, 0.68, f.y);
             win = mix(win, 0.5, far);
             vec3 wc = mix(vec3(1.0, 0.2, 0.74), vec3(1.0, 0.5, 0.9), mh21(id + 4.4));
-            vec3 col = vec3(0.012, 0.004, 0.022) + wc * on * win * 1.5;
+            vec3 col = vec3(0.012, 0.004, 0.022) + wc * on * win * 0.8;
             col += vec3(0.3, 0.07, 0.42) * pow(1.0 - abs(dot(n, V)), 3.0) * 0.5;            // haze reflected at grazing angles
             col += vec3(0.05, 0.012, 0.08) * smoothstep(0.75, 0.95, f.y) * (1.0 - far);     // spandrel lines
             ${END}
@@ -20001,14 +20001,14 @@ void main() {
             vec3 col = vec3(0.016, 0.005, 0.024);
             if (n.y > 0.6) {                                              // terraces: warm wash, brightest at the wall foot
               float ring = 0.5 + 0.5 * sin(rad * 2.4);
-              col = warm * (0.38 + 0.3 * ring) + pink * 0.1;
+              col = warm * (0.26 + 0.2 * ring) + pink * 0.06;
               col *= 0.6 + 0.6 * smoothstep(19.0, 9.0, rad);
             } else if (n.y < -0.6) {
               col = warm * 0.55;                                          // lit soffits
             } else if (y > -32.5) {
               if (rad > 15.5) {                                           // disc rims
                 float e1 = smoothstep(0.7, 0.2, min(abs(y + 26.0), abs(y + 32.0))), e2 = smoothstep(0.6, 0.2, min(abs(y + 12.0), abs(y + 16.0)));
-                col = vec3(0.2, 0.05, 0.18) + warm * (e1 + e2) * 2.2;
+                col = vec3(0.2, 0.05, 0.18) + warm * (e1 + e2) * 1.2;
               } else {                                                    // glazed tiers
                 float ln = smoothstep(0.55, 0.8, fract(y / 1.9));
                 float px = step(0.3, fract(ang * 9.0 / 6.2832 * 4.0));
@@ -20025,7 +20025,7 @@ void main() {
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
-        const mesh = keep(new THREE.Mesh(geo, m), 'mdCrown'); mesh.position.set(L[0], 0, L[1]);
+        const mesh = keep(new THREE.Mesh(geo, m), 'mdCrown'); mesh.position.set(L[0], 0, L[1]); mesh.scale.set(1.5, 1, 1.5);
       }
 
       // ── merge helper (no BufferGeometryUtils in this build) ─────────
@@ -20065,10 +20065,10 @@ void main() {
           void main(){
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN);
             float yy = vL.y - ${FY.toFixed(1)}, dWall = vL.x - (${WX.toFixed(1)});
-            vec3 red = vec3(1.0, 0.05, 0.16), col;
+            vec3 red = vec3(1.0, 0.015, 0.055), col;
             if (vId < 0.5) {
               if (n.y > 0.5) {                                            // mosaic tiles under the red key
-                vec2 t = vL.xz / 0.115, ti = floor(t), tf = fract(t);
+                vec2 t = vL.xz / 0.085, ti = floor(t), tf = fract(t);
                 float aa = max(fwidth(t.x), fwidth(t.y));
                 float gr = smoothstep(0.0, 0.1, tf.x) * smoothstep(1.0, 0.9, tf.x) * smoothstep(0.0, 0.1, tf.y) * smoothstep(1.0, 0.9, tf.y);
                 gr = mix(gr, 0.8, smoothstep(0.35, 1.0, aa));
@@ -20083,8 +20083,8 @@ void main() {
                 float spec = pow(max(dot(tn, Hh), 0.0), 36.0);
                 vec3 Rr = reflect(-V, tn); float cityR = smoothstep(0.0, 0.5, -Rr.z) * pow(1.0 - max(dot(tn, V), 0.0), 3.0);
                 col = red * (0.5 + 0.5 * th) * key * sh * gr * wear * 0.95;
-                col += vec3(1.0, 0.3, 0.45) * spec * key * sh * gr * 1.3;
-                col += vec3(0.75, 0.2, 0.95) * cityR * gr * 0.3 + vec3(0.02, 0.0, 0.012);
+                col += vec3(1.0, 0.06, 0.14) * spec * key * sh * gr * 1.1;
+                col += vec3(0.6, 0.08, 0.9) * cityR * gr * 0.22 + vec3(0.012, 0.0, 0.006);
               } else { col = vec3(0.02, 0.003, 0.012) + vec3(0.2, 0.03, 0.22) * max(-n.z, 0.0); }
             } else if (vId < 1.5) {
               if (n.x > 0.5) {                                            // backlit frosted wall panels + thin dark frame
@@ -20092,7 +20092,7 @@ void main() {
                 float fr = max(smoothstep(0.03, 0.018, mz), max(smoothstep(0.03, 0.018, abs(yy - 1.05)), smoothstep(0.03, 0.018, abs(yy - 3.1))));
                 fr = max(fr, smoothstep(0.1, 0.07, yy));
                 float glow = 0.75 + 0.3 * sin(yy * 0.8 + 0.5) + 0.12 * mn21(vec2(vL.z * 0.8, yy * 0.8));
-                col = mix(red * glow * 1.25 + vec3(0.25, 0.0, 0.06), vec3(0.03, 0.0, 0.008), fr);
+                col = mix(red * glow * 0.75 + vec3(0.0, 0.0, 0.03), vec3(0.03, 0.0, 0.008), fr);
               } else { col = vec3(0.016, 0.004, 0.02) + vec3(0.28, 0.06, 0.4) * max(-n.z, 0.0) * 0.25; }
             } else if (vId < 2.5) {
               col = vec3(0.018, 0.002, 0.008) + red * (0.22 * max(-n.x, 0.0) + 0.1 * max(n.y, 0.0)) + vec3(0.3, 0.06, 0.4) * max(-n.z, 0.0) * 0.2;
@@ -20100,13 +20100,13 @@ void main() {
               float mz = abs(fract(vL.x / 1.6 + 0.5) - 0.5) * 1.6;
               col = vec3(0.03, 0.003, 0.014) + red * 0.16 * max(n.z, 0.0) * (1.0 / (1.0 + dWall * 0.5)) * (1.0 - smoothstep(0.03, 0.018, mz));
             } else {
-              col = red * 0.55 + vec3(0.3, 0.08, 0.4) * 0.3;
+              col = red * 0.22 + vec3(0.3, 0.08, 0.4) * 0.12;
             }
             ${END}
           }`);
         keep(new THREE.Mesh(geo, m), 'mdLedge');
         const glass = new THREE.Mesh(new THREE.PlaneGeometry(13 - 0.06, 1.0).translate(WX + 6.53, FY + 0.5, EDGE + 0.03),
-          new THREE.MeshBasicMaterial({ color: 0xff2a50, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+          new THREE.MeshBasicMaterial({ color: 0xff2a50, transparent: true, opacity: 0.04, depthWrite: false, side: THREE.DoubleSide, fog: false }));
         keep(glass, 'mdGlassRail'); glass.renderOrder = 5;
       }
 
@@ -20138,7 +20138,7 @@ void main() {
         parts.push({ geo: lathe([[0.02, 1.01], [0.12, 1.08], [0.165, 1.22], [0.175, 1.36], [0.16, 1.5], [0.125, 1.62], [0.1, 1.7]], 22, 0.8, -Math.PI * 0.58, Math.PI * 1.16), m: T(0, 0, 0.0), id: 2 });
         const geo = merge(parts); geo.translate(FIG.x, FIG.y, FIG.z);
         const m = mat(`
-          attribute float aId;
+          attribute float aId; uniform float uTime;
           varying vec3 vW; varying vec3 vL; varying vec3 vN; varying float vId; varying vec3 vB;
           void main(){
             vec3 p = position, b = p - vec3(${FIG.x.toFixed(2)}, ${FIG.y.toFixed(2)}, ${FIG.z.toFixed(2)});
@@ -20162,7 +20162,7 @@ void main() {
             float ang = atan(vB.z, vB.x);
             vec3 Lk = normalize(vec3(-1.0, 0.3, 0.45));                   // red wall key (camera-left)
             vec3 Lc = normalize(vec3(0.25, 0.1, -1.0));                   // city glow from beyond the ledge
-            vec3 keyC = vec3(1.0, 0.1, 0.22), cityC = vec3(0.62, 0.16, 1.0);
+            vec3 keyC = vec3(1.0, 0.02, 0.07), cityC = vec3(0.5, 0.06, 0.9);
             float fres = pow(1.0 - max(dot(n, V), 0.0), 2.5);
             vec3 col;
             if (vId < 0.5) {
@@ -20175,23 +20175,22 @@ void main() {
               float spec = pow(max(dot(nn, Hh), 0.0), 18.0) * 1.3 + pow(max(dot(nn, Hh), 0.0), 90.0) * 1.6;
               vec3 Hv = normalize(vec3(0.0, 0.5, 0.4) + V);               // soft top-light streaks down the folds
               float sheen = pow(max(dot(nn, Hv), 0.0), 10.0) * 0.4;
-              vec3 base = vec3(0.5, 0.02, 0.07);
-              col = base * keyC * 0.0 + base * (0.1 + 0.9 * wrap * wrap) * vec3(1.0, 0.3, 0.4) * 1.1;
-              col += vec3(1.0, 0.32, 0.42) * (spec * (0.35 + 0.65 * dk) + sheen);
-              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.25 + fres * 0.3);
+              vec3 base = vec3(0.3, 0.004, 0.02);
+              col = base * (0.08 + 0.92 * wrap * wrap);
+              col += vec3(1.0, 0.03, 0.09) * (spec * (0.3 + 0.7 * dk) * 0.55 + sheen * 0.5);
+              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.1 + fres * 0.12);
             } else if (vId < 1.5) {
               float wrap = max(dot(n, Lk) * 0.6 + 0.4, 0.0);
-              col = vec3(0.95, 0.5, 0.45) * keyC * 1.6 * wrap + vec3(0.9, 0.3, 0.3) * 0.08;
-              col += vec3(1.0, 0.25, 0.3) * wrap * 0.35;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.3 + fres * 0.25);
+              col = vec3(0.85, 0.5, 0.45) * keyC * (0.06 + 0.8 * wrap * wrap) + vec3(0.9, 0.05, 0.1) * 0.015;
+              col += cityC * (max(dot(n, Lc), 0.0) * 0.1 + fres * 0.1);
             } else {
               float st = mn21(vec2(ang * 34.0, vB.y * 3.0)) * 0.6 + mn21(vec2(ang * 90.0, vB.y * 5.0)) * 0.4;
               float wrap = max(dot(n, Lk) * 0.55 + 0.45, 0.0);
               vec3 Hh = normalize(Lk + V);
               float band = pow(max(1.0 - abs(dot(n, Hh) - 0.55 + (st - 0.5) * 0.25) * 2.2, 0.0), 3.0);   // strand highlight band
-              col = vec3(1.0, 0.66, 0.6) * vec3(1.0, 0.22, 0.34) * (0.25 + 1.5 * wrap) * (0.55 + 0.45 * st);
-              col += vec3(1.0, 0.5, 0.6) * band * 0.5 * wrap;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.35 + fres * 0.45) * (0.6 + 0.4 * st);
+              col = vec3(1.0, 0.035, 0.1) * (0.1 + 0.85 * wrap) * (0.45 + 0.55 * st);
+              col += vec3(1.0, 0.1, 0.2) * band * 0.3 * wrap;
+              col += cityC * (max(dot(n, Lc), 0.0) * 0.14 + fres * 0.2) * (0.6 + 0.4 * st);
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
@@ -20215,7 +20214,7 @@ void main() {
       sky.renderOrder = -60;
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#4a1058', background: '#3a0d3f', skyTop: '#12021f', density: 0.002, bloom: 0.95, vig: 0.9 };
+      const GRADE = { fog: '#64167a', background: '#3a0d3f', skyTop: '#12021f', density: 0.0015, bloom: 0.6, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -20226,7 +20225,7 @@ void main() {
         if (fs.indexOf(a1) < 0 || fs.indexOf(a2) < 0 || fs.indexOf('uniform sampler2D tScene') < 0) return false;
         comp.fragmentShader = fs.replace('uniform sampler2D tScene', 'uniform float uMagK; uniform sampler2D tScene')
           .replace(a1, a1 + ' vec3 mdRaw = c;')
-          .replace(a2, 'if (uMagK > 0.5) { c = pow(max(mdRaw, 0.0), vec3(1.1, 1.14, 1.08)) * 1.12; c = c * c / (c + 0.005); }\n          ' + a2);
+          .replace(a2, 'if (uMagK > 0.0) { c = pow(max(mdRaw * uMagK, 0.0), vec3(1.1, 1.14, 1.08)) * 1.12; c = c * c / (c + 0.005); }\n          ' + a2);
         comp.uniforms.uMagK = { value: 0 };
         comp.needsUpdate = true;
         return true;
@@ -20250,7 +20249,7 @@ void main() {
           up: camera.up.clone(), fov: camera.fov, hidden: [], comp,
         };
         if (PT && PT.setRain) { PT.setRain(0); PT.setMist(0); }
-        if (comp && patchComp(comp)) { comp.uniforms.uMagK.value = 1; comp.uniforms.uStrength.value = GRADE.bloom; comp.uniforms.uVig.value = GRADE.vig; }
+        if (comp && patchComp(comp)) { comp.uniforms.uMagK.value = GRADE.expo; comp.uniforms.uStrength.value = GRADE.bloom; comp.uniforms.uVig.value = GRADE.vig; }
         for (const c of scene.children) { if (c === root || c.isLight || c.isCamera) continue; saved.hidden.push([c, c.visible]); c.visible = false; }
         api.active = true; assert();
         return api;
@@ -20274,9 +20273,9 @@ void main() {
       // ── 10. Cameras (world coordinates; 9:16 framing first) + handheld drift ──
       const hero = LAND.hero;
       api.cams = {
-        floorRise:    { from: { pos: O([-0.7, FY + 0.17, 1.3]), look: O([-1.7, FY, -0.5]), fov: 62 }, pos: O([-0.9, FY + 1.45, 1.6]), look: O([-6.5, FY - 0.6, -57]), fov: 62, dur: 5.5 },
+        floorRise:    { from: { pos: O([-0.7, FY + 0.17, 1.3]), look: O([-1.7, FY, -0.5]), fov: 62 }, pos: O([-0.9, FY + 1.5, 1.2]), look: O([-9.5, FY - 1.5, -57]), fov: 64, dur: 5.5 },
         overShoulder: { from: { pos: O([-1.45, FY + 1.56, -1.5]), look: O([-40, FY - 6, -160]), fov: 54 }, pos: O([-1.65, FY + 1.6, -2.1]), look: O([hero[0] + 8, FY - 10, hero[1]]), fov: 50, dur: 7 },
-        wideLedge:    { from: { pos: O([-0.4, FY + 1.5, 2.9]), look: O([-5, FY - 2, -57]), fov: 66 }, pos: O([-0.8, FY + 1.5, 2.4]), look: O([-7, FY - 2, -57]), fov: 66, dur: 8 },
+        wideLedge:    { from: { pos: O([-0.5, FY + 1.6, 1.0]), look: O([-8.3, FY - 4.4, -58.9]), fov: 70 }, pos: O([-0.9, FY + 1.62, 0.4]), look: O([-10.3, FY - 4.4, -58.9]), fov: 70, dur: 8 },
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
