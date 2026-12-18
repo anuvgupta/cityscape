@@ -6780,7 +6780,10 @@ if (vSpN.y > 0.5) {
   diffuseColor.rgb *= mix(vec3(0.016, 0.016, 0.022), vec3(0.05, 0.042, 0.038), beam) * (0.55 + 0.7 * soot) + vec3(0.02, 0.018, 0.016) * joist;
   vec2 lc = (fract(spG / 12.0 + 0.5) - 0.5) * 12.0;
   float fix = step(abs(lc.x), 1.1) * step(abs(lc.y), 0.16) + step(abs(lc.y), 1.1) * step(abs(lc.x), 0.16);
-  spGlow += SPW * min(fix, 1.0) * 1.1 + SPW * 0.035 * exp(-dot(lc, lc) * 0.15) + vec3(0.006, 0.005, 0.012) * soot;
+  // s2-r4/B: fewer, dimmer soffit fixtures (a regular grid of bright strips read as an office ceiling / test box)
+  vec2 fcell = floor(spG / 12.0 + 0.5); float fon = step(0.45, spHash(fcell + 3.3));
+  float fflk = 1.0 - 0.7 * step(0.93, spHash(fcell + 9.1)) * step(0.5, fract(uTime * 5.0 + spHash(fcell)));
+  spGlow += SPW * min(fix, 1.0) * 0.5 * fon * fflk + SPW * 0.03 * exp(-dot(lc, lc) * 0.15) * fon + vec3(0.006, 0.005, 0.012) * soot;
   spGlow += SPC * exp(-spEd * 1.2) * 0.05;
 } else {
   float hh = (0.5 - vSpL.y) * vSpS.y;
@@ -6792,7 +6795,9 @@ if (vSpN.y > 0.5) {
   float fadeJ = clamp(1.0 - spDist / 90.0, 0.0, 1.0);
   vec3 stone = mix(vec3(0.040, 0.038, 0.050), vec3(0.070, 0.062, 0.070), bv) * mix(1.0, mix(0.45, 1.0, joint), fadeJ);
   stone *= 0.75 + 0.25 * smoothstep(0.0, 6.0, hh);
-  diffuseColor.rgb *= vSpS.y > 1.0 ? stone : vec3(0.05, 0.05, 0.065);
+  // s2-r4/B: slab edges were a flat pale-blue (0.05) face that lit up to ~40% grey: dark wet concrete with grime
+  float gr = spNoise(vec2(su * 0.7, vSpW.y * 2.0)) * 0.6 + spNoise(vec2(su * 3.1, vSpW.y * 0.6)) * 0.4;
+  diffuseColor.rgb *= vSpS.y > 1.0 ? stone * 0.7 : vec3(0.016, 0.018, 0.024) * (0.6 + 0.8 * gr);
   float nose = step(0.03, hh) * step(hh, 0.065);
   spGlow += SPC * nose * (vSpS.z < 0.5 || vSpS.x < 0.5 ? 0.22 * clamp(1.3 - spDist / 60.0, 0.25, 1.0) : 1.0);
   spGlow += SPW * 0.02 * exp(-hh * 0.4) * step(1.0, vSpS.y);
@@ -7276,12 +7281,12 @@ void main() {
   if (vCamD < 2.2) discard;
   vec3 n = normalize(vN);
   float f = pow(1.0 - abs(dot(n, normalize(vV))), 2.0);
-  vec3 rim = vHue < 0.5 ? vec3(0.0, 0.75, 1.0) : vec3(1.0, 0.25, 0.5);
+  vec3 rim = vHue < 0.5 ? vec3(0.0, 0.75, 1.0) : vec3(0.25, 0.5, 1.0);   // s2-r4/B: reel blue (was pink)
   float f2 = pow(1.0 - abs(dot(n, normalize(vV))), 5.0);
   // r3/B: wet dark cloth, a thin saturated rim, cool sheen on top surfaces; ribbed glossy umbrellas
   vec3 R = reflect(-normalize(vV), n);
   float shn = pow(max(dot(R, vec3(0.0, 1.0, 0.0)), 0.0), 8.0) * max(n.y, 0.0);
-  vec3 col = vec3(0.012, 0.011, 0.016) * (0.7 + 0.6 * max(n.y, 0.0)) + rim * f2 * 0.42 + vec3(0.9, 0.6, 0.4) * max(n.y, 0.0) * 0.022 + vec3(0.35, 0.4, 0.6) * shn * 0.05;
+  vec3 col = vec3(0.012, 0.011, 0.016) * (0.7 + 0.6 * max(n.y, 0.0)) + rim * f2 * 0.15 +   /* s2-r4/B: rim 0.42 -> 0.15 (read as white outlines) */ vec3(0.9, 0.6, 0.4) * max(n.y, 0.0) * 0.022 + vec3(0.35, 0.4, 0.6) * shn * 0.05;
   if (vPart > 2.5 && vPart < 3.5) {
     col = vec3(0.016, 0.015, 0.022) + rim * f2 * 0.25 + vec3(0.55, 0.6, 0.85) * pow(max(dot(R, normalize(vec3(0.3, 1.0, 0.2))), 0.0), 16.0) * 0.12;
     col += rim * 0.05 * step(0.6, fract(vHue * 7.3));
@@ -9387,6 +9392,7 @@ varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec4 vLit; varying 
 ${GLSL_FOGF}
 ${GLSL_NOISE}
 void main(){
+  if (!gl_FrontFacing && dot(vV, vV) < 16.0) discard;   // s2-r4/B: camera inside a prop: don't fill the frame with its inner faces
   vec3 n = normalize(vN); vec3 V = normalize(vV);
   if (!gl_FrontFacing) n = -n;
   vec3 alb = vCol; float st = vLit.w; float back = 0.0;
@@ -9674,14 +9680,14 @@ void main(){
     float ang = atan(p.y, p.x);
     float edge = 0.62 + 0.22 * ldN(vec2(ang * 1.6 + vFx.y * 31.0, vFx.y * 7.0)) + 0.10 * ldN(p * 3.0 + vFx.y * 13.0);
     float d = edge - r;
-    float body = smoothstep(0.0, 0.05, d);
-    float rim = smoothstep(0.10, 0.0, abs(d - 0.04));
+    float body = smoothstep(0.0, 0.22, d);                       // s2-r4/B: soft spill edge, no hard neon outline
+    float rim = smoothstep(0.10, 0.0, abs(d - 0.04)) * 0.3;
     float sw = ldF(p * 2.4 + vec2(uTime * 0.07, -uTime * 0.05) + vFx.y * 5.0);
     vec2 bc = p * 6.0; vec2 bi = floor(bc);
     float bp = fract(uTime * (0.25 + 0.5 * ldH(bi + vFx.y)) + ldH(bi * 1.7));
     float bub = smoothstep(0.32 * bp + 0.04, 0.32 * bp, length(fract(bc) - 0.5)) * (1.0 - bp) * step(0.6, ldH(bi + 3.3));
     float halo = exp(-r * r * 2.6) * 0.35;
-    col = vCol * (body * (0.35 + 0.75 * sw) + rim * 0.9 + bub * body * 1.3 + halo) * (1.0 - smoothstep(0.8, 1.0, r));
+    col = vCol * (body * (0.25 + 0.6 * sw) + rim * 0.9 + bub * body * 1.0 + halo) * (1.0 - smoothstep(0.8, 1.0, r)) * 0.7;
   } else if (vFx.x < 1.5) {
     col = vCol * exp(-r * r * 3.2) * (1.0 - smoothstep(0.75, 1.0, r)) * (0.75 + 0.5 * ldN(vW.xz * 2.0));
   } else {
@@ -9841,7 +9847,7 @@ void main(){
     float sheen = pow(max(R.y, 0.0), 6.0) * smoothstep(0.2, 0.8, up);
     float lower = smoothstep(0.0, 0.55, vY);                                   // legs / hem darker
     col = vCol * (amb * 0.55 + vLitC * (0.10 + 0.42 * up)) * (0.55 + 0.45 * lower)
-        + rc * fr * 0.55 + vec3(0.30, 0.34, 0.48) * sheen * 0.05 + vLitC * pow(max(n.y, 0.0), 2.0) * 0.025;
+        + rc * fr * 0.16 + vec3(0.30, 0.34, 0.48) * sheen * 0.05 + vLitC * pow(max(n.y, 0.0), 2.0) * 0.025;   // s2-r4/B: rim 0.55 -> 0.16 (read as white outlines)
     // umbrella canopy (kit bit 5, above the hands): 8 ribs, wet specular, a few coloured / clear canopies
     if (abs(vBit.x - 5.0) < 0.5 && vY > 0.9) {
       vec2 cq = vLp.xz - vec2(0.09, 0.04);
@@ -9942,12 +9948,12 @@ void main(){
     vec3 glowC = mix(vec3(0.05, 0.75, 1.0), vec3(0.55, 0.25, 1.0), smoothstep(0.35, 0.7, ldN(p * 0.03 + 9.0)));
     float glow = smoothstep(0.38, 0.78, g) * pulse;
     vec3 base = mix(vec3(0.003, 0.012, 0.024), vec3(0.008, 0.045, 0.070), g);
-    base += glowC * glow * 0.20;                                           // light under the ice
+    base += glowC * glow * 0.12;                                           // light under the ice
     base += glowC * (l1d * 0.16 + l2d * 0.06) * (0.25 + glow);             // deep cracks catch it
     base += vec3(0.5, 0.75, 0.9) * smoothstep(0.78, 0.97, ldN((p - par * 0.9) * 1.7)) * 0.035 * near;  // trapped bubbles
     col = base;
     float brk = smoothstep(0.32, 0.62, ldN(p * 0.35 + 21.0)) * (0.6 + 0.4 * ldN(p * 2.1));   // r1/B: broken, irregular
-    col += vec3(0.55, 0.85, 1.0) * (l1 * 0.20 + l2 * 0.10) * brk;          // surface cracks
+    col += vec3(0.55, 0.85, 1.0) * (l1 * 0.07 + l2 * 0.035) * brk;        // surface cracks (s2-r4/B: low contrast, not vector strokes)
     float frost = smoothstep(-7.0, 0.0, d) * 0.55 + smoothstep(0.60, 0.80, snowN) * 0.7;
     frost = clamp(frost, 0.0, 1.0);
     vec3 snow = vec3(0.065, 0.085, 0.14) * (0.75 + 0.5 * ldN(p * 1.3)) + glowC * glow * 0.04;
@@ -9955,7 +9961,7 @@ void main(){
     vec2 nn = (vec2(ldN(p * 2.0), ldN(p * 2.0 + 17.0)) - 0.5) * 0.035;
     vec3 n = normalize(vec3(nn.x, 1.0, nn.y));
     col = mix(col, snow, frost * 0.8);
-    col += ldEnvRefl(vW, V, n, 0.74) * gloss * 0.5;
+    col += ldEnvRefl(vW, V, n, 0.74) * gloss * 0.22;   // s2-r4/B: was a uniform lavender sheet at grazing angles
     vec3 R = reflect(-V, n);
     col += vec3(0.75, 0.85, 1.0) * pow(max(dot(R, normalize(vec3(0.35, 0.5, 0.3))), 0.0), 260.0) * 1.2 * gloss;
     vec2 sg = vW.xz * 17.0; col += vec3(0.8, 0.9, 1.0) * step(0.99, ldH(floor(sg))) * smoothstep(0.35, 0.0, length(fract(sg) - 0.5)) * frost * 0.6 * near;
@@ -10730,7 +10736,7 @@ void main(){
             const [sx, sz] = W(u, s * 2.95);
             if (inBld(sx, sz, 1.7) || chance(0.07)) continue;
             nStalls++;
-            const ci = pick([1, 1, 1, 5, 3, 2]), lit = LC(ci, 0.3), litS = LC(ci, 0.30);
+            const ci = pick([1, 1, 1, 1, 1, 3, 2]), lit = LC(ci, 0.62), litS = LC(ci, 0.45);   // s2-r4/B: warm sodium stalls (reel full-08)
             const at = (du, y, v) => { const [x, z] = W(u + du, s * v); return [x, y, z]; };
             for (const du of [-1.25, 1.25]) {                    // posts
               let p = at(du, YG + 0.9, 2.05); put(B.box, p[0], p[1], p[2], 0.07, 1.8, 0.07, { ry: ry0, c: pick(WOOD), x: [...lit, 0] });
@@ -10752,7 +10758,11 @@ void main(){
             put(B.cyl, p[0], p[1] + 0.075, p[2], 0.2, 0.05, 0.2, { c: 0x15141a });
             put(B.box, p[0], p[1] + 0.27, p[2], 0.012, 0.36, 0.012, { c: 0x0a0a0c });
             halo(H, p[0], p[1], p[2], LAMP_COLS[ci], 1.1, 0.36);
-            { const g = at(lu, 0, 2.0); pool(g[0], g[2], LAMP_COLS[ci], 5.0, 0.03); }
+            { const g = at(lu, 0, 2.0); pool(g[0], g[2], LAMP_COLS[ci], 7.0, 0.085); }
+            // s2-r4/B: a warm-lit goods wall at the back of the stall (the reel's bright shop front) + its glow in the rain
+            { const q = at(0, YG + 1.02, 3.56); put(B.glow, q[0], q[1], q[2], 2.2, 0.62, 0.03, { c: LAMP_COLS[ci], x: [0, 37 + nStalls, 0, 0.28], ry: ry0 }); halo(H, q[0], q[1], q[2], LAMP_COLS[ci], 3.2, 0.14);
+              for (const sy of [0.82, 1.06, 1.3]) { const r = at(0, YG + sy, 3.5); put(B.box, r[0], r[1], r[2], 2.24, 0.035, 0.12, { ry: ry0, c: 0x141216 }); }   // shelf boards silhouetted against the lit back
+              for (const du of [-0.38, 0.4]) { const r = at(du, YG + 1.02, 3.5); put(B.box, r[0], r[1], r[2], 0.04, 0.64, 0.1, { ry: ry0, c: 0x141216 }); } }
             if (chance(0.6)) {                                   // neon tube on the front beam
               const nc = pick([NEON.pink, NEON.cyan, NEON.cyan, NEON.red, NEON.amber]);
               p = at(0, YG + 1.76, 2.0); put(B.glow, p[0], p[1], p[2], 2.3, 0.035, 0.035, Object.assign(GLOW(nc, 1.4, chance(0.25)), { ry: ry0 }));
@@ -10846,7 +10856,7 @@ void main(){
               const pr = rr(1.1, 2.6), px = x + (tip ? Math.sin(ry) * 0.55 : rr(-0.3, 0.3)), pz = z + (tip ? Math.cos(ry) * 0.55 : rr(-0.3, 0.3));
               put(B.decal, px, YG + 0.03, pz, pr, 1, pr, { ry: rr(0, 6), c: _c.copy(tc).multiplyScalar(0.55).clone(), x: [0, rnd(), 0, 0] });
               halo(H, px, YG + 0.3, pz, tc, pr * 1.1, 0.06);
-              if (!tip) { const da = rr(0, 6.28); put(B.glow, x + Math.cos(da) * (R + 0.006), y - 0.05, z + Math.sin(da) * (R + 0.006), 0.035, Hh * 0.75, 0.035, GLOW(tc, 1.4)); put(B.glow, x, y + Hh / 2 + 0.006, z, 0.2, 0.012, 0.16, Object.assign(GLOW(tc, 1.2), { ry: da })); }
+              if (!tip) { const da = rr(0, 6.28); put(B.glow, x + Math.cos(da) * (R + 0.006), y - 0.05, z + Math.sin(da) * (R + 0.006), 0.035, Hh * 0.75, 0.035, GLOW(tc, 1.4)); put(B.glow, x, y + Hh / 2 + 0.006, z, 0.13, 0.008, 0.09, Object.assign(GLOW(tc, 0.45), { ry: da })); }   // s2-r4/B: dim meniscus slit, not a lit tile
             }
           };
           for (const cu of [-8.5, -4.2, 0.2, 4.6, 8.8]) {
@@ -10962,7 +10972,11 @@ void main(){
             let nCry = 0;
             for (let k = 0; k < 44; k++) {                       // shore growths
               const th = (k / 44) * 6.283 + rr(-0.06, 0.06), r = shoreR(th) * rr(0.96, 1.07);
-              crystalAt(lake.x + Math.cos(th) * r, lake.z + Math.sin(th) * r, rr(1.6, 5.2) * (chance(0.14) ? 1.9 : 1), 0.25); nCry++;
+              // s2-r4/B: growths cluster in 4 uneven groups instead of a fence ringing the shore
+              const cd = Math.min(...[0.4, 1.9, 2.6, 4.7].map((a) => { const d = Math.abs(((th - a - lake.phase) % 6.283 + 6.283) % 6.283); return Math.min(d, 6.283 - d); }));
+              const sz = rr(1.6, 5.2) * (chance(0.14) ? 1.9 : 1);
+              if (cd > 0.32) continue;
+              crystalAt(lake.x + Math.cos(th) * r * (1 + (cd - 0.16) * 0.2), lake.z + Math.sin(th) * r * (1 + (cd - 0.16) * 0.2), sz * (1.15 - cd), 0.45); nCry++;
             }
             for (let k = 0; k < 4; k++) {                        // a few big fields
               const th = rr(0, 6.283), r0 = shoreR(th) * 1.0, fx = lake.x + Math.cos(th) * r0, fz = lake.z + Math.sin(th) * r0;
@@ -11848,15 +11862,16 @@ ${SPILL_GLSL}`)
       const UNIT = {
         box: new THREE.BoxGeometry(1, 1, 1).toNonIndexed(),
         cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1, true).toNonIndexed(),
-        cylC: new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, false).toNonIndexed(),
+        cylC: new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1, false).toNonIndexed(),   // s2-r4/B perf: 10 -> 7 sides
+        top: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.5, 0).toNonIndexed(),   // s2-r4/B: a flat strip (gutters) is 2 tris, not a 12-tri box
         cone: new THREE.CylinderGeometry(0.0, 0.5, 1, 10, 1, false).toNonIndexed(),
         sph: new THREE.SphereGeometry(0.5, 8, 6).toNonIndexed(),
         dish: new THREE.SphereGeometry(0.5, 12, 4, 0, Math.PI * 2, 0, 1.1).toNonIndexed(),
       };
       const TS = 72;
       let tiles = new Map();
-      const tileOf = (x, z) => {
-        const ix = Math.floor(x / TS), iz = Math.floor(z / TS), k = ix + ',' + iz;
+      const tileOf = (x, z, big) => {   // s2-r4/B: roof-kit parts get their own tile (a 'big' tile used to keep its whole street tile drawn to 900 m)
+        const ix = Math.floor(x / TS), iz = Math.floor(z / TS), k = ix + ',' + iz + (big ? 'B' : '');
         let t = tiles.get(k);
         if (!t) tiles.set(k, t = { p: [], n: [], c: [], e: [], cx: (ix + 0.5) * TS, cz: (iz + 0.5) * TS, big: false });
         return t;
@@ -11865,7 +11880,7 @@ ${SPILL_GLSL}`)
       const col = (hex, k) => new THREE.Color(hex).multiplyScalar(k === undefined ? 1 : k);
       let nPut = 0;
       function put(kind, x, y, z, sx, sy, sz, ry, c, em, wet, rx, rz, big) {
-        const t = tileOf(x, z), g = UNIT[kind], P = g.attributes.position.array, N = g.attributes.normal.array;
+        const t = tileOf(x, z, big), g = UNIT[kind], P = g.attributes.position.array, N = g.attributes.normal.array;
         if (big) t.big = true;
         _eu.set(rx || 0, ry || 0, rz || 0, 'YXZ'); _q.setFromEuler(_eu);
         _m4.compose(_p.set(x - t.cx, y, z - t.cz), _q, _s.set(sx, sy, sz)); _n3.getNormalMatrix(_m4);
@@ -12013,7 +12028,7 @@ ${SPILL_GLSL}`)
             const kx = alongZ ? cx + inward * 0.09 : cx, kz = alongZ ? cz : cz + inward * 0.09;
             put('box', kx, 0.085, kz, alongZ ? 0.18 : CELL, 0.17, alongZ ? CELL : 0.18, 0, C.kerb, 0, 0.25);
             const gx = alongZ ? cx - inward * 0.2 : cx, gz = alongZ ? cz : cz - inward * 0.2;
-            put('box', gx, 0.072, gz, alongZ ? 0.38 : CELL, 0.006, alongZ ? CELL : 0.38, 0, C.gutter, 0, 1);
+            put('top', gx, 0.072, gz, alongZ ? 0.38 : CELL, 0.006, alongZ ? CELL : 0.38, 0, C.gutter, 0, 1);
           });
           // bollards at the corners (some), with a reflective amber band
           for (const [cx, cz, sx, sz] of [[x0, z0, 1, 1], [x1, z0, -1, 1], [x0, z1, 1, -1], [x1, z1, -1, -1]]) {
@@ -12033,15 +12048,22 @@ ${SPILL_GLSL}`)
         let n = 0;
         for (const [cx, cy, cz, tx, tz] of OVERLOOKS) {
           // roof under (or just ahead of) the camera
+          // s2-r4/B: building heights moved since these spots were picked (the cameras ended up
+          // inside towers, roofKits = 0). Take the roof under the spot even when it is now above the
+          // camera, dress it, and publish a preset standing on it (the camera rides 3.4 m above).
           let best = null;
           for (const b of blds) {
             if (Math.abs(cx - b.x) > b.w / 2 + 6 || Math.abs(cz - b.z) > b.d / 2 + 6) continue;
-            const top = b.y0 + b.h; if (top > cy - 1.5 || top < cy - 14) continue;
-            if (!best || top > best.y0 + best.h) best = b;
+            const top = b.y0 + b.h; if (top > cy + 14 || top < cy - 14 || b.w < 9 || b.d < 9) continue;
+            if (!best || Math.abs(top - cy + 3) < Math.abs(best.y0 + best.h - cy + 3)) best = b;
           }
           if (!best) continue;
           n++;
           const top = best.y0 + best.h;
+          if (Array.isArray(window.__cityShots) && !window.__cityShots.some((v) => v.r4Kit === n)) {
+            const kx = Math.min(Math.max(cx, best.x - best.w / 2 + 1.5), best.x + best.w / 2 - 1.5), kz = Math.min(Math.max(cz, best.z - best.d / 2 + 1.5), best.z + best.d / 2 - 1.5);
+            window.__cityShots.push({ name: 'Rooftop kit overlook ' + n, pos: [kx, top + 3.4, kz], look: [tx, top + 6, tz], fov: 62, r4Kit: n });
+          }
           let dx = tx - cx, dz = tz - cz; const dl = Math.hypot(dx, dz); dx /= dl; dz /= dl;
           const px = -dz, pz = dx;                                     // right of the view direction
           const clampX = (x) => Math.min(Math.max(x, best.x - best.w / 2 + 0.8), best.x + best.w / 2 - 0.8);
@@ -12094,7 +12116,7 @@ ${SPILL_GLSL}`)
           g.computeBoundingSphere();
           const m = new THREE.Mesh(g, clutterMat); m.name = 'r3bClutter'; m.position.set(t.cx, 0, t.cz); m.updateMatrix(); m.matrixAutoUpdate = false;
           built.add(m); tris += t.p.length / 9;
-          if (window.__cityLOD) window.__cityLOD.register(m, { cull: t.big ? 900 : 150 });
+          if (window.__cityLOD) window.__cityLOD.register(m, { cull: t.big ? 900 : 110 });
         }
         api.stats.tiles = built.children.length; api.stats.parts = nPut; api.stats.tris = Math.round(tris);
         return true;
@@ -12282,10 +12304,19 @@ void main(){
   col += win;
   // vertical edge LEDs (pixel-width aware so they never vanish or alias), with occasional gaps
   if (vT.z > 0.5 && cyl < 0.5) {
-    float w = max(0.09, fwidth(e) * 1.2);
-    float led = (1.0 - smoothstep(w * 0.5, w, e)) * (0.09 / w) * step(0.18, fract(hy / 47.0 + seed));
+    float w = max(0.07, fwidth(e) * 1.0);
+    // s2-r4/B: broken LED runs, not full-height vector bars: segments of varying length with gaps,
+    // dim / dead / flickering pieces, per edge (the edge id comes from the face side)
+    float eid = floor(u / max(1.0, vS.x + vS.z) * 4.0) + (vL.x + vL.z > 0.0 ? 1.7 : 0.0);
+    float sl = 5.0 + 11.0 * rh(vec2(seed, eid + 3.0));
+    float si = floor(hy / sl + rh(vec2(eid, seed)) * 3.0);
+    float sf = fract(hy / sl + rh(vec2(eid, seed)) * 3.0);
+    float on = step(0.38, rh(vec2(si, eid + seed * 1.3))) * smoothstep(0.0, 0.08, sf) * (1.0 - smoothstep(0.62 + 0.3 * rh(vec2(si, eid + 9.0)), 0.97, sf));
+    float lv = 0.35 + 0.65 * rh(vec2(si + 4.0, eid + seed));
+    float fl = 1.0 - 0.85 * step(0.9, rh(vec2(si, eid + 21.0))) * step(0.55, fract(uTime * (3.0 + 9.0 * rh(vec2(si, 2.0))) + rh(vec2(si, 7.0))));
+    float led = (1.0 - smoothstep(w * 0.5, w, e)) * (0.07 / w) * on * lv * fl * step(0.0, 1.0);
     vec3 lc = vT.z < 1.5 ? vec3(0.12, 0.50, 1.0) : vec3(1.0, 0.08, 0.16);
-    col += lc * led * 3.2 * (1.0 - roof);
+    col += lc * led * 2.8 * (1.0 - roof) * (1.0 - smoothstep(140.0, 340.0, vW.y) * 0.8);
   }
   // crown: ring light on cylinders, roofline band on boxes
   if (vT.w > 0.5) {
@@ -12296,6 +12327,15 @@ void main(){
     col += rc * ring * 3.0 * (1.0 - roof);
   }
   if (roof > 0.5) col = vec3(0.006, 0.008, 0.012) + vec3(0.0, 0.01, 0.02) * rh(floor(vW.xz * 0.5));
+  // s2-r4/B: towers dissolve upward into a drifting blue fog ceiling (the reel never shows a sky;
+  // tops vanish). Banked noise so the ceiling is layered, not a flat gradient.
+  {
+    vec2 fq = vW.xz * 0.012 + vec2(uTime * 0.02, -uTime * 0.008) + vW.y * 0.01;
+    vec2 fi = floor(fq), ff = fract(fq); ff = ff * ff * (3.0 - 2.0 * ff);
+    float fnz = mix(mix(rh(fi), rh(fi + vec2(1.0, 0.0)), ff.x), mix(rh(fi + vec2(0.0, 1.0)), rh(fi + vec2(1.0, 1.0)), ff.x), ff.y);
+    float ceilK = smoothstep(95.0 + 50.0 * fnz, 290.0, vW.y) * (0.55 + 0.45 * fnz);
+    col = mix(col, vec3(0.012, 0.04, 0.075) * (0.8 + 0.5 * fnz), clamp(ceilK, 0.0, 0.88));
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -12416,12 +12456,15 @@ void main(){
   vec3 c = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
   float s = aM.z;
   c += vec3(sin(uTime * 0.045 + s * 6.0) * 9.0, sin(uTime * 0.07 + s * 3.0) * 1.5, cos(uTime * 0.038 + s * 4.0) * 9.0);
+  // s2-r4/B: banks advect with the wind (~1.5 m/s) and wrap with a fade, so the mist visibly travels
+  float wr = fract(s * 7.31 + uTime * (0.022 + 0.012 * fract(s * 5.0)) * (aM.w > 1.5 ? 0.6 : 1.0));
+  c += vec3(0.82, 0.0, 0.36) * (wr - 0.5) * (40.0 + aM.x * 0.4);
   vec3 irr = vec3(0.0);
   for (int i = 0; i < ${NL}; i++) {
     vec3 L = uR3LP[i].xyz - c; float d2 = dot(L, L); float r2 = uR3LP[i].w * uR3LP[i].w * 9.0 + aM.x * aM.x * 0.08;
     irr += uR3LC[i] * r2 / (r2 + d2);
   }
-  vIrr = irr; vUv = uv; vM = aM;
+  vIrr = irr; vUv = uv; vM = aM; vM.y *= sin(3.14159 * wr);
   vec4 mvPosition = viewMatrix * vec4(c, 1.0);
   vNear = smoothstep(4.0, 22.0, -mvPosition.z);
   float rot = s * 6.28 + uTime * 0.01 * (fract(s * 3.0) - 0.5);
@@ -12440,8 +12483,8 @@ float mn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 *
 void main(){
   vec2 p = vUv * 2.0 - 1.0;
   vec2 q = vUv * 2.2 + vM.z * 17.0;
-  float n = mn(q + vec2(uTime * 0.022, uTime * 0.009)) * 0.6 + mn(q * 2.3 - vec2(uTime * 0.031, -uTime * 0.017)) * 0.4;
-  n = mn(q * 1.3 + n * 1.8 + vec2(-uTime * 0.012, uTime * 0.02)) * 0.55 + n * 0.45;   // swirl (domain warp)
+  float n = mn(q + vec2(uTime * 0.07, uTime * 0.03)) * 0.6 + mn(q * 2.3 - vec2(uTime * 0.09, -uTime * 0.05)) * 0.4;
+  n = mn(q * 1.3 + n * 1.8 + vec2(-uTime * 0.04, uTime * 0.06)) * 0.55 + n * 0.45;   // s2-r4/B: ~3x faster swirl   // swirl (domain warp)
   float r = length(p) + (n - 0.5) * 0.55;                                              // ragged, never an ellipse
   float mask = 1.0 - smoothstep(0.05, 0.95, r);
   mask *= mask;
@@ -12471,7 +12514,7 @@ void main(){
           const x = gx + (r0 - 0.5) * 22, z = gz + (r1 - 0.5) * 22;
           if (r2 < 0.42 && !occ(x, z, 1.5)) L.push([x, 3 + r0 * 9, z, 26 + r1 * 22, 0.30 + 0.20 * r2, hh(x, z, 1), 1]);
           if (r1 < 0.30 && !occT(x, z, 2)) L.push([x + 7, 24 + r2 * 46, z - 5, 48 + r0 * 36, 0.24 + 0.12 * r1, hh(x, z, 2), 2]);
-          if (r0 < 0.16 && !occT(x, z, 4)) L.push([x - 5, 90 + r1 * 100, z + 6, 95 + r2 * 60, 0.20 + 0.10 * r0, hh(x, z, 3), 3]);
+          if (r0 < 0.34 && !occT(x, z, 4)) L.push([x - 5, 85 + r1 * 110, z + 6, 105 + r2 * 70, 0.22 + 0.12 * r0, hh(x, z, 3), 3]);   // s2-r4/B: ~2x the fog-ceiling banks
         }
         // denser low mist hugging the river + slum floor
         if (env && env.river && env.river.pts) {
@@ -12494,7 +12537,7 @@ void main(){
       // ── 3. small craft traffic ────────────────────────────────────────────
       const craftGeo = (() => {
         const g = new THREE.BufferGeometry(), pos = [], uv = [], part = [], idx = [];
-        for (let k = 0; k < 4; k++) {           // 0 streak, 1 head, 2 tail, 3 nav blink
+        for (let k = 0; k < 4; k++) {           // 0 streak, 1 head, 2 tail, 3 nav blink (s2-r4/B: a part-4 headlight ribbon read as a white fan of rays; dropped)
           const b = k * 4;
           for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { pos.push(0, 0, 0); uv.push(x, y); part.push(k); }
           idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -12522,17 +12565,20 @@ void main(){
   vPart = aPart; vUv = uv;
   float pxw = dist * uPx;                     // metres per pixel at this distance
   vec4 mvPosition;
-  if (aPart < 0.5) {                          // tail streak (billboarded ribbon behind the craft)
-    vec3 p0 = p - dir * 1.75, p1 = p0 - dir * aC.w;
+  if (aPart < 0.5 || aPart > 3.5) {           // tail streak / s2-r4/B forward headlight beam (billboarded ribbons)
+    float fw = aPart > 3.5 ? 1.0 : -1.0;
+    vec3 p0 = p + dir * 1.75 * fw, p1 = p0 + dir * fw * (aPart > 3.5 ? 16.0 : aC.w * 0.6);
     vec3 sd = normalize(cross(dir, V) + 1e-5);
-    float w = max(0.2, pxw * 2.2);
-    vec3 wp = mix(p0, p1, uv.x) + sd * (uv.y - 0.5) * w;
-    vCol = vec3(1.0, 0.12, 0.14) * 0.9 * fade * min(1.0, 0.2 / w + 0.35);
+    float w = aPart > 3.5 ? mix(0.5, 4.5, uv.x) : max(0.12, pxw * 1.4);
+    vec3 wp = mix(p0, p1, uv.x) + sd * (uv.y - 0.5) * w - (aPart > 3.5 ? vec3(0.0, uv.x * 2.0, 0.0) : vec3(0.0));
+    float nearK = 1.0 - smoothstep(60.0, 160.0, dist);          // streaks / beams only read up close; far craft are lamp pairs
+    vCol = aPart > 3.5 ? vec3(0.85, 0.9, 1.0) * 0.16 * fade * nearK * smoothstep(-0.6, 0.4, facing)
+                       : vec3(1.0, 0.12, 0.14) * 0.55 * fade * nearK * min(1.0, 0.2 / w + 0.35);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
     vec3 c = aPart < 1.5 ? p + dir * 1.6 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 1.72 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
     float sz = aPart < 1.5 ? 0.55 : aPart < 2.5 ? 0.45 : 0.22;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
-    float szp = max(sz, pxw * (aPart < 2.5 ? 5.5 : 3.0));
+    float szp = max(sz, pxw * (aPart < 2.5 ? 2.6 : 2.0));
     float k = sz * sz / (szp * szp) * 2.0 + 0.35;
     float blink = step(0.8, fract(uTime * 1.1 + aC.y * 13.0));
     vCol = aPart < 1.5 ? vec3(0.85, 0.92, 1.0) * (0.25 + 1.9 * smoothstep(-0.2, 0.8, facing))
@@ -12551,7 +12597,7 @@ varying vec2 vUv; varying float vPart; varying vec3 vCol;
 void main(){
   float a;
   float qy = (vUv.y - 0.5) * 3.2;   // (x*x, not pow(x, 2.0): pow of a negative base is undefined -> NaN pixels)
-  if (vPart < 0.5) a = pow(max(1.0 - vUv.x, 0.0), 1.6) * exp(-qy * qy);
+  if (vPart < 0.5 || vPart > 3.5) a = pow(max(1.0 - vUv.x, 0.0), 1.6) * exp(-qy * qy) * smoothstep(0.0, 0.08, vUv.x);
   else { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 10.0) + 0.18 * exp(-d * 2.5); }
   vec3 c = vCol * a;
 #ifdef USE_FOG
@@ -12681,10 +12727,11 @@ void main(){
             }
             cand.sort((p, q) => q.len - p.len);
             const chosen = [];
-            for (const k of cand) { if (chosen.length >= 4) break; if (chosen.some((o) => Math.abs(o.c - k.c) < 22)) continue; chosen.push(k); }
+            for (const k of cand) { if (chosen.length >= 2) break;   // s2-r4/B: was 4 corridors per axis (sky read as confetti)
+              if (chosen.some((o) => Math.abs(o.c - k.c) < 22)) continue; chosen.push(k); }
             chosen.forEach((cr, ci) => {
               nCorr++;
-              const n = 2 + Math.floor(hh(ci, ai, 32) * 3);
+              const n = 1 + Math.floor(hh(ci, ai, 32) * 2);
               for (let k = 0; k < n; k++) {
                 const dirn = (k + ci + ai) % 2 ? 1 : -1, off = (dirn > 0 ? 1.4 : -1.4) + (hh(ci, k, 33) - 0.5) * 0.6;
                 const y = alt + (hh(ci, k, 34) - 0.5) * 8;
@@ -12874,7 +12921,8 @@ void main(){
       api.rebuild = () => { try { build(); } catch (e) { console.warn('[reelB] build', e); } };
       if (Array.isArray(window.__cityShots)) window.__cityShots.push(
         { name: 'Reel: canyon look-down from a tower window (glass on)', pos: [71, 150, -260], look: [71, 0, -150], fov: 55, reelGlass: 'round' },
-        { name: 'Reel: monolith street canyon from 170 m', pos: [-60, 170, -23], look: [-170, 0, -23], fov: 55 });
+        { name: 'Reel: monolith street canyon from 170 m', pos: [-60, 170, -23], look: [-170, 0, -23], fov: 55 },
+        { name: 'Reel: street canyon look-up between megatowers (ref 2)', pos: [71, 1.7, -175], look: [71, 140, -118], fov: 62 });
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
         uT.value = t;
         const sz = renderer.getSize(new THREE.Vector2());
@@ -12894,6 +12942,426 @@ void main(){
       return api;
     })();
     // ========== END S2-R3/B REEL MODULE ==========
+    // ========== BEGIN S2-R4/B STREET-GLOW MODULE ==========
+    // Season-2 round-4 fixer B (street / skyway / slum vs the owner's reel):
+    //   * Street traffic river: every straight street run (read from the life-districts road mesh)
+    //     carries two lanes of small ground cars, analytic in the vertex shader (no per-frame CPU).
+    //     Warm head lamps, red tail lamps and a warm headlight pool on the wet road, so a camera
+    //     looking down a canyon sees the reel's amber/white traffic river and a street-level
+    //     camera sees moving traffic. Bodies: one InstancedMesh (~44 tris), lights: one additive.
+    //   * Street haze: one axis-billboarded haze card per street run (cyan, some amber), noise
+    //     scrolled along the street, so the canyon floor glows into the fog from any angle.
+    //   * Warm sodium pools: soft additive light-pool + haze sprites at street lamps / stall lamps.
+    // API: window.__cityR4B = { stats, rebuild() }
+    window.__cityR4B = (() => {
+      const api = { stats: {} };
+      const root = new THREE.Group(); root.name = 'r4b'; scene.add(root);
+      const uT = { value: 0 }, uPx = { value: 0.001 };
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const fogUni = (extra) => Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uPx }, extra || {});
+      const FOGF = `
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  c *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.55);
+  #else
+  c *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+#endif`;
+
+      // ── street runs from the road mesh ───────────────────────────────────
+      function streetRuns(roads) {
+        const g = roads.geometry, P = g.attributes.position.array, S = g.attributes.aSeg.array;
+        const lines = new Map();
+        for (let i = 0; i < P.length / 3; i += 6) {
+          let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+          for (let k = 0; k < 6; k++) { const x = P[(i + k) * 3], z = P[(i + k) * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+          const type = S[i * 4 + 2]; if (type > 1.5) continue;
+          const dx = x1 - x0, dz = z1 - z0;
+          if (type > 0.5) {   // junction: belongs to both crossing lines
+            for (const ax of ['z', 'x']) { const c = ax === 'z' ? (x0 + x1) / 2 : (z0 + z1) / 2, key = ax + Math.round(c * 2); if (!lines.has(key)) lines.set(key, { ax, c, w: ax === 'z' ? dx : dz, segs: [] }); lines.get(key).segs.push(ax === 'z' ? [z0, z1, 1] : [x0, x1, 1]); }
+            continue;
+          }
+          const ax = dz > dx ? 'z' : 'x';
+          const c = ax === 'z' ? (x0 + x1) / 2 : (z0 + z1) / 2, key = ax + Math.round(c * 2);
+          if (!lines.has(key)) lines.set(key, { ax, c, w: ax === 'z' ? dx : dz, segs: [] });
+          lines.get(key).segs.push(ax === 'z' ? [z0, z1, 0] : [x0, x1, 0]);
+        }
+        const runs = [];
+        for (const l of lines.values()) {
+          l.segs.sort((a, b) => a[0] - b[0]);
+          let cur = null;
+          const flush = () => { if (cur && cur.n >= 3 && cur.b - cur.a > 34) runs.push({ ax: l.ax, c: l.c, w: l.w, a: cur.a, b: cur.b }); cur = null; };
+          for (const s of l.segs) {
+            if (cur && s[0] - cur.b < 0.6) { cur.b = Math.max(cur.b, s[1]); if (!s[2]) cur.n++; }
+            else { flush(); cur = { a: s[0], b: s[1], n: s[2] ? 0 : 1 }; }
+          }
+          flush();
+        }
+        return runs;
+      }
+
+      // ── 1. ground traffic ────────────────────────────────────────────────
+      const PATH = `
+attribute vec3 aA; attribute vec3 aB; attribute vec4 aC;     // speed, phase, lane offset, kind
+uniform float uTime;
+void r4Path(out vec3 p, out vec3 dir, out vec3 sd, out float fade){
+  vec3 D = aB - aA; float L = length(D); dir = D / L;
+  float s = fract(aC.y + uTime * aC.x / L);
+  sd = vec3(-dir.z, 0.0, dir.x);
+  p = aA + D * s + sd * aC.z;
+  fade = smoothstep(0.0, 0.03, s) * (1.0 - smoothstep(0.97, 1.0, s));
+}`;
+      const carBodyGeo = (() => {
+        const parts = [];
+        const add = (g, part) => { g = g.index ? g.toNonIndexed() : g; if (g.attributes.uv) g.deleteAttribute('uv'); if (g.attributes.normal) g.deleteAttribute('normal'); g.computeVertexNormals(); g.setAttribute('aBp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(part), 1)); parts.push(g); };
+        // side-profile extrusion: low nose, raked screen, fastback roof, cut-under tail (a car silhouette, not a box)
+        const prof = [[-1.85, 0.26], [-1.88, 0.6], [-1.7, 0.74], [-1.05, 0.8], [-0.55, 1.2], [0.35, 1.22], [0.95, 0.83], [1.7, 0.72], [1.9, 0.52], [1.82, 0.26], [1.15, 0.24], [0.95, 0.42], [0.55, 0.42], [0.35, 0.24], [-0.75, 0.24], [-0.95, 0.42], [-1.35, 0.42], [-1.55, 0.24]];
+        const sh = new THREE.Shape(); prof.forEach(([x, y], i) => (i ? sh.lineTo(x, y) : sh.moveTo(x, y)));
+        const body = new THREE.ExtrudeGeometry(sh, { depth: 1.56, bevelEnabled: false }).translate(0, 0, -0.78);
+        { const P = body.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (y > 0.82) P.setZ(i, P.getZ(i) * 0.84); } }   // tumblehome on the greenhouse
+        add(body, 0);
+        for (const [wx, wz] of [[-1.15, -0.7], [-1.15, 0.7], [0.75, -0.7], [0.75, 0.7]]) add(new THREE.CylinderGeometry(0.31, 0.31, 0.22, 5, 1, true).rotateX(Math.PI / 2).translate(wx, 0.31, wz), 2);
+        const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), bp = new Float32Array(n); let o = 0;
+        for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); bp.set(g.attributes.aBp.array, o); o += g.attributes.position.count; }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(bp, 1));
+        return g;
+      })();
+      const carBodyMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `${PATH}
+attribute float aBp;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp; varying float vK;
+#include <fog_pars_vertex>
+void main(){
+  vec3 p, dir, sd; float fade; r4Path(p, dir, sd, fade);
+  float sc = aC.w > 0.8 ? 1.35 : 1.0;                 // vans / trucks
+  vec3 lp = position * vec3(sc, sc * (aC.w > 0.8 ? 1.25 : 1.0), 1.0) * fade;
+  vec3 wp = p + dir * lp.x + vec3(0.0, lp.y, 0.0) + sd * lp.z;
+  float dc = length(cameraPosition - p);   // per instance (a per-vertex cull split triangles into rays)
+  vN = dir * normal.x + vec3(0.0, normal.y, 0.0) + sd * normal.z; vW = wp; vLp = position; vBp = aBp; vK = aC.w;
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  if (dc > 180.0 || dc < 3.5) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp; varying float vK;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
+  float F = 0.05 + 0.95 * pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 4.0);
+  float up = n.y * 0.5 + 0.5;
+  vec3 paint = vK < 0.3 ? vec3(0.012, 0.013, 0.017) : vK < 0.55 ? vec3(0.05, 0.012, 0.014) : vK < 0.8 ? vec3(0.02, 0.03, 0.045) : vec3(0.035, 0.032, 0.03);
+  vec3 col = paint * (0.4 + 0.6 * up) + vec3(0.03, 0.08, 0.14) * F * (0.5 + up) + vec3(0.02, 0.05, 0.09) * pow(up, 8.0);
+  col += vec3(0.25, 0.32, 0.45) * 0.06 * step(abs(vLp.y - 0.7), 0.018) * step(0.5, abs(n.z));             // chrome waist line
+  col *= 0.75 + 0.25 * smoothstep(0.3, 0.8, vLp.y);
+  float glass = step(0.84, vLp.y) * step(vLp.y, 1.17) * step(-0.98, vLp.x) * step(vLp.x, 0.88) * (1.0 - step(0.9, abs(n.y)));
+  if (glass > 0.5) col = vec3(0.004, 0.008, 0.012) + vec3(0.05, 0.1, 0.17) * F + vec3(0.12, 0.07, 0.03) * 0.05;
+  if (vBp > 1.5) col = vec3(0.004, 0.004, 0.005);
+  // lamp lenses baked onto the body ends (bloom picks them up even when the sprites are tiny)
+  float front = step(1.76, vLp.x) * step(0.5, vLp.y) * step(vLp.y, 0.68) * step(0.38, abs(vLp.z));
+  float back = step(vLp.x, -1.8) * step(0.52, vLp.y) * step(vLp.y, 0.7) * step(0.3, abs(vLp.z));
+  col += vec3(1.0, 0.85, 0.6) * front * 2.2 + vec3(1.0, 0.05, 0.06) * back * 1.6;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      const carLightGeo = (() => {
+        const g = new THREE.BufferGeometry(), pos = [], uv = [], part = [], idx = [];
+        for (let k = 0; k < 6; k++) {   // 0,1 head lamps; 2,3 tail lamps; 4 headlight pool on the road; 5 red tail glow on the road
+          const b = k * 4;
+          for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { pos.push(0, 0, 0); uv.push(x, y); part.push(k); }
+          idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        }
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+        g.setIndex(idx); return g;
+      })();
+      const carLightMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `${PATH}
+attribute float aPart; uniform float uPx;
+varying vec2 vUv; varying float vPart; varying vec3 vCol;
+#include <fog_pars_vertex>
+void main(){
+  vec3 p, dir, sd; float fade; r4Path(p, dir, sd, fade);
+  float sc = aC.w > 0.8 ? 1.35 : 1.0;
+  vec3 toC = cameraPosition - p; float dist = length(toC); vec3 V = toC / dist;
+  float facing = dot(dir, V);
+  vPart = aPart; vUv = uv;
+  float pxw = dist * uPx;
+  vec4 mvPosition;
+  if (aPart > 3.5) {                                  // light pools on the wet road (ahead: warm, behind: red)
+    float fw = aPart < 4.5 ? 1.0 : -1.0;
+    float len = aPart < 4.5 ? 11.0 : 3.5;
+    vec3 a0 = p + dir * fw * 1.9 * sc;
+    float wd = mix(1.3, aPart < 4.5 ? 3.4 : 1.8, uv.x);
+    vec3 wp = a0 + dir * fw * uv.x * len + sd * (uv.y - 0.5) * wd + vec3(0.0, 0.06, 0.0);
+    vCol = (aPart < 4.5 ? vec3(1.0, 0.72, 0.42) * 0.36 : vec3(1.0, 0.06, 0.08) * 0.22) * fade;
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else {
+    float isHead = step(aPart, 1.5);
+    float side = mod(aPart, 2.0) < 0.5 ? -1.0 : 1.0;
+    vec3 c = p + dir * (isHead > 0.5 ? 1.86 : -1.86) * sc + sd * side * 0.55 + vec3(0.0, 0.62 * sc, 0.0);
+    float sz = isHead > 0.5 ? 0.26 : 0.2;
+    float szp = max(sz, pxw * 3.2);
+    float k = min(2.0, sz * sz / (szp * szp) * 2.0 + 0.45);
+    vCol = isHead > 0.5 ? vec3(1.0, 0.82, 0.56) * (0.35 + 1.8 * smoothstep(-0.3, 0.8, facing))
+                        : vec3(1.0, 0.07, 0.08) * (0.30 + 1.4 * smoothstep(-0.3, 0.8, -facing));
+    vCol *= fade * k;
+    mvPosition = viewMatrix * vec4(c, 1.0);
+    mvPosition.xy += (uv - 0.5) * szp * 2.0;
+  }
+  gl_Position = projectionMatrix * mvPosition;
+  if (dist > 520.0) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying float vPart; varying vec3 vCol;
+#include <fog_pars_fragment>
+void main(){
+  float a;
+  if (vPart > 3.5) { float q = (vUv.y - 0.5) * 2.0; a = (1.0 - vUv.x) * smoothstep(0.0, 0.15, vUv.x) * (1.0 - q * q); a *= a; }
+  else { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 9.0) + 0.2 * exp(-d * 2.5); }
+  vec3 c = vCol * a;
+  ${FOGF}
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+
+      // ── 2. street haze cards ─────────────────────────────────────────────
+      const hazeMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `
+attribute vec4 aH0;   // x, z, along-axis (0 x, 1 z), length
+attribute vec4 aH1;   // r, g, b, seed
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vL; varying float vNear; varying float vFlat;
+#include <fog_pars_vertex>
+void main(){
+  vec3 ax = aH0.z < 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 c = vec3(aH0.x, 0.0, aH0.y);
+  vec3 along = c + ax * (uv.x - 0.5) * aH0.w;
+  vec3 toC = cameraPosition - along;
+  vec3 sp = normalize(cross(ax, normalize(toC)));                            // spans the card, perpendicular to view
+  if (sp.y < 0.0) sp = -sp;
+  float H = 4.5;
+  vFlat = 1.0 - abs(sp.y);
+  float base = 0.5 * vFlat;                                      // vertical card: from the ground up; flat card: centred on the street
+  vec3 wp = along + sp * (uv.y - base) * H + vec3(0.0, 0.15, 0.0);
+  vUv = uv; vCol = aH1.rgb; vSeed = aH1.w; vL = aH0.w;
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  vNear = smoothstep(3.0, 14.0, -mvPosition.z);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vL; varying float vNear; varying float vFlat;
+#include <fog_pars_fragment>
+float hh2(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hh2(i), hh2(i + vec2(1.0, 0.0)), f.x), mix(hh2(i + vec2(0.0, 1.0)), hh2(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main(){
+  float yv = vUv.y, yf = abs(vUv.y - 0.5) * 2.0;
+  float pv = exp(-yv * 3.0) * smoothstep(0.0, 0.06, yv) * (1.0 - smoothstep(0.7, 1.0, yv));
+  float pf = exp(-yf * yf * 4.0) * (1.0 - smoothstep(0.7, 1.0, yf));
+  float prof = mix(pv, pf, smoothstep(0.3, 0.8, vFlat));
+  float y = mix(yv, yf, step(0.5, vFlat));
+  float ends = smoothstep(0.0, 12.0 / vL, vUv.x) * smoothstep(0.0, 12.0 / vL, 1.0 - vUv.x);
+  vec2 q = vec2(vUv.x * vL * 0.06 - uTime * 0.25, y * 1.4 + vSeed * 7.0);
+  float n = vn(q) * 0.6 + vn(q * 2.3 + vec2(uTime * 0.13, -uTime * 0.05)) * 0.4;
+  vec3 c = vCol * prof * ends * (0.35 + 1.1 * n * n) * vNear;
+  ${FOGF}
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+
+      // ── 3. wet-ground neon reflections (s2-r4/B) ─────────────────────────
+      // One streak per low sign / neon blade: a ground quad running from below the sign toward the
+      // camera, placed where a mirror reflection of the sign's lower..upper edge lands for the
+      // current eye height (D*h/(hc+h)), stretched and broken by ripple noise. Floors: street (y 0)
+      // or the top of the steampunk deck slab under the sign.
+      const streakMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16,
+        vertexShader: `
+attribute vec4 aS;    // x, floor y, z, half width
+attribute vec4 aS2;   // sign bottom h, sign top h (above floor), seed, -
+attribute vec3 aSC;
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vLen;
+#include <fog_pars_vertex>
+void main(){
+  vec3 B = vec3(aS.x, aS.y + 0.035, aS.z);
+  vec2 tc = cameraPosition.xz - B.xz; float D = max(length(tc), 0.5); vec2 dir = tc / D;
+  float hc = max(cameraPosition.y - aS.y, 0.3);
+  float s0 = D * aS2.x / (hc + aS2.x), s1 = min(D * 0.97, D * aS2.y / (hc + aS2.y) * 1.35 + 0.6);
+  vec2 sd = vec2(-dir.y, dir.x);
+  float s = mix(s0, s1, uv.y);
+  vec2 p = B.xz + dir * s + sd * (uv.x - 0.5) * 2.0 * aS.w * mix(1.0, 1.15, uv.y);
+  float dNear = D - s;   // ground distance from the camera to this end of the streak
+  vec3 wp = vec3(p.x, B.y, p.y);
+  vUv = uv; vSeed = aS2.z; vLen = s1 - s0;
+  float on = step(0.2, hc) * (1.0 - smoothstep(60.0, 110.0, D)) * step(aS.y - 0.5, cameraPosition.y);
+  vCol = aSC * on * smoothstep(2.0, 9.0, D - s1);   // no streak blobs right under the lens
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying float vSeed; varying float vLen;
+#include <fog_pars_fragment>
+float sh1(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sh1(i), sh1(i + vec2(1.0, 0.0)), f.x), mix(sh1(i + vec2(0.0, 1.0)), sh1(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main(){
+  float x = abs(vUv.x - 0.5) * 2.0;
+  float across = exp(-x * x * 5.0);
+  float along = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+  float rip = sn(vec2(vUv.x * 3.0 + vSeed * 9.0, vUv.y * vLen * 3.5 - uTime * 1.3)) * 0.6 + sn(vec2(vUv.x * 7.0, vUv.y * vLen * 9.0 + uTime * 0.7)) * 0.4;   // horizontal ripple bands break the vertical streak
+  float broken = smoothstep(0.25, 0.75, rip);
+  vec3 c = vCol * across * along * (0.25 + 0.95 * broken);
+  ${FOGF}
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+      let streakMesh = null;
+      function buildStreaks() {
+        if (streakMesh) { root.remove(streakMesh); streakMesh.geometry.dispose(); streakMesh = null; }
+        const decks = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), cc = new THREE.Color();
+        scene.traverse((o) => {
+          if (!o.isInstancedMesh || o.name !== 'spDecks') return;
+          o.updateWorldMatrix(true, false);
+          for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m4); m4.premultiply(o.matrixWorld); m4.decompose(v, q, sc); decks.push([v.x, v.y + sc.y / 2, v.z, sc.x / 2, sc.z / 2, q]); }
+        });
+        const seen = new Set(), S = [], S2 = [], SC = [];
+        scene.traverse((o) => {
+          if (!o.isInstancedMesh || !/^(ldSigns|spSigns|spNeon|bldSignBlades)$/.test(o.name)) return;
+          o.updateWorldMatrix(true, false);
+          for (let i = 0; i < o.count && S.length < 4 * 900; i++) {
+            o.getMatrixAt(i, m4); m4.premultiply(o.matrixWorld); m4.decompose(v, q, sc);
+            if (v.y < 1.2 || v.y > 26) continue;
+            const key = Math.round(v.x * 2) + ',' + Math.round(v.y * 2) + ',' + Math.round(v.z * 2);
+            if (seen.has(key)) continue; seen.add(key);
+            const w = Math.max(sc.x, sc.z), h = sc.y;
+            if (w < 0.25 && h < 0.25) continue;
+            let fy = 0;
+            for (const d of decks) {
+              if (d[1] > v.y - 0.3 || d[1] < fy) continue;
+              const e = new THREE.Euler().setFromQuaternion(d[5]); const ca = Math.cos(-e.y), sa = Math.sin(-e.y);
+              const lx = (v.x - d[0]) * ca - (v.z - d[2]) * sa, lz = (v.x - d[0]) * sa + (v.z - d[2]) * ca;
+              if (Math.abs(lx) < d[3] && Math.abs(lz) < d[4]) fy = d[1];
+            }
+            const hb = Math.max(0.05, v.y - h / 2 - fy), ht = v.y + h / 2 - fy;
+            if (o.instanceColor) o.getColorAt(i, cc); else cc.setRGB(0.25, 0.6, 1.0);
+            const mx = Math.max(cc.r, cc.g, cc.b, 1e-3); cc.multiplyScalar(1 / mx);
+            const k = 0.2 * Math.min(1.2, 0.5 + Math.sqrt(w * h) * 0.3);
+            S.push(v.x, fy, v.z, Math.min(0.9, Math.max(0.2, w * 0.3)));
+            S2.push(hb, ht, hh(v.x, v.z, 77), 0);
+            SC.push(cc.r * k, cc.g * k, cc.b * k);
+          }
+        });
+        const n = S.length / 4; if (!n) return;
+        const g = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
+        g.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(S), 4));
+        g.setAttribute('aS2', new THREE.InstancedBufferAttribute(new Float32Array(S2), 4));
+        g.setAttribute('aSC', new THREE.InstancedBufferAttribute(new Float32Array(SC), 3));
+        streakMesh = new THREE.InstancedMesh(g, streakMat, n); streakMesh.name = 'r4bNeonStreaks';
+        streakMesh.frustumCulled = false; streakMesh.renderOrder = 3; root.add(streakMesh);
+        api.stats.streaks = n; applyQ();
+      }
+
+      // ── build ────────────────────────────────────────────────────────────
+      let builtFor = null, lightMesh = null, bodyMesh = null, hazeMesh = null, nCars = 0, nHaze = 0;
+      function clear() { for (const o of [...root.children]) { root.remove(o); if (o.geometry && o.geometry !== carBodyGeo && o.geometry !== carLightGeo) o.geometry.dispose(); } }
+      function build(roads) {
+        clear();
+        const runs = streetRuns(roads);
+        const A = [], B = [], C = [];
+        const env = window.__cityscapeEnv, slum = env && env.slum;
+        for (const [ri, r] of runs.entries()) {
+          const L = r.b - r.a;
+          const mid = r.ax === 'z' ? [r.c, (r.a + r.b) / 2] : [(r.a + r.b) / 2, r.c];
+          if (slum && Math.hypot(mid[0] - slum.x, mid[1] - slum.z) < slum.r * 0.55) continue;     // slum lanes are footpaths
+          const lane = Math.min(0.85, r.w * 0.24);
+          for (const dirn of [1, -1]) {
+            const n = Math.max(1, Math.round(L / (32 + 30 * hh(ri, dirn, 3))));
+            for (let k = 0; k < n; k++) {
+              const p0 = r.ax === 'z' ? [r.c, 0, r.a + 1] : [r.a + 1, 0, r.c];
+              const p1 = r.ax === 'z' ? [r.c, 0, r.b - 1] : [r.b - 1, 0, r.c];
+              if (dirn > 0) { A.push(...p0); B.push(...p1); } else { A.push(...p1); B.push(...p0); }
+              const kind = hh(ri * 3 + k, dirn, 7);
+              C.push(7 + hh(ri, k, 5) * 7, (k + hh(ri, k + dirn, 6) * 0.6) / n, lane, kind);
+            }
+          }
+        }
+        nCars = C.length / 4;
+        const lg = carLightGeo.clone();
+        lg.setAttribute('aA', new THREE.InstancedBufferAttribute(new Float32Array(A), 3));
+        lg.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(B), 3));
+        lg.setAttribute('aC', new THREE.InstancedBufferAttribute(new Float32Array(C), 4));
+        lightMesh = new THREE.InstancedMesh(lg, carLightMat, Math.max(1, nCars)); lightMesh.count = nCars; lightMesh.name = 'r4bCarLights';
+        lightMesh.frustumCulled = false; lightMesh.renderOrder = 8; root.add(lightMesh);
+        const bg = carBodyGeo.clone();
+        for (const k of ['aA', 'aB', 'aC']) bg.setAttribute(k, lg.attributes[k]);
+        bodyMesh = new THREE.InstancedMesh(bg, carBodyMat, Math.max(1, nCars)); bodyMesh.count = nCars; bodyMesh.name = 'r4bCars';
+        bodyMesh.frustumCulled = false; root.add(bodyMesh);
+        // haze: one card per run (cyan mostly, warm where the traffic is dense / near markets)
+        const H0 = [], H1 = [];
+        for (const [ri, r] of runs.entries()) {
+          const L = r.b - r.a; if (L < 40) continue;
+          const x = r.ax === 'z' ? r.c : (r.a + r.b) / 2, z = r.ax === 'z' ? (r.a + r.b) / 2 : r.c;
+          if (hh(ri, 5, 9) > 0.45) continue;            // glowing streets are the exception, not a blanket (roads are ~11 m apart)
+          const warm = hh(ri, 2, 9) < 0.35;
+          const k = 0.30 + 0.35 * hh(ri, 3, 9);
+          const col = warm ? [0.95 * k, 0.55 * k, 0.24 * k] : [0.10 * k, 0.55 * k, 1.0 * k];
+          H0.push(x, z, r.ax === 'z' ? 1 : 0, L); H1.push(...col, hh(ri, 4, 9));
+        }
+        nHaze = H0.length / 4;
+        const hgq = new THREE.PlaneGeometry(1, 1, 1, 1);
+        hgq.setAttribute('aH0', new THREE.InstancedBufferAttribute(new Float32Array(H0), 4));
+        hgq.setAttribute('aH1', new THREE.InstancedBufferAttribute(new Float32Array(H1), 4));
+        hazeMesh = new THREE.InstancedMesh(hgq, hazeMat, Math.max(1, nHaze)); hazeMesh.count = nHaze; hazeMesh.name = 'r4bStreetHaze';
+        hazeMesh.frustumCulled = false; hazeMesh.renderOrder = 7; root.add(hazeMesh);
+        api.stats = { runs: runs.length, cars: nCars, haze: nHaze };
+        streakMesh = null; streakAt = uT.value + 4;   // signs / decks of the other modules settle first
+        applyQ();
+      }
+      function applyQ() {
+        const id = window.__cityLOD && window.__cityLOD.tier ? window.__cityLOD.tier : 'high';
+        const f = id === 'low' ? 0.4 : id === 'medium' ? 0.7 : 1;
+        if (lightMesh) lightMesh.count = Math.floor(nCars * f);
+        if (bodyMesh) { bodyMesh.count = Math.floor(nCars * f); bodyMesh.visible = id !== 'low'; }
+        if (hazeMesh) hazeMesh.visible = true;
+        if (streakMesh) streakMesh.visible = id !== 'low';
+      }
+      if (window.__cityLOD && window.__cityLOD.onQuality) window.__cityLOD.onQuality(() => applyQ());
+      api.rebuild = () => { builtFor = null; };
+      let lastTry = -10, streakAt = -1;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t;
+        const sz = renderer.getSize(new THREE.Vector2());
+        uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, sz.y);
+        if (streakAt > 0 && t > streakAt) { streakAt = -1; try { buildStreaks(); } catch (e) { console.warn('[r4B] streaks', e); } }
+        if (t - lastTry < 1.0) return;
+        lastTry = t;
+        const life = window.__cityscapeLife; if (!life || !life.root) return;
+        let roads = null; life.root.traverse((o) => { if (o.name === 'ldRoads') roads = o; });
+        if (roads && roads !== builtFor) { builtFor = roads; try { build(roads); } catch (e) { console.warn('[r4B] build', e); } }
+      });
+      return api;
+    })();
+    // ========== END S2-R4/B STREET-GLOW MODULE ==========
     window.__citySeed.ctx('terrain'); // production-tools: seeded RNG context
     // ========== BEGIN TERRAIN MODULE ==========
     // Natural terrain around the city: rolling hills at the outskirts, a main escarpment (layered
