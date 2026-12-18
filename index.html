@@ -20251,6 +20251,330 @@ void main() {
       return api;
     })();
     // ========== END SKYLINE DRESSING MODULE ==========
+    // ========== BEGIN TRAFFIC-RIVER MODULE ==========
+    // Warm amber traffic rivers deep in the street canyons (the reel's warm-vs-cool contrast).
+    // The S2-R4/B ground cars are one car per 30-60 m (scattered dashes from the air); this module
+    // lays a dense stream of light dots on the ARTERIAL street runs only, so from above a street
+    // reads as one continuous glowing line: amber / warm-white one way, red the other, over a soft
+    // warm glow pool on the wet road.
+    //   * Lanes: straight runs parsed from the life-districts road mesh ('ldRoads', same source as
+    //     S2-R4/B). The longest / widest runs are picked with a minimum spacing between parallel
+    //     picks, so the rivers stay distinct lines instead of a blanket.
+    //   * Lights: ONE InstancedMesh of screen-facing streaks, moved along the lane in the vertex
+    //     shader from a time uniform (no per-instance CPU work). Sub-pixel lights are widened to a
+    //     minimum pixel size so distant rivers stay continuous.
+    //   * Glow: ONE InstancedMesh of flat additive strips (one per street), amber on the head-lamp
+    //     side, red on the tail-lamp side, with travelling pulses.
+    //   * Mist: the volumetric mist's street light map is repainted warm along the rivers (data only).
+    //   * 2 draw calls total, both additive + fogged. Quality tiers thin the light count.
+    // API: window.__cityTrafficRiver = { enabled, stats, runs, root, rebuild() }
+    window.__cityTrafficRiver = (() => {
+      const TRAFFIC_RIVER_ON = true;          // master on/off switch for the whole module
+      // ── tunables ─────────────────────────────────────────────────────────
+      const TR = {
+        MAX_STREETS: 48,          // arterial runs that get a river
+        MIN_RUN_LEN: 70,          // m: shorter street runs are skipped
+        MIN_SPACING: 26,          // m: minimum gap between two parallel rivers
+        MAX_LIGHTS: 14000,        // hard cap on instances
+        LANES_PER_DIR: 2,
+        CAR_SPACING: 4.5,         // m between lights in a lane (smaller = more continuous)
+        GAP_CHANCE: 0.16,         // fraction of slots left empty (natural platoons)
+        SPEED: [8, 14],           // m/s, constant per lane so the spacing holds
+        LIGHT_LEN: 4.6,           // m: streak length along the lane
+        LIGHT_WIDTH: 1.7,         // m: streak width
+        MIN_PX: 2.1,              // minimum half-width on screen, in pixels
+        HEAD_GAIN: 5.0,           // amber / warm-white lane brightness (HDR: the night grade runs at 0.5 exposure)
+        TAIL_GAIN: 3.4,          // red lane brightness
+        // emitted deeper / redder than the target amber on purpose: the composite night grade desaturates
+        // non-blue, non-crimson hues by 42 % and tints x(0.66, 1.0, 0.92), which turns a true amber khaki
+        HEAD_AMBER: [1.0, 0.46, 0.10],
+        HEAD_WHITE: [1.0, 0.70, 0.36],
+        TAIL_RED: [1.0, 0.05, 0.03],
+        WHITE_MIX: 0.35,          // share of warm-white among the amber heads
+        NEAR_FADE: [14, 50],      // m: lights fade in over this camera distance (R4B cars own the close-up)
+        FAR_CULL: 1500,           // m
+        GLOW_GAIN: 0.55,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
+        GLOW_REST: 0.55,
+        HERO_STREETS: 5,          // the longest avenues: full-strength glow + mist light
+        GLOW_WIDTH: 2.1,          // glow strip width = road width x this
+        GLOW_MIN_WIDTH: 9,        // m
+        GLOW_COLOR: [1.0, 0.44, 0.10],
+        LIGHT_Y: 0.55, GLOW_Y: 0.16,   // above the road top; the glow clears the pavement (road + 0.07)
+        WARM_MIST: true,          // repaint the volumetric-mist street light map warm along the rivers (it is cyan there otherwise)
+        WARM_MIST_GAIN: 0.95,     // 0..1 light-map strength on hero avenues (x GLOW_REST elsewhere)
+        Q_LOW: 0.45, Q_MEDIUM: 0.72,   // light count factor per quality tier
+      };
+      const api = { enabled: TRAFFIC_RIVER_ON, stats: {}, runs: [], tunables: TR };
+      const root = new THREE.Group(); root.name = 'trafficRiver'; api.root = root;
+      if (!TRAFFIC_RIVER_ON) { api.rebuild = () => {}; return api; }
+      scene.add(root);
+      const uT = { value: 0 }, uPx = { value: 0.001 };
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const fogUni = (extra) => Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uPx }, extra || {});
+      const v3 = (a) => `vec3(${a.map((x) => x.toFixed(4)).join(', ')})`;
+      const FOGF = `
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  c *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.55);
+  #else
+  c *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+#endif`;
+
+      // ── street runs from the road mesh (straight quads + junctions merged into lines) ──
+      function streetRuns(roads) {
+        const g = roads.geometry, P = g.attributes.position.array, S = g.attributes.aSeg.array;
+        const lines = new Map();
+        const line = (ax, c, w, y) => { const key = ax + Math.round(c * 2); let l = lines.get(key); if (!l) { l = { ax, c, w, y, segs: [] }; lines.set(key, l); } return l; };
+        for (let i = 0; i < P.length / 3; i += 6) {
+          let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+          for (let k = 0; k < 6; k++) { const x = P[(i + k) * 3], z = P[(i + k) * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+          const type = S[i * 4 + 2], y = P[i * 3 + 1]; if (type > 1.5) continue;
+          const dx = x1 - x0, dz = z1 - z0;
+          if (type > 0.5) {   // junction: belongs to both crossing lines
+            line('z', (x0 + x1) / 2, dx, y).segs.push([z0, z1, 1]);
+            line('x', (z0 + z1) / 2, dz, y).segs.push([x0, x1, 1]);
+            continue;
+          }
+          if (dz > dx) line('z', (x0 + x1) / 2, dx, y).segs.push([z0, z1, 0]);
+          else line('x', (z0 + z1) / 2, dz, y).segs.push([x0, x1, 0]);
+        }
+        const runs = [];
+        for (const l of lines.values()) {
+          l.segs.sort((a, b) => a[0] - b[0]);
+          let cur = null;
+          const flush = () => { if (cur && cur.n >= 2 && cur.b - cur.a >= TR.MIN_RUN_LEN) runs.push({ ax: l.ax, c: l.c, w: l.w, y: l.y, a: cur.a, b: cur.b }); cur = null; };
+          for (const s of l.segs) {
+            if (cur && s[0] - cur.b < 0.6) { cur.b = Math.max(cur.b, s[1]); if (!s[2]) cur.n++; }
+            else { flush(); cur = { a: s[0], b: s[1], n: s[2] ? 0 : 1 }; }
+          }
+          flush();
+        }
+        return runs;
+      }
+      // arterials: longest x widest first, parallel picks kept MIN_SPACING apart
+      function pickArterials(runs) {
+        const env = window.__cityscapeEnv, slum = env && env.slum;
+        const cand = runs.filter((r) => {
+          if (!slum) return true;
+          const mx = r.ax === 'z' ? r.c : (r.a + r.b) / 2, mz = r.ax === 'z' ? (r.a + r.b) / 2 : r.c;
+          return Math.hypot(mx - slum.x, mz - slum.z) >= slum.r * 0.55;            // slum lanes are footpaths
+        }).sort((p, q) => (q.b - q.a) * (1 + q.w * 0.25) - (p.b - p.a) * (1 + p.w * 0.25));
+        const out = [];
+        for (const r of cand) {
+          if (out.length >= TR.MAX_STREETS) break;
+          if (out.some((o) => o.ax === r.ax && Math.abs(o.c - r.c) < TR.MIN_SPACING && Math.min(o.b, r.b) - Math.max(o.a, r.a) > 8)) continue;
+          out.push(r);
+        }
+        return out;
+      }
+
+      // ── 1. light dots ────────────────────────────────────────────────────
+      const lightMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+attribute vec3 aA; attribute vec3 aB; attribute vec4 aC;     // speed, phase, lane offset, (0|1 = head|tail lane) + seed
+uniform float uTime; uniform float uPx;
+varying vec2 vQ; varying vec3 vCol;
+#include <fog_pars_vertex>
+void main(){
+  vec3 D = aB - aA; float L = max(length(D), 1.0); vec3 dir = D / L;
+  float s = fract(aC.y + uTime * aC.x / L);
+  vec3 sd = vec3(-dir.z, 0.0, dir.x);
+  vec3 p = aA + D * s + sd * aC.z + vec3(0.0, ${TR.LIGHT_Y.toFixed(3)}, 0.0);
+  float fade = smoothstep(0.0, 0.035, s) * (1.0 - smoothstep(0.965, 1.0, s));
+  float tail = step(1.0, aC.w), seed = fract(aC.w);
+  float dist = length(cameraPosition - p);
+  fade *= smoothstep(${TR.NEAR_FADE[0].toFixed(1)}, ${TR.NEAR_FADE[1].toFixed(1)}, dist);
+  vec4 mvPosition = viewMatrix * vec4(p, 1.0);
+  // screen-facing streak, stretched along the lane's projected direction (end-on it becomes a round dot)
+  vec2 d2 = (viewMatrix * vec4(dir, 0.0)).xy; float l2 = length(d2);
+  vec2 u = l2 > 1e-4 ? d2 / l2 : vec2(1.0, 0.0);
+  float hw0 = ${(TR.LIGHT_WIDTH / 2).toFixed(3)};
+  float hw = max(hw0, dist * uPx * ${TR.MIN_PX.toFixed(2)});
+  float hl = max(${(TR.LIGHT_LEN / 2).toFixed(3)} * l2, hw);
+  vQ = uv * 2.0 - 1.0;
+  mvPosition.xy += u * vQ.x * hl + vec2(-u.y, u.x) * vQ.y * hw;
+  float k = max(0.4, hw0 / hw);                         // widened far lights keep most of their energy
+  vec3 head = mix(${v3(TR.HEAD_AMBER)}, ${v3(TR.HEAD_WHITE)}, step(${(1 - TR.WHITE_MIX).toFixed(3)}, fract(seed * 7.31))) * ${TR.HEAD_GAIN.toFixed(3)};
+  vec3 red = ${v3(TR.TAIL_RED)} * ${TR.TAIL_GAIN.toFixed(3)};
+  float tw = 0.82 + 0.18 * sin(uTime * (2.0 + seed * 5.0) + seed * 40.0);
+  vCol = mix(head, red, tail) * fade * k * tw * (0.7 + 0.6 * fract(seed * 3.17));
+  gl_Position = projectionMatrix * mvPosition;
+  if (dist > ${TR.FAR_CULL.toFixed(1)} || fade < 0.004) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec2 vQ; varying vec3 vCol;
+#include <fog_pars_fragment>
+void main(){
+  float d = dot(vQ, vQ);
+  float a = exp(-d * 6.5) + 0.22 * exp(-d * 2.2);
+  a *= 1.0 - smoothstep(0.8, 1.0, d);
+  vec3 c = vCol * a;
+  ${FOGF}
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+
+      // ── 2. glow strips (warm pool on the wet road) ───────────────────────
+      const glowMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24,
+        vertexShader: `
+attribute vec4 aG0;   // centre x, y, centre z, length
+attribute vec4 aG1;   // axis (0 = x, 1 = z), width, seed, gain
+varying vec2 vUv; varying vec4 vG; varying float vL; varying float vNear;
+#include <fog_pars_vertex>
+void main(){
+  vec3 ax = aG1.x < 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 sv = aG1.x < 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(-1.0, 0.0, 0.0);   // uv.y > 0.5 = the amber (head) lanes on both axes
+  vec3 c = vec3(aG0.x, aG0.y + ${TR.GLOW_Y.toFixed(3)}, aG0.z);
+  vec3 wp = c + ax * (uv.x - 0.5) * aG0.w + sv * (uv.y - 0.5) * aG1.y;
+  vUv = uv; vG = aG1; vL = aG0.w;
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  // a camera standing in the street sees the strip at a grazing angle right under the lens: damp it there
+  vNear = smoothstep(3.0, 20.0, -mvPosition.z) * mix(0.5, 1.0, smoothstep(6.0, 40.0, cameraPosition.y - aG0.y));
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec2 vUv; varying vec4 vG; varying float vL; varying float vNear;
+#include <fog_pars_fragment>
+void main(){
+  float q = (vUv.y - 0.5) * 2.0;
+  float across = exp(-q * q * 3.2) * (1.0 - smoothstep(0.75, 1.0, abs(q)));
+  float ends = smoothstep(0.0, 14.0 / vL, vUv.x) * smoothstep(0.0, 14.0 / vL, 1.0 - vUv.x);
+  float along = vUv.x * vL;
+  float side = smoothstep(-0.35, 0.35, q);                       // 0 = tail (red) lanes, 1 = head (amber) lanes
+  float ph = along * 0.14 - uTime * 1.5 * (side * 2.0 - 1.0) + vG.z * 31.0;
+  float pulse = 0.72 + 0.28 * sin(ph) + 0.14 * sin(ph * 2.7 + 1.3);
+  vec3 warm = ${v3(TR.GLOW_COLOR)};
+  vec3 col = mix(vec3(1.0, 0.16, 0.07) * 0.75, warm, 0.45 + 0.55 * side);
+  vec3 c = col * across * ends * pulse * vG.w * vNear;
+  ${FOGF}
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+
+      // ── build ────────────────────────────────────────────────────────────
+      let builtFor = null, lightMesh = null, glowMesh = null, nLights = 0;
+      function clear() { for (const o of [...root.children]) { root.remove(o); if (o.geometry) o.geometry.dispose(); } lightMesh = glowMesh = null; nLights = 0; }
+      function build(roads) {
+        clear();
+        const runs = pickArterials(streetRuns(roads));
+        api.runs = runs;
+        const recs = [];   // [sortKey, ax,ay,az, bx,by,bz, speed, phase, lane, kind]
+        const G0 = [], G1 = [];
+        for (const [ri, r] of runs.entries()) {
+          const L = r.b - r.a, y = r.y || 0;
+          const p0 = r.ax === 'z' ? [r.c, y, r.a + 1] : [r.a + 1, y, r.c];
+          const p1 = r.ax === 'z' ? [r.c, y, r.b - 1] : [r.b - 1, y, r.c];
+          for (const dirn of [1, -1]) {
+            const A = dirn > 0 ? p0 : p1, B = dirn > 0 ? p1 : p0;
+            for (let ln = 0; ln < TR.LANES_PER_DIR; ln++) {
+              const lane = Math.max(0.55, r.w * (0.13 + 0.42 * (ln + 0.5) / TR.LANES_PER_DIR * (TR.LANES_PER_DIR > 1 ? 1 : 0.4)));
+              const speed = TR.SPEED[0] + (TR.SPEED[1] - TR.SPEED[0]) * hh(ri, dirn + ln * 3, 5);
+              const n = Math.max(2, Math.round(L / TR.CAR_SPACING));
+              for (let k = 0; k < n; k++) {
+                if (hh(ri * 7 + k, dirn * 5 + ln, 11) < TR.GAP_CHANCE) continue;
+                const seed = hh(ri * 3 + k, dirn + ln * 2, 7) * 0.98;
+                recs.push([hh(ri + k * 0.37, dirn + ln, 13), A[0], A[1], A[2], B[0], B[1], B[2], speed,
+                  (k + (hh(ri, k + dirn * 9 + ln, 6) - 0.5) * 0.55) / n, lane + (hh(k, ri + ln, 17) - 0.5) * 0.3, (dirn > 0 ? 0 : 1) + seed]);
+              }
+            }
+          }
+          const x = r.ax === 'z' ? r.c : (r.a + r.b) / 2, z = r.ax === 'z' ? (r.a + r.b) / 2 : r.c;
+          G0.push(x, y, z, L);
+          r.hero = ri < TR.HERO_STREETS;                       // runs arrive sorted longest x widest first
+          G1.push(r.ax === 'z' ? 1 : 0, Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), hh(ri, 4, 9), TR.GLOW_GAIN * (r.hero ? 1 : TR.GLOW_REST) * (0.85 + 0.3 * hh(ri, 3, 9)));
+        }
+        if (!runs.length) { api.stats = { runs: 0, lights: 0 }; return; }
+        recs.sort((p, q) => p[0] - q[0]);                  // shuffled, so a lower quality tier thins every street evenly
+        if (recs.length > TR.MAX_LIGHTS) recs.length = TR.MAX_LIGHTS;
+        nLights = recs.length;
+        const A = new Float32Array(nLights * 3), B = new Float32Array(nLights * 3), C = new Float32Array(nLights * 4);
+        for (let i = 0; i < nLights; i++) { const r = recs[i]; A.set(r.slice(1, 4), i * 3); B.set(r.slice(4, 7), i * 3); C.set(r.slice(7, 11), i * 4); }
+        const lg = new THREE.PlaneGeometry(1, 1);
+        lg.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3));
+        lg.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3));
+        lg.setAttribute('aC', new THREE.InstancedBufferAttribute(C, 4));
+        lightMesh = new THREE.InstancedMesh(lg, lightMat, Math.max(1, nLights)); lightMesh.count = nLights; lightMesh.name = 'trafficRiverLights';
+        lightMesh.frustumCulled = false; lightMesh.renderOrder = 9; root.add(lightMesh);
+        const gg = new THREE.PlaneGeometry(1, 1);
+        gg.setAttribute('aG0', new THREE.InstancedBufferAttribute(new Float32Array(G0), 4));
+        gg.setAttribute('aG1', new THREE.InstancedBufferAttribute(new Float32Array(G1), 4));
+        glowMesh = new THREE.InstancedMesh(gg, glowMat, runs.length); glowMesh.name = 'trafficRiverGlow';
+        glowMesh.frustumCulled = false; glowMesh.renderOrder = 6; root.add(glowMesh);
+        api.stats = { runs: runs.length, lights: nLights, drawCalls: 2 };
+        applyQ();
+        warmMist();
+      }
+      // The volumetric mist in-scatters a street light map (window.__cityBloom.mist.lightMap, cyan on most
+      // streets). Along the rivers its texels are replaced by warm ones so the canyon haze glows amber
+      // there. Data only (no shader edits); the mist module's own rebuild wipes it, so warmMistCheck()
+      // watches one painted texel and repaints.
+      let mistMark = -1;
+      function warmMist() {
+        mistMark = -1;
+        if (!TR.WARM_MIST) return;
+        const B = window.__cityBloom, M = B && B.mist, lm = M && M.lightMap; if (!lm || !lm.image || !api.runs.length) return;
+        const N = lm.image.width, d = lm.image.data, ext = (M.mat && M.mat.uniforms.uLMExt && M.mat.uniforms.uLMExt.value) || 330;
+        const tex = (v) => (v + ext) / (2 * ext) * N - 0.5, R = 3;
+        for (const r of api.runs) {
+          const k = TR.WARM_MIST_GAIN * (r.hero ? 1 : TR.GLOW_REST), cT = tex(r.c);
+          const t0 = Math.max(0, Math.ceil(tex(r.a))), t1 = Math.min(N - 1, Math.floor(tex(r.b)));
+          for (let t = t0; t <= t1; t++) {
+            const e = Math.min(1, (t - t0 + 1) / 8, (t1 - t + 1) / 8);
+            for (let o = -R; o <= R; o++) {
+              const c = Math.round(cT) + o; if (c < 0 || c >= N) continue;
+              const dd = (c - cT), g = Math.exp(-dd * dd / (2 * 1.1 * 1.1)) * k * e;
+              const i = ((r.ax === 'z' ? t : c) * N + (r.ax === 'z' ? c : t)) * 4;       // row = z, column = x
+              const wr = 255 * g, wg = 125 * g, wb = 32 * g;
+              if (wr < d[i] * 0.5 && o) continue;                                         // keep a crossing street's core
+              d[i] = Math.max(wr, Math.min(d[i], wr)); d[i + 1] = wg; d[i + 2] = wb; d[i + 3] = r.ax === 'z' ? 255 : 0;
+              if (!o && mistMark < 0 && t > t0 + 10) mistMark = i;
+            }
+          }
+        }
+        if (mistMark >= 0) { d[mistMark] = 254; d[mistMark + 1] = 101; d[mistMark + 2] = 23; }
+        lm.needsUpdate = true;
+        api.stats.mistWarmed = true;
+      }
+      function warmMistCheck() {
+        if (!TR.WARM_MIST || !api.runs.length) return;
+        const B = window.__cityBloom, lm = B && B.mist && B.mist.lightMap; if (!lm || !lm.image) return;
+        const d = lm.image.data;
+        if (mistMark < 0 || d[mistMark] !== 254 || d[mistMark + 1] !== 101 || d[mistMark + 2] !== 23) warmMist();
+      }
+      function applyQ() {
+        const id = window.__cityLOD && window.__cityLOD.tier ? window.__cityLOD.tier : 'high';
+        const f = id === 'low' ? TR.Q_LOW : id === 'medium' ? TR.Q_MEDIUM : 1;
+        if (lightMesh) lightMesh.count = Math.max(1, Math.floor(nLights * f));
+      }
+      if (window.__cityLOD && window.__cityLOD.onQuality) window.__cityLOD.onQuality(() => applyQ());
+      api.rebuild = () => { builtFor = null; };
+      const _sz = new THREE.Vector2();
+      let lastTry = -10;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        root.visible = api.enabled !== false;
+        if (!root.visible) return;
+        uT.value = t;
+        renderer.getSize(_sz);
+        uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, _sz.y);
+        if (t - lastTry < 1.0 && t >= lastTry) return;
+        lastTry = t;
+        const life = window.__cityscapeLife; if (!life || !life.root) return;
+        let roads = null; life.root.traverse((o) => { if (o.name === 'ldRoads') roads = o; });
+        if (roads && roads !== builtFor) { builtFor = roads; try { build(roads); } catch (e) { console.warn('[trafficRiver] build', e); } }
+        else { try { warmMistCheck(); } catch (e) { console.warn('[trafficRiver] mist', e); } }
+      });
+      return api;
+    })();
+    // ========== END TRAFFIC-RIVER MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
     // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
     // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
