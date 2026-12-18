@@ -36,7 +36,13 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.59)
+## Current State (v0.60)
+
+- **Round 4 merge (fixers A+B):**
+  - **Fog / sky-weather FX:** volumetric height fog is denser and distance fog thins with altitude. Mist drifts and swirls faster. Tower crowns dissolve into fog. There is a canyon-floor glow fog layer and a drifting cyan street pool, hottest downtown. Fog darkens near the camera and turns to a cyan haze in the distance, with a warm haze toward the sun (`fogSunset`). A filmic toe crushes blacks in the grade. Mega towers have fewer, clustered lit windows, and their upper floors and roofs are darker and desaturated.
+  - **Street glow (`window.__cityR4B`):** about 830 shader-animated ground cars with full bodies on 193 street runs, head and tail sprites with road light pools, 78 volumetric street-haze cards, and up to 900 wet neon reflection streaks. Each quality tier has its own budget, and it rebuilds when roads change. The reel module now has fewer sky craft (about 30) on 2 corridors per axis, the headlight fan is gone, mist drifts faster, and there is a high mist layer between y 85 and 195.
+
+### Previous (v0.59)
 
 - **Realism artist, round 3 (reel materials):**
   - **Colossal towers:** one shared 1.5 m x 3.6 m curtain-wall grid for mullions, spandrels and windows (they were on two mismatched grids). Each tower now has per-bay glass variation, mechanical floors every 9-15 storeys (louvres plus a ledge that catches blue rim light), rain-wet streaks across the reflection, and lit panes that are small offices: ceiling luminaire line, falloff, blinds and desks. Lit panes cluster in pockets instead of a uniform scatter. Also fixed a per-pixel "TV static" in every pane. The cause was a sin hash of an interpolated seed; it is now snapped and uses a sin-free hash.
