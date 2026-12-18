@@ -5010,14 +5010,14 @@ void main() {
       }
 
       // ─── Per-frame ────────────────────────────────────────────────────
-      const _fc = new THREE.Color();
+      const _fc = new THREE.Color(), _dirty = new Set();
       function update(t) {
         waterMat.uniforms.uTime.value = t;
         wispMat.uniforms.uTime.value = t;
         crystalMat.uniforms.uTime.value = t;
         poolMat.uniforms.uTime.value = t;
         veilMat.uniforms.uTime.value = t;
-        const dirty = new Set();
+        const dirty = _dirty; dirty.clear();   // perf: reused set
         for (const f of flicker) {
           const s = Math.sin(t * f.rate + f.phase) + Math.sin(t * f.rate * 2.7 + f.phase * 1.3);
           const k = s > 1.6 ? 0.15 : (s < -1.75 ? 0.4 : 1);
@@ -6438,6 +6438,10 @@ float adLED(vec2 uv, float asp, float n){
       const _p = new THREE.Vector3(), _p2 = new THREE.Vector3(), _f = new THREE.Vector3(), _sd = new THREE.Vector3();
       const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(1, 1, 1);
       const _db = new THREE.Vector2();
+      // perf: scratch objects for update() (no per-frame closures / arrays / clones)
+      const _ah = new THREE.Vector3(), _bl = [0, 0, 0];
+      const loc = (x, y, z) => _sd.set(x, y, z).applyQuaternion(_q).add(_p);
+      const blk = (a, b, c) => { _bl[0] = a; _bl[1] = b; _bl[2] = c; return _bl; };
       let tFrozen = null;
 
       function update(tNow) {
@@ -6455,7 +6459,7 @@ float adLED(vec2 uv, float asp, float n){
           _f.subVectors(_p2, _p).normalize();
           const yaw = Math.atan2(_f.x, _f.z);
           // bank into turns: compare heading a little ahead
-          carPos(c, t + 0.6, _p2); const ahead = _p2.clone(); carPos(c, t + 0.65, _p2);
+          carPos(c, t + 0.6, _p2); const ahead = _ah.copy(_p2); carPos(c, t + 0.65, _p2);
           const yaw2 = Math.atan2(_p2.x - ahead.x, _p2.z - ahead.z);
           let dy = yaw2 - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
           _q.setFromEuler(_e.set(-_f.y * 0.5, yaw, THREE.MathUtils.clamp(-dy * 2.5, -0.45, 0.45), 'YXZ'));
@@ -6464,15 +6468,14 @@ float adLED(vec2 uv, float asp, float n){
           _m.compose(_sd.copy(_p).setY(_p.y - 0.42), _q, _s.set(4.4, 1, 7.5));
           underMesh.setMatrixAt(i, _m);
           // lights: 2 head, 2 tail, under-halo, nav blink, roof strobe
-          const loc = (x, y, z) => _sd.set(x, y, z).applyQuaternion(_q).add(_p);
           let v;
           v = loc(0.55, 0.05, 2.35); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 1.6, null);
           v = loc(-0.55, 0.05, 2.35); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 1.6, null);
           v = loc(0.6, 0.05, -2.35); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.3, null);
           v = loc(-0.6, 0.05, -2.35); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.3, null);
           v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 7.0, null);
-          v = loc(1.25, 0, -0.4); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, [0.9, c.navPhase, 0.25]);
-          v = loc(0, 0.8, -0.4); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, [1.2, c.navPhase + 0.5, 0.12]);
+          v = loc(1.25, 0, -0.4); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, blk(0.9, c.navPhase, 0.25));
+          v = loc(0, 0.8, -0.4); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
           // twin trail ribbons from the tail lights, sampled back along the analytic path
           for (let side = 0; side < 2; side++) {
             const r = i * 2 + side;
@@ -6491,7 +6494,8 @@ float adLED(vec2 uv, float asp, float n){
               const a = Math.pow(fade, 1.4) * 1.3;
               const mix = (1 - fade) * 0.25;                      // s2-r3/B: stays tail-light red
               const cr = PAL.red.r * (1 - mix) + c.col.r * mix, cg = PAL.red.g * (1 - mix) + c.col.g * mix, cb = PAL.red.b * (1 - mix) + c.col.b * mix;
-              rc.set([cr, cg, cb, a, cr, cg, cb, a], o * 4);
+              const o4 = o * 4;
+              rc[o4] = cr; rc[o4 + 1] = cg; rc[o4 + 2] = cb; rc[o4 + 3] = a; rc[o4 + 4] = cr; rc[o4 + 5] = cg; rc[o4 + 6] = cb; rc[o4 + 7] = a;
             }
           }
         });
@@ -6516,7 +6520,7 @@ float adLED(vec2 uv, float asp, float n){
           _m.compose(_p.set(x, 0.02, z), _q, _s.set(1, 0.95 * sc, tl));
           wallMesh.setMatrixAt(i, _m);
           const fx = Math.sin(yaw), fz = Math.cos(yaw);
-          b.now = { x, z, fx, fz, u };
+          const bn = b.now || (b.now = {}); bn.x = x; bn.z = z; bn.fx = fx; bn.fz = fz; bn.u = u;
           _m.compose(_p.set(x + fx * 4, 0.04, z + fz * 4), _q, _s.set(3.6 * sc, 1, tl + 6));
           spillMesh.setMatrixAt(i, _m);
           setPt(bikeLights, i * 3, x + fx * 1.0, 1.05, z + fz * 1.0, PAL.head, 0.9 * sc, null);
@@ -13217,7 +13221,7 @@ void main(){
         { name: 'Reel: street canyon look-up between megatowers (ref 2)', pos: [71, 1.7, -175], look: [71, 140, -118], fov: 62 });
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
         uT.value = t;
-        const sz = renderer.getSize(new THREE.Vector2());
+        const sz = renderer.getSize(window.__citySz2 || (window.__citySz2 = new THREE.Vector2()));   // perf: shared scratch
         uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, sz.y);
         glassMat.uniforms.uAsp.value = sz.x / Math.max(1, sz.y);
         const L = window.__cityLights, lg = L ? L.gen : -1;
@@ -13875,7 +13879,7 @@ void main(){
         const tt = api.freezeT != null ? api.freezeT : t;   // debug: hold the ground traffic for close-up stills
         uT.value = tt;
         pickHeroes(tt);
-        const sz = renderer.getSize(new THREE.Vector2());
+        const sz = renderer.getSize(window.__citySz2 || (window.__citySz2 = new THREE.Vector2()));   // perf: shared scratch
         uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, sz.y);
         if (streakAt > 0 && t > streakAt) { streakAt = -1; try { buildStreaks(); } catch (e) { console.warn('[r4B] streaks', e); } }
         if (t - lastTry < 1.0) return;
