@@ -36,7 +36,19 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.67)
+## Current State (v0.68)
+
+- **Season 2 wrap-up: six side branches merged** (each built by a separate agent in its own worktree, then smoke-tested together: no page errors, and screenshots compared with v0.67 at the aerial, clock tower and market cameras):
+  - **Amber traffic river** (TRAFFIC-RIVER module, `window.__cityTrafficRiver`): 35 arterial street runs, 3,909 light dots in 2 draw calls, amber / warm-white one way and red the other, plus a warmed street mist. From the air the street grid now reads as glowing warm lines under the blue fog, the warm-against-cool contrast of the reel
+  - **Realistic clock tower**: the cartoon gear tower is replaced by a masonry tower with lancet windows, cream dials and a slate spire (merged mesh, 3 draw calls near and 2 far). The hands follow real time (10:08 in capture), and `window.__cityClockTime` sets them
+  - **Magenta balcony pocket scene** (`window.__cityScenes.magentaBalcony`, from the owner's second reference video): a red-lit terrace with a figure in a satin gown over a magenta / purple neon city. It lives far outside the map and stays hidden until `enter()`; cameras `floorRise`, `overShoulder`, `wideLedge`. Leaving the scene (`exit()`) returns the main city unchanged, within animation noise
+  - **Render efficiency** (CPU only): sky-car trail, sprawl-filter and fog-uniform caching, and no matrix updates for parked facade boxes. Draw calls and triangles are unchanged, with pixel differences within noise
+  - **Texture detail**: shader-only grain for facades, roofs, roads and sidewalks. At night it mostly shows on the roads; brightness changes by under 2%
+  - **Safe fixes**: billboards no longer show mirrored glyphs from behind, there is a NaN guard in the river cell mask, and HANDOFF section 12 covers Season 2
+- **Not merged**: the terrace market branch (`worktree-agent-af7d803c48bc64570`). It had good layout and string lights, but the crowd read as grey pole mannequins and blank boards blocked the aisle camera. It is kept on its branch for season 3
+- `docs/handoff/season3-plan.md`: the season 3 plan (gaps against the reel, in priority order); `docs/handoff/refs/`: contact sheets of the reference reels; `docs/handoff/workflow-season2.js`: the season 2 agent workflow
+
+## Previous State (v0.67)
 
 - **Cinematic shots gallery, reel pass**: 47 candidate frames rendered at 1920x1080 through `window.__cityCam` (cinema mode, High tier), scored for composition and mood and compared side by side with the owner's reel frames. The top 10 were re-rendered at 2x (3840x2160) into `shots/`, and their camera setups replace the first ten entries of `window.__cityShots` (Shots menu). The new set favours the reel's look: deep look-down canyons between megatowers, rain on a window, and the jellyfish hologram in fog
 - Renderer cost at these cameras on the High tier: about 290 to 370 draw calls and 1.4M to 2.1M triangles (dense skyline views are above the 300-call / 1.5M-triangle iPad target)
