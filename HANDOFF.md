@@ -1,5 +1,7 @@
 # Cityscape — Handoff (state as of v0.45, 2026-12-11 05:30 UTC)
 
+> **Update 2026-12-18:** sections 1-11 describe the state at v0.45. `main` has since reached **v0.67**; see **section 12, Season 2 (Dec 18)** at the end for what changed, the scores, and what is still open.
+
 ## 1. TL;DR
 
 - **What this is:** a single-file Three.js (r166) procedural city in `index.html`, no build step, targeting iPad Safari. It's being turned into a **misty steampunk / cyberpunk night city** that the owner will use as a **backdrop for VFX and video production**.
@@ -131,7 +133,7 @@ Planned approach (in the workflow's Video phase):
 - **Review:** two operators render 5 clips each in parallel and check contact sheets and frames (up to 2 retakes). An editor rates every clip and re-renders anything below 7/10.
 - **Output:** `clips/` (git-ignored, large files) plus `clips/README.md`, a README section, and adding the clips to the gallery artifact.
 
-### Inspiration from the owner (added 2026-12-13, not yet acted on)
+### Inspiration from the owner (added 2026-12-13; acted on in season 2, see section 12)
 
 - Instagram reel: https://www.instagram.com/reel/Dgc-bDGNRfy/?avpt=MWc4dWprbzYyZGRycw==. The owner flagged it as inspiration for the next round of clips and look. It can't be fetched from the cloud container (Instagram needs a login), so ask the owner what to take from it (shot style, motion, colour, subject) before using it as a brief.
 
@@ -202,3 +204,80 @@ Planned approach (in the workflow's Video phase):
 | `playwright-example.mjs` | Working screenshot script with the three.js CDN route-to-local workaround. |
 | `sync_shots.py` | Screenshot → chronological folder + gallery-chunk builder. |
 | `dryrun.js` | Stub-agent dry run for the workflow script. |
+
+## 12. Season 2 (Dec 18)
+
+### Goal: match the owner's reference reel
+
+On 2026-12-18 the owner uploaded the Instagram reel from section 9 as a video (720x1280, 15.5 s) and said: *"you can modify the styling of the city to be closer to this. blue and purple mist are ok"*. From then on the reel overrides the earlier palette notes, and reviewers score against both the original reference images and the reel, with the reel winning where they conflict.
+
+What the reel looks like (the director's read; the full text is in `director-notes.md`, 08:05 UTC entry):
+
+- **Low-key and dark.** Most of every frame is near-black blue. Light is scarce.
+- **Palette:** deep blue, cyan and teal, with small crimson accents (signs, aircraft beacons) and a few warm sodium pinpoints at street level. Purple only as a mist tint.
+- **Atmosphere:** thick cyan-blue haze between towers, lights blooming into it, rain everywhere including rain on a foreground window.
+- **Architecture:** massive dark towers with sparse tiny windows, thin blue edge LEDs, red beacons, skybridges, and look-down views into a lit canyon.
+- **Signage:** Japanese katakana and kanji neon, a few big screens, and a huge blue jellyfish hologram. Invented content only; no real brands.
+- **Framing and camera:** often from inside looking out through a rain-streaked window, or from a balcony. Slow drifting moves, shallow depth of field.
+
+### Rounds and scores
+
+Each round ran five region reviewers, two fixers (A: skyline, sky, weather and the global grade; B: street, skyway, slum and river) and a realism pass. Scores are out of 10, in the order skyline / sky / street / skyway / slum-river.
+
+| Round | Skyline | Sky | Street | Skyway | Slum-river |
+|---|---|---|---|---|---|
+| r3 (first reel-based) | 4 | 3.5 | 3.5 | 3.5 | 3.5 |
+| r4 | 4.5 | 4.5 | 4 | 3.5 | 4 |
+| r5 | 4.5 | 4.5 | 4 | 4 | 4 |
+| r6 (last) | 5 | 4.5 | 4 | 4.5 | 3.5 |
+
+Scores rose slowly and never passed 5. The slum-river region went backwards in r6.
+
+### Versions v0.58 to v0.67
+
+| Version | What landed |
+|---|---|
+| v0.58 | Round 3 fixers: reel grade, volumetric mist, palette remap, colossal towers, flying cars, rain on glass. |
+| v0.59 | Realism r3: reel tower skin, modular neon and LED strips, craft bodies, smoky crystals. |
+| v0.60 | Round 4 fixers: fog and sky-weather FX, street-glow ground cars, haze, wet streaks. |
+| v0.61 | Realism r4: reel jellyfish, real-glyph screens, physical neon blades, through-glass tower lights, sprawl and roof materials. |
+| v0.62 | Round 5 fixers: megatower rings replace the mountains, volumetric canyon glow, fog ceiling, craft hulls, sign halos, street fog banks. |
+| v0.63 | Realism r5: hero ground cars, varied lit pedestrians, monolith micro-pane windows, brass gear edges, quartz ice crystals. |
+| v0.64 | Round 6 fixers: volumetric mist pass, rain on glass, sunset grade, moon, upright signs, palms, camera guard, water and ice reflections. |
+| v0.65 | Realism r6: mounted monolith gears, corrugated shack sheen, lit viaduct soffits, wet near facades. |
+| v0.66 | Performance: LOD audit 2, texture value-noise for mist cards and fog banks, decimated street lamp levels. |
+| v0.67 | Cinematic shots gallery (10 final stills at 4K). |
+
+Summaries are taken from the commit subjects. The video phase (10 clips, 3 of them vertical 9:16) was still capturing when this section was written; three 1920x1080 clips existed at 19:59 UTC and no vertical ones.
+
+### Recurring gaps that were never fully fixed
+
+These came up in several director reads and were still open at the end of r6:
+
+- **Warm canyon floor.** The reel's street is a coherent amber light river. Ours got amber only in r6, and it reads as scattered diagonal dashes, not continuous lanes of traffic along the street axes.
+- **Flat facades.** Towers are still clean dark slabs with sparse dot windows. The reel has dense micro-window fields, floor bands, balconies, grime, AC units and cable runs.
+- **Long flat neon bars** on canyon facades read as vector graphics. Asked for twice (09:15, 11:13); check they are gone.
+- **Fog balance.** Twice the fog fixes went too far and flattened the frame (13:51, 15:24). Keep the foreground crisp and fog only the far layers. Emissive signs must cut through the haze.
+- **Soft glow.** The reel's lights bleed into haze with depth-of-field softness. Ours are still sharper.
+- **Signs.** All similar in size and brightness. Each frame wants one hero sign and some broken or flickering ones. Some signs rendered mirrored from behind (16:27); the billboard shader was fixed after v0.67, and any new sign material must handle its back face.
+- **Empty, boxy streets.** Few cars and people at street level, little clutter. People still read as mannequins.
+- **Rooftop market.** A dark empty plaza, where the reel has warm, crowded, brightly lit stalls close to the camera.
+- **Slum rooftops** are flat-shaded boxes, and the **ice lake** reads as an empty plane.
+- **The gear silhouette** in front of the tower reads as a black cut-out.
+- **Floating orbs and red lines in the sky** read as particles or debug lines, not craft.
+- **Terrain.** The mountain ring and the orange horizon are not in the reel; the horizon should be towers in fog.
+- **Blacks.** Keep them near RGB (2, 6, 12); r6 lifted them slightly grey-purple.
+
+### Second inspiration video: the magenta balcony (added 2026-12-18, not yet built into the main scenes)
+
+The owner uploaded a second reference video late on Dec 18 and asked for that scene to be created in one part of the city *"without messing up the existing scenes"*. The frames are in the session scratchpad at `/tmp/claude-0/s/136523097188/scratchpad/refs/reel2/` (`reel2.mp4`, `sheet.jpg`, `full-01..08.png`). The scratchpad does not survive the session, so copy them somewhere durable if they are still needed.
+
+What it shows (vertical 9:16, a handheld move along a high balcony):
+
+- **Palette:** saturated magenta, hot pink and violet over the whole frame. This is the opposite of the first reel's blue, so it belongs to one district or one balcony set, not the global grade.
+- **Foreground:** a balcony high on a tower, lit red, with a small-tile mosaic floor, a wall panel on the left, and a figure in a long satin dress seen from behind, looking out.
+- **View:** a dense skyline in violet haze. One tall tower carries a vertical column of large lit Chinese characters. Another is a full-height animated media facade in warm gold. A low round building has a glowing ringed crown. Street level far below glows pink-white.
+- **Hero tower (second half):** a tapering tower wrapped top to bottom in a white-violet LED grid of short vertical dashes, slightly twisted, filling a third of the frame.
+- **Camera:** starts blurred on the floor tiles, tilts up to the figure and the city, then drifts sideways along the balcony.
+
+Use invented signage only; do not copy the real characters or any brand from the video.
