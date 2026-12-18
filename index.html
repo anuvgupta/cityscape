@@ -5888,7 +5888,9 @@ float adLED(vec2 uv, float asp, float n){
             // interpolated 'constant' varyings drift by ~1ulp per pixel; snap them so hashes stay stable
             float pat = floor(vB.x + 0.5), seed = floor(vB.y + 0.5) * 0.37, pf = vB.z, asp = vB.w;
             float t = uTime;
-            vec2 q = (vUv - 0.5) / pf + 0.5;                     // panel uv
+            // back face of the double-sided quad (or a mirrored instance): un-mirror u so glyphs never read reversed
+            vec2 uvF = vec2(gl_FrontFacing ? vUv.x : 1.0 - vUv.x, vUv.y);
+            vec2 q = (uvF - 0.5) / pf + 0.5;                     // panel uv
             vec2 dd = max(abs(q - 0.5) - 0.5, 0.0);
             float dist = length(vec2(dd.x, dd.y * asp));          // outside distance, in panel widths
             // neon flicker: most signs steady, some stutter, a rare few die briefly
@@ -14008,7 +14010,7 @@ void main(){
         const riv = new Set(), rv = window.__cityscapeEnv && window.__cityscapeEnv.river;
         if (rv && rv.pts) for (let i = 1; i < rv.pts.length; i++) {
           if (rv.depth && rv.depth[i] < 0.3 && rv.depth[i - 1] < 0.3) continue;
-          const p0 = rv.pts[i - 1], p1 = rv.pts[i], w = (rv.halfW[i] || 8) + 1.5, L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+          const p0 = rv.pts[i - 1], p1 = rv.pts[i], w = (rv.halfW[i] || 8) + 1.5, L = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1e-6;   // coincident points: no 0/0 -> NaN cell key
           for (let t = 0; t <= L; t += 2) { const x = p0.x + (p1.x - p0.x) * t / L, z = p0.y + (p1.y - p0.y) * t / L;
             for (let dx = -w; dx <= w; dx += 2) for (let dz = -w; dz <= w; dz += 2) if (dx * dx + dz * dz <= w * w) riv.add(Math.round((x + dx) / 4) + ',' + Math.round((z + dz) / 4)); }
         }
