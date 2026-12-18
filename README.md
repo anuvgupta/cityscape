@@ -36,7 +36,26 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.66)
+## Current State (v0.67)
+
+- **Cinematic shots gallery, reel pass**: 47 candidate frames rendered at 1920x1080 through `window.__cityCam` (cinema mode, High tier), scored for composition and mood and compared side by side with the owner's reel frames. The top 10 were re-rendered at 2x (3840x2160) into `shots/`, and their camera setups replace the first ten entries of `window.__cityShots` (Shots menu). The new set favours the reel's look: deep look-down canyons between megatowers, rain on a window, and the jellyfish hologram in fog
+- Renderer cost at these cameras on the High tier: about 290 to 370 draw calls and 1.4M to 2.1M triangles (dense skyline views are above the 300-call / 1.5M-triangle iPad target)
+- Known gap: no waterfall shot. The backdrop megatowers now stand in front of the cliff falls (`trFalls`, x 342 to 376), so every waterfall camera tried shows towers or fog instead of the falls
+
+### Cinematic shots
+
+1. `shots/best-01.png`: **Canyon street, jellyfish hologram** (matches reference 2). Eye level on wet asphalt with parked cars, a pedestrian and the jellyfish hologram between megatowers
+2. `shots/best-02.png`: **Megatower canyon look-down** (matches the reel). From 180 m, down past ring-lit cylinder towers to the streets and flying cars far below
+3. `shots/best-03.png`: **Rooftop neon canyon** (matches reference 1). From a rooftop into a canyon of vertical red and cyan katakana signs
+4. `shots/best-04.png`: **Jellyfish over the fog city**. High oblique over the towers, with the jellyfish hologram and the clock tower in blue mist
+5. `shots/best-05.png`: **Dutch tower drop**. A tilted aerial past dark towers down into the misty core
+6. `shots/best-06.png`: **Rainy skyway deck** (matches reference 3). A wet deck under the steel truss skyway, with figures, palms and a lit kiosk
+7. `shots/best-07.png`: **Cliff-top overlook**. From the cliff deck across the skyline, with the jellyfish hologram glowing in the fog
+8. `shots/best-08.png`: **Cliff-top telephoto**. A long lens from the escarpment compresses the megatowers, the jellyfish hologram and the flying cars into one wall of the city
+9. `shots/best-09.png`: **Rain on the window** (matches the reel). Through a rain-beaded tower window, down a canyon with a flying car
+10. `shots/best-10.png`: **Under the skyway trusses**. Under the elevated deck and its LED rails, with the clock tower beyond
+
+## Previous State (v0.66)
 
 - **Perf / LOD audit 2** (Medium tier, 1280x720, frozen capture clock t = 24 s; no visible change at the audited cameras, mean pixel difference 0.02-1.4 / 255, mostly from re-rolled mist noise):
   - Wide aerial 301 -> 302 calls, 1.285M -> 1.197M tris; mid-height skyline 342 -> 342 calls, 1.675M -> 1.594M; street level 339 -> 340 calls, 1.725M -> 1.670M; plaza tier 350 -> 350 calls, 1.990M -> 1.968M; slum 191 -> 191 calls, 1.099M -> 1.099M. All within budget (aerial under 400 calls and 1.5M tris, street under 600 calls)
@@ -149,18 +168,6 @@ The clips live in `clips/` locally (the folder is git-ignored, so the MP4s are n
 - **Cinematic shots gallery**: 31 candidate frames rendered at 1920x1080 @2x (3840x2160) through `window.__cityCam`, scored for composition and mood, and the top 10 kept in `shots/`. Their camera setups are now the first ten entries of `window.__cityShots`, so they appear at the top of the Shots menu (district and terrain shots are still appended after them)
 - Renderer cost at these cameras on the High tier: 151 to 394 draw calls and 0.81M to 1.83M triangles (the dense skyline views are above the 300-call iPad target)
 
-### Cinematic shots
-
-1. `shots/best-01.png`: **Rooftop to monolith** (matches reference 1). Silhouetted rooftop tanks and pipes in front of neon billboards, laser fans and the monolith
-2. `shots/best-02.png`: **Dutch searchlights**. Tilted aerial over the core with a pagoda, a hologram sphere, zeppelins and searchlight beams
-3. `shots/best-03.png`: **Neon canal**. Low shot down the cyan-edged canal, with neon reflections streaking the water into the haze
-4. `shots/best-04.png`: **Monolith and falls**. The neon monolith over the clock tower, with the cliff waterfall and the lake behind
-5. `shots/best-05.png`: **Zeppelin searchlights**. A zeppelin's searchlight cone sweeps past the pagoda and gear-crowned towers
-6. `shots/best-06.png`: **Rainy skyway deck** (matches reference 3). A wet plaza deck under the steel truss skyway, with LED strips, people with umbrellas and heavy rain
-7. `shots/best-07.png`: **Lighthouse cliff overlook**. A cliff-top lighthouse looks down on the whole city, with the moon behind the monolith
-8. `shots/best-08.png`: **Canyon to monolith** (matches reference 2). A street canyon at eye level with wet asphalt and the colossal neon-spined tower at its end
-9. `shots/best-09.png`: **Cliff-top wide**. Looking down from the escarpment onto the dense skyline and its searchlights
-10. `shots/best-10.png`: **Frozen waterfall**. The cliff waterfall drops into the frozen lake, which is ringed with glowing ice crystals
 
 ## Previous State (v0.53)
 
