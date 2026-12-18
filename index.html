@@ -19744,8 +19744,8 @@ void main() {
         TAIL_GAIN: 3.4,          // red lane brightness
         // emitted deeper / redder than the target amber on purpose: the composite night grade desaturates
         // non-blue, non-crimson hues by 42 % and tints x(0.66, 1.0, 0.92), which turns a true amber khaki
-        HEAD_AMBER: [1.0, 0.36, 0.07],
-        HEAD_WHITE: [1.0, 0.60, 0.28],
+        HEAD_AMBER: [1.0, 0.46, 0.10],
+        HEAD_WHITE: [1.0, 0.70, 0.36],
         TAIL_RED: [1.0, 0.05, 0.03],
         WHITE_MIX: 0.35,          // share of warm-white among the amber heads
         NEAR_FADE: [14, 50],      // m: lights fade in over this camera distance (R4B cars own the close-up)
@@ -19755,7 +19755,7 @@ void main() {
         HERO_STREETS: 5,          // the longest avenues: full-strength glow + mist light
         GLOW_WIDTH: 2.1,          // glow strip width = road width x this
         GLOW_MIN_WIDTH: 9,        // m
-        GLOW_COLOR: [1.0, 0.34, 0.07],
+        GLOW_COLOR: [1.0, 0.44, 0.10],
         LIGHT_Y: 0.55, GLOW_Y: 0.16,   // above the road top; the glow clears the pavement (road + 0.07)
         WARM_MIST: true,          // repaint the volumetric-mist street light map warm along the rivers (it is cyan there otherwise)
         WARM_MIST_GAIN: 0.95,     // 0..1 light-map strength on hero avenues (x GLOW_REST elsewhere)
@@ -19909,7 +19909,7 @@ void main(){
   float ph = along * 0.14 - uTime * 1.5 * (side * 2.0 - 1.0) + vG.z * 31.0;
   float pulse = 0.72 + 0.28 * sin(ph) + 0.14 * sin(ph * 2.7 + 1.3);
   vec3 warm = ${v3(TR.GLOW_COLOR)};
-  vec3 col = mix(vec3(1.0, 0.16, 0.07) * 0.75, warm, 0.25 + 0.75 * side);
+  vec3 col = mix(vec3(1.0, 0.16, 0.07) * 0.75, warm, 0.45 + 0.55 * side);
   vec3 c = col * across * ends * pulse * vG.w * vNear;
   ${FOGF}
   gl_FragColor = vec4(c, 1.0);
@@ -19990,7 +19990,7 @@ void main(){
               const c = Math.round(cT) + o; if (c < 0 || c >= N) continue;
               const dd = (c - cT), g = Math.exp(-dd * dd / (2 * 1.1 * 1.1)) * k * e;
               const i = ((r.ax === 'z' ? t : c) * N + (r.ax === 'z' ? c : t)) * 4;       // row = z, column = x
-              const wr = 255 * g, wg = 105 * g, wb = 26 * g;
+              const wr = 255 * g, wg = 125 * g, wb = 32 * g;
               if (wr < d[i] * 0.5 && o) continue;                                         // keep a crossing street's core
               d[i] = Math.max(wr, Math.min(d[i], wr)); d[i + 1] = wg; d[i + 2] = wb; d[i + 3] = r.ax === 'z' ? 255 : 0;
               if (!o && mistMark < 0 && t > t0 + 10) mistMark = i;
