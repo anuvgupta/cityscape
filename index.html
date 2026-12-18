@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.57</div>
+    <div class="title">Cityscape · v0.58</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -15202,6 +15202,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           let n = 0;
           (root || scene).traverse((o) => {
             if (o.userData && o.userData.reelKeep) return;
+            for (let a = o; a; a = a.parent) if (a.name === 'reelB') return;   // r3/B reel module is already graded blue / crimson
             const m = o.material; if (!m || Array.isArray(m)) return;
             if (o.isInstancedMesh && o.instanceColor && !done.has(o.instanceColor) && !SKIP.test(o.name || '') && (m.isShaderMaterial || m.isMeshBasicMaterial)) {
               done.add(o.instanceColor); o.updateWorldMatrix(true, false);

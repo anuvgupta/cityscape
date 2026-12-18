@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.57)
+## Current State (v0.58)
+
+- **Reel look, round 3 (merge of fixers A + B):**
+  - **Grade:** reel colour grade in the composite (exposure 0.5, red pulled, blue/teal pushed, non-blue/crimson hues 42% desaturated, contrast gamma, deep-blue black floor, vignette 0.6). Near-black blue night sky with cyan city glow, a darker cloud deck, denser night fog (0.0042) and blue ambient/env light. Sunset is now a blue-hour dusk.
+  - **Volumetric mist:** the shared fog chunk drifts (2-octave noise, 3 samples per ray, wind-scrolled, thins with altitude, glows cyan near city light). On top of it, `__cityReelB` adds 233 instanced noise mist cards in street, mid and high layers.
+  - **Palette:** `window.__cityReelPalette` remaps emissive colours to about 70% blue/cyan and 15% crimson, keeping sodium only at street level. Facade windows above 9 m are mostly dark and cold-lit with occasional flicker. Bloom threshold is now 0.62 and neon boost 1.4x.
+  - **Reel module (`window.__cityReelB`):** colossal dark curtain-wall towers from 105 to 380 m, with edge LEDs, crown rings and blinking red beacons. Also about 130 flying craft on 40 auto-found corridors with head/tail lamps and nav blinkers, lamp-lit rain under street lamps, and a rain-on-glass foreground pane (`glass(on, 'round'|'rect'|'none')`). Two new Reel `__cityShots`.
+  - **Merge fix:** the palette remap now skips everything under the `reelB` group, so B's already-graded lights (nav lights, LEDs, beacons) are not recoloured.
+
+### Previously (v0.57)
 
 - **Docs only:** recorded an owner-supplied Instagram reel as video inspiration in HANDOFF.md (section 9). No scene or code changes besides the version label
 
