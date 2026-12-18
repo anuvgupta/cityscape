@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.65)
+## Current State (v0.66)
+
+- **Perf / LOD audit 2** (Medium tier, 1280x720, frozen capture clock t = 24 s; no visible change at the audited cameras, mean pixel difference 0.02-1.4 / 255, mostly from re-rolled mist noise):
+  - Wide aerial 301 -> 302 calls, 1.285M -> 1.197M tris; mid-height skyline 342 -> 342 calls, 1.675M -> 1.594M; street level 339 -> 340 calls, 1.725M -> 1.670M; plaza tier 350 -> 350 calls, 1.990M -> 1.968M; slum 191 -> 191 calls, 1.099M -> 1.099M. All within budget (aerial under 400 calls and 1.5M tris, street under 600 calls)
+  - **Overdraw:** the reel mist cards were the largest raster cost, at 6.6x screen coverage from the aerial camera (8.4x for all transparent layers together). They and the street fog banks (0.7x at street level) now sample a shared 256x256 value-noise lattice texture (`window.__cityVNoise`, 1 fetch instead of 4 hashes per octave, same smoothstep value noise). Cards with zero visible alpha are collapsed in the vertex shader, so they produce no fragments: mist cards under 0.5/255 alpha, and fog banks wholly nearer than 10 m or beyond 340 m
+  - **Street lamps** (1,071 x 96 tris, drawn at every camera): finer chunks (12) and sub-pixel decimated levels. Heavy-prop levels now start at 90 tris and use grid steps 32/24/16/8, about 85k fewer triangles at aerial and skyline cameras
+  - Registration audit: every module added since v0.53 is either chunked by `__cityLOD`, registered with `register()` (r5b halos/banks/hulls, r6b spill, skyline dressing, terrain), or tier-scaled through `onQuality` (reel mist count, lamp rain, r4b ground cars at 0.7x on Medium, hero-car radius, streaks)
+
+## Previous State (v0.65)
 
 - **Realism r6 (art pass):**
   - **Monolith flank gears:** each now sits in a recessed riveted gear well (soot backplate, brass lip, 16 bolts) and is held by a four-arm iron yoke to the outer axle cap, with warm work lamps and a warm light wash. Stronger worn-brass edge and fresnel catch on every gear, so they no longer read as floating flat cut-outs.

@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.65</div>
+    <div class="title">Cityscape · v0.66</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -1241,6 +1241,9 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         const n = o.name || '';
         if (o.userData.lodPolicy) return o.userData.lodPolicy;
         if (ACTOR_DIST[n]) return { kind: 'actor', dist: ACTOR_DIST[n], cell: 32 };
+        // perf audit 2: street lamps (1,071 x 96 tris, drawn at every camera) get finer chunks so the
+        // decimated levels below apply per neighbourhood instead of per city quarter
+        if (n === 'ldLamps') return { kind: 'prop', pxMul: 0.35, cell: 56, budget: 12 };
         if (STRUCT.test(n)) return { kind: 'struct', cell: 96 };
         if (ROOFTOP.test(n)) return { kind: 'prop', pxMul: 2.2, cell: 56 };
         if (GLOWY.test(n) || isGlowMat(Array.isArray(o.material) ? o.material[0] : o.material)) return { kind: 'prop', pxMul: 0.35, cell: 56 };
@@ -1302,7 +1305,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         for (let cls = 0; cls < nCls; cls++) {
           // actors (audit): ~14 per chunk (was ~40) so the mid / far bodies apply per small group, not
           // to a whole block; they are distance-culled, so the extra chunks only exist near the ground.
-          const budget = pol.kind === 'struct' ? 4 : pol.kind === 'actor' ? Math.min(100, Math.ceil(n / 14))
+          const budget = pol.budget ? pol.budget : pol.kind === 'struct' ? 4 : pol.kind === 'actor' ? Math.min(100, Math.ceil(n / 14))
             : nCls === 1 && pol.kind === 'prop' ? ((pol.pxMul || 1) < 1 ? 2 : 3)
             : Math.max(2, Math.round(CLASS_BUDGET[cls] * ((pol.pxMul || 1) < 1 ? 0.5 : 1)));   // glowing props stay on far away: few coarse chunks
           let local = null;
@@ -1325,8 +1328,9 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         // audit: heavy props (gears, drums, valve wheels, crystals) get decimated levels. A level of
         // grid G is only used while its vertex-cluster cell projects under ~1.25 px (largest extent
         // < 1.25 G px at the chunk's nearest point), so the swap is sub-pixel: no visible pop.
-        if (pol.kind === 'prop' && !ibg && (g.index ? g.index.count : g.attributes.position.count) / 3 >= 150) {
-          for (const G of [24, 8]) {
+        // perf audit 2: from 90 tris (street lamps) and with finer steps (32 / 16), still sub-pixel
+        if (pol.kind === 'prop' && !ibg && (g.index ? g.index.count : g.attributes.position.count) / 3 >= 90) {
+          for (const G of [32, 24, 16, 8]) {
             const sg = simplify(g, G), prev = levels ? levels[levels.length - 1].geo : g;
             if (sg && sg.index.count / 3 < ((prev.index ? prev.index.count : prev.attributes.position.count) / 3) * 0.8) (levels = levels || []).push({ geo: sg, px: G * 1.25 });
             else freeGeo(sg);
@@ -12422,6 +12426,19 @@ ${SPILL_GLSL}`)
       return api;
     })();
     // ========== END R3/B STREET-SKYWAY-SLUM MODULE ==========
+    // perf audit 2: shared value-noise lattice. A 256x256 R8 texture of hash values sampled at
+    // (floor(p) + smoothstep(fract(p)) + 0.5) / 256 with bilinear filtering IS smoothstep value
+    // noise (same lattice / interpolation as the inline hash noise), at 1 texture fetch instead of
+    // 4 hashes. Used by the big overdraw layers (reel mist cards, street fog banks).
+    window.__cityVNoise = (() => {
+      const N = 256, d = new Uint8Array(N * N);
+      let x = 0x2545f491;
+      for (let i = 0; i < N * N; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; d[i] = (x >>> 0) & 255; }
+      const tex = new THREE.DataTexture(d, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+      const glsl = (fn) => `uniform sampler2D tVN; float ${fn}(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return texture2D(tVN, (i + f + 0.5) / 256.0).r; }`;
+      return { tex, glsl };
+    })();
     // ========== BEGIN S2-R3/B REEL MODULE ==========
     // Season-2 round-3 fixer B, restyling street / skyway / slum toward the owner's reel:
     //   * Colossal towers: ~40% of the mid-rise blocks (22-55 m, not crowned, not under an overlook
@@ -12721,7 +12738,7 @@ void main(){
       // ── 2. drifting mist banks ────────────────────────────────────────────
       const NL = 12;
       const mistMat = new THREE.ShaderMaterial({
-        uniforms: fogUni({ uR3LP: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -9999, 0, 1)) }, uR3LC: { value: Array.from({ length: NL }, () => new THREE.Vector3()) } }),
+        uniforms: fogUni({ uR3LP: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -9999, 0, 1)) }, uR3LC: { value: Array.from({ length: NL }, () => new THREE.Vector3()) }, tVN: { value: window.__cityVNoise.tex } }),
         fog: true, transparent: true, depthWrite: false,
         vertexShader: `
 attribute vec4 aM;            // size, alpha, seed, layer
@@ -12747,15 +12764,14 @@ void main(){
   vec2 q = (uv - 0.5) * aM.x; q = vec2(q.x * cos(rot) - q.y * sin(rot), q.x * sin(rot) + q.y * cos(rot));
   mvPosition.xy += q * vec2(1.0, 0.55 + 0.25 * step(1.5, aM.w));
   gl_Position = projectionMatrix * mvPosition;
+  if (vM.y * vNear < 0.002) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // perf audit 2: invisible card (< 0.5/255): no fragments
   #include <fog_vertex>
 }`,
         fragmentShader: `
 uniform float uTime;
 varying vec2 vUv; varying vec4 vM; varying vec3 vIrr; varying float vNear;
 #include <fog_pars_fragment>
-float mh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float mn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mh(i), mh(i + vec2(1.0, 0.0)), u.x), mix(mh(i + vec2(0.0, 1.0)), mh(i + vec2(1.0, 1.0)), u.x), u.y); }
+${window.__cityVNoise.glsl('mn')}
 void main(){
   vec2 p = vUv * 2.0 - 1.0;
   vec2 q = vUv * 2.2 + vM.z * 17.0;
@@ -14119,7 +14135,7 @@ void main(){
 
       // ── 3. drifting street fog banks ─────────────────────────────────────
       const bankMat = new THREE.ShaderMaterial({
-        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: fogUni({ tVN: { value: window.__cityVNoise.tex } }), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `
 attribute vec4 aB0;   // x, y(centre), z, width
 attribute vec4 aB1;   // height, seed, drift dir x, drift dir z
@@ -14139,15 +14155,16 @@ void main(){
   vA = smoothstep(10.0, 45.0, dd) * (1.0 - smoothstep(260.0, 340.0, dd));   // brighter in the mid distance than at the lens
   vA *= step(0.0, wp.y) * (1.0 - 0.6 * smoothstep(0.35, 0.8, abs(normalize(cameraPosition - wp).y)));   // a Y-billboard seen from above stacks into a flat sheet
   gl_Position = projectionMatrix * mvPosition;
+  // perf audit 2: a bank wholly nearer than 10 m or beyond 340 m of view depth adds exactly 0: no fragments
+  float dc = -(viewMatrix * vec4(c, 1.0)).z, hr = 0.5 * length(vec2(aB0.w, aB1.x));
+  if (dc + hr < 10.0 || dc - hr > 340.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   #include <fog_vertex>
 }`,
         fragmentShader: `
 uniform float uTime; uniform vec3 uTint;
 varying vec2 vUv; varying float vA; varying float vSeed; varying vec2 vW;
 #include <fog_pars_fragment>
-float fh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float fn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(fh(i), fh(i + vec2(1.0, 0.0)), f.x), mix(fh(i + vec2(0.0, 1.0)), fh(i + vec2(1.0, 1.0)), f.x), f.y); }
+${window.__cityVNoise.glsl('fn')}
 void main(){
   vec2 q = vUv * 2.0 - 1.0;
   float edge = (1.0 - smoothstep(0.35, 1.0, abs(q.x))) * smoothstep(0.0, 0.45, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
