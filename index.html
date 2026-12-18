@@ -19722,6 +19722,7 @@ void main() {
     //     minimum pixel size so distant rivers stay continuous.
     //   * Glow: ONE InstancedMesh of flat additive strips (one per street), amber on the head-lamp
     //     side, red on the tail-lamp side, with travelling pulses.
+    //   * Mist: the volumetric mist's street light map is repainted warm along the rivers (data only).
     //   * 2 draw calls total, both additive + fogged. Quality tiers thin the light count.
     // API: window.__cityTrafficRiver = { enabled, stats, runs, root, rebuild() }
     window.__cityTrafficRiver = (() => {
@@ -19733,25 +19734,31 @@ void main() {
         MIN_SPACING: 26,          // m: minimum gap between two parallel rivers
         MAX_LIGHTS: 14000,        // hard cap on instances
         LANES_PER_DIR: 2,
-        CAR_SPACING: 7.0,         // m between lights in a lane (smaller = more continuous)
+        CAR_SPACING: 4.5,         // m between lights in a lane (smaller = more continuous)
         GAP_CHANCE: 0.16,         // fraction of slots left empty (natural platoons)
         SPEED: [8, 14],           // m/s, constant per lane so the spacing holds
         LIGHT_LEN: 4.6,           // m: streak length along the lane
-        LIGHT_WIDTH: 1.5,         // m: streak width
-        MIN_PX: 1.6,              // minimum half-width on screen, in pixels
-        HEAD_GAIN: 1.5,           // amber / warm-white lane brightness
-        TAIL_GAIN: 1.15,          // red lane brightness
-        HEAD_AMBER: [1.0, 0.58, 0.20],
-        HEAD_WHITE: [1.0, 0.84, 0.60],
-        TAIL_RED: [1.0, 0.10, 0.05],
+        LIGHT_WIDTH: 1.7,         // m: streak width
+        MIN_PX: 2.1,              // minimum half-width on screen, in pixels
+        HEAD_GAIN: 5.0,           // amber / warm-white lane brightness (HDR: the night grade runs at 0.5 exposure)
+        TAIL_GAIN: 3.4,          // red lane brightness
+        // emitted deeper / redder than the target amber on purpose: the composite night grade desaturates
+        // non-blue, non-crimson hues by 42 % and tints x(0.66, 1.0, 0.92), which turns a true amber khaki
+        HEAD_AMBER: [1.0, 0.36, 0.07],
+        HEAD_WHITE: [1.0, 0.60, 0.28],
+        TAIL_RED: [1.0, 0.05, 0.03],
         WHITE_MIX: 0.35,          // share of warm-white among the amber heads
         NEAR_FADE: [14, 50],      // m: lights fade in over this camera distance (R4B cars own the close-up)
         FAR_CULL: 1500,           // m
-        GLOW_GAIN: 0.17,          // glow strip opacity (additive)
+        GLOW_GAIN: 0.55,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
+        GLOW_REST: 0.55,
+        HERO_STREETS: 5,          // the longest avenues: full-strength glow + mist light
         GLOW_WIDTH: 2.1,          // glow strip width = road width x this
         GLOW_MIN_WIDTH: 9,        // m
-        GLOW_COLOR: [1.0, 0.50, 0.16],
-        LIGHT_Y: 0.55, GLOW_Y: 0.07,
+        GLOW_COLOR: [1.0, 0.34, 0.07],
+        LIGHT_Y: 0.55, GLOW_Y: 0.16,   // above the road top; the glow clears the pavement (road + 0.07)
+        WARM_MIST: true,          // repaint the volumetric-mist street light map warm along the rivers (it is cyan there otherwise)
+        WARM_MIST_GAIN: 0.95,     // 0..1 light-map strength on hero avenues (x GLOW_REST elsewhere)
         Q_LOW: 0.45, Q_MEDIUM: 0.72,   // light count factor per quality tier
       };
       const api = { enabled: TRAFFIC_RIVER_ON, stats: {}, runs: [], tunables: TR };
@@ -19939,7 +19946,8 @@ void main(){
           }
           const x = r.ax === 'z' ? r.c : (r.a + r.b) / 2, z = r.ax === 'z' ? (r.a + r.b) / 2 : r.c;
           G0.push(x, y, z, L);
-          G1.push(r.ax === 'z' ? 1 : 0, Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), hh(ri, 4, 9), TR.GLOW_GAIN * (0.8 + 0.4 * hh(ri, 3, 9)));
+          r.hero = ri < TR.HERO_STREETS;                       // runs arrive sorted longest x widest first
+          G1.push(r.ax === 'z' ? 1 : 0, Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), hh(ri, 4, 9), TR.GLOW_GAIN * (r.hero ? 1 : TR.GLOW_REST) * (0.85 + 0.3 * hh(ri, 3, 9)));
         }
         if (!runs.length) { api.stats = { runs: 0, lights: 0 }; return; }
         recs.sort((p, q) => p[0] - q[0]);                  // shuffled, so a lower quality tier thins every street evenly
@@ -19960,6 +19968,44 @@ void main(){
         glowMesh.frustumCulled = false; glowMesh.renderOrder = 6; root.add(glowMesh);
         api.stats = { runs: runs.length, lights: nLights, drawCalls: 2 };
         applyQ();
+        warmMist();
+      }
+      // The volumetric mist in-scatters a street light map (window.__cityBloom.mist.lightMap, cyan on most
+      // streets). Along the rivers its texels are replaced by warm ones so the canyon haze glows amber
+      // there. Data only (no shader edits); the mist module's own rebuild wipes it, so warmMistCheck()
+      // watches one painted texel and repaints.
+      let mistMark = -1;
+      function warmMist() {
+        mistMark = -1;
+        if (!TR.WARM_MIST) return;
+        const B = window.__cityBloom, M = B && B.mist, lm = M && M.lightMap; if (!lm || !lm.image || !api.runs.length) return;
+        const N = lm.image.width, d = lm.image.data, ext = (M.mat && M.mat.uniforms.uLMExt && M.mat.uniforms.uLMExt.value) || 330;
+        const tex = (v) => (v + ext) / (2 * ext) * N - 0.5, R = 3;
+        for (const r of api.runs) {
+          const k = TR.WARM_MIST_GAIN * (r.hero ? 1 : TR.GLOW_REST), cT = tex(r.c);
+          const t0 = Math.max(0, Math.ceil(tex(r.a))), t1 = Math.min(N - 1, Math.floor(tex(r.b)));
+          for (let t = t0; t <= t1; t++) {
+            const e = Math.min(1, (t - t0 + 1) / 8, (t1 - t + 1) / 8);
+            for (let o = -R; o <= R; o++) {
+              const c = Math.round(cT) + o; if (c < 0 || c >= N) continue;
+              const dd = (c - cT), g = Math.exp(-dd * dd / (2 * 1.1 * 1.1)) * k * e;
+              const i = ((r.ax === 'z' ? t : c) * N + (r.ax === 'z' ? c : t)) * 4;       // row = z, column = x
+              const wr = 255 * g, wg = 105 * g, wb = 26 * g;
+              if (wr < d[i] * 0.5 && o) continue;                                         // keep a crossing street's core
+              d[i] = Math.max(wr, Math.min(d[i], wr)); d[i + 1] = wg; d[i + 2] = wb; d[i + 3] = r.ax === 'z' ? 255 : 0;
+              if (!o && mistMark < 0 && t > t0 + 10) mistMark = i;
+            }
+          }
+        }
+        if (mistMark >= 0) { d[mistMark] = 254; d[mistMark + 1] = 101; d[mistMark + 2] = 23; }
+        lm.needsUpdate = true;
+        api.stats.mistWarmed = true;
+      }
+      function warmMistCheck() {
+        if (!TR.WARM_MIST || !api.runs.length) return;
+        const B = window.__cityBloom, lm = B && B.mist && B.mist.lightMap; if (!lm || !lm.image) return;
+        const d = lm.image.data;
+        if (mistMark < 0 || d[mistMark] !== 254 || d[mistMark + 1] !== 101 || d[mistMark + 2] !== 23) warmMist();
       }
       function applyQ() {
         const id = window.__cityLOD && window.__cityLOD.tier ? window.__cityLOD.tier : 'high';
@@ -19981,6 +20027,7 @@ void main(){
         const life = window.__cityscapeLife; if (!life || !life.root) return;
         let roads = null; life.root.traverse((o) => { if (o.name === 'ldRoads') roads = o; });
         if (roads && roads !== builtFor) { builtFor = roads; try { build(roads); } catch (e) { console.warn('[trafficRiver] build', e); } }
+        else { try { warmMistCheck(); } catch (e) { console.warn('[trafficRiver] mist', e); } }
       });
       return api;
     })();
