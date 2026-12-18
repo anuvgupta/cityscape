@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.62</div>
+    <div class="title">Cityscape · v0.63</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -6765,7 +6765,12 @@ metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`)
   float gBand = exp(-pow((gWR.y - 0.12) * 4.0, 2.0)) * (0.7 + 0.3 * sin(atan(gWR.z, gWR.x) * 5.0));
   float gTop = smoothstep(0.45, 1.0, gWR.y);
   vec3 gRefl = vec3(1.0, 0.8, 0.5) * gBand * 0.6 + vec3(0.4, 0.6, 1.0) * gTop * 0.25;
-  totalEmissiveRadiance += diffuseColor.rgb * gRefl * (1.0 - roughnessFactor) * 2.0 * (1.0 - gGrime * 0.85) * (1.0 - gVerd); }`);
+  totalEmissiveRadiance += diffuseColor.rgb * gRefl * (1.0 - roughnessFactor) * 2.0 * (1.0 - gGrime * 0.85) * (1.0 - gVerd);
+  // realism r5: worn brass tooth tips / chamfers catch the sodium street light from below and a
+  // warm fresnel edge, so giant canyon gears read as cast brass, not black cut-outs
+  float gNV = abs(dot(normal, gV)); float gEdge = pow(1.0 - gNV, 3.0);
+  vec3 gBr = vec3(0.95, 0.5, 0.16) * (1.0 - gGrime * 0.7) * (1.0 - gVerd * 0.8);
+  totalEmissiveRadiance += gBr * (gWorn * 0.12 + gEdge * 0.06 + 0.03 * max(dot(gWN, normalize(vec3(-0.3, -0.6, 0.5))), 0.0) + 0.012 * gFace); }`);
       };
       gearMat.customProgramCacheKey = () => 'spGear2';
 
@@ -6924,15 +6929,19 @@ if (spAn.y < 0.5) {
   wc = mix(wc, vec3(1.0, 0.2, 0.55), smoothstep(0.42, 0.9, hy));
   vec3 wcol = hf < 0.55 ? vec3(0.62, 0.80, 1.0) : hf < 0.86 ? vec3(1.0, 0.80, 0.55) : wc;
   wcol *= 0.8 + 0.3 * h2;
-  float inW = step(0.06, cp.x) * step(cp.x, 0.94) * step(0.28, cp.y) * step(cp.y, 0.9);
-  float aa = clamp(1.0 - max(fwidth(cuv.x), fwidth(cuv.y)) * 1.1, 0.0, 1.0);
+  // realism r5: each bay holds 3 narrow micro-panes (reel: dense micro-window fields), each lit on its
+  // own inside the floor's lit pocket, soft-edged, dimmer/warmer at random -> no 'II' icon squares
+  float mx = floor(cp.x * 3.0); float mp = fract(cp.x * 3.0);
+  float aa = clamp(1.0 - max(fwidth(cuv.x * 3.0), fwidth(cuv.y)) * 1.1, 0.0, 1.0);
+  float ew = fwidth(cp.x * 3.0) + 1e-4, eh = fwidth(cp.y) + 1e-4;
+  float inW = smoothstep(0.14, 0.14 + ew, mp) * (1.0 - smoothstep(0.86 - ew, 0.86, mp)) * smoothstep(0.30, 0.30 + eh, cp.y) * (1.0 - smoothstep(0.87 - eh, 0.87, cp.y));
+  float hm = spHash(cid * 2.3 + vec2(mx * 7.1, side));
   float open = pil * band;
-  float lit = inW * step(h1, litP);
-  float mull = 1.0 - 0.8 * step(abs(cp.x - 0.5), 0.02);
-  float blind = mix(1.0, 0.55 + 0.45 * step(0.5, fract(cp.y * 14.0)), step(0.7, h2) * step(cp.y, 0.7));
-  float ceil = 0.6 + 0.7 * smoothstep(0.55, 0.88, cp.y) * (0.5 + 0.5 * step(0.4, fract(cuv.x * 0.5)));   // ceiling luminaires
-  float dsk = 1.0 - 0.45 * step(cp.y, 0.45);                                                              // desks / sills
-  vec3 g = wcol * (0.55 + 0.6 * h2) * lit * mix(1.0, mull * blind * ceil * dsk, aa);
+  float lit = inW * step(hm, litP * (0.7 + 1.1 * step(h1, litP * 1.6)));
+  float ceil = 0.55 + 0.6 * smoothstep(0.45, 0.85, cp.y);                                                 // light falls off from the ceiling
+  float blind = mix(1.0, 0.35 + 0.25 * smoothstep(0.4, 0.6, fract(cp.y * 9.0)), step(0.78, fract(hm * 7.3)) * step(cp.y, 0.75));
+  float paneK = 0.45 + 0.95 * fract(hm * 13.7) * fract(hm * 13.7);                                       // most panes dim, a few hot
+  vec3 g = wcol * (0.6 + 0.6 * h2) * paneK * lit * mix(1.0, blind * ceil, aa);
   vec3 gMean = wcol * litP * 0.3;
   spGlow = mix(gMean, g, aa) * open;
   // steel spandrel + mullion fins: seams, grime streaks, wet sheen
@@ -7318,10 +7327,17 @@ void main() {
         vertexShader: `
 uniform float uTime; attribute vec4 aWalk; attribute vec4 aKit; attribute float aPart;
 varying vec3 vN; varying vec3 vV; varying float vHue; varying float vPart; varying float vCamD;
+varying vec3 vLp; varying vec3 vWN; varying vec3 vWp; varying float vSeed;
 #include <fog_pars_vertex>
 void main() {
   vec3 p = position; vec3 n = normal;
   if ((aPart > 0.5 && aPart < 1.5 && aKit.x < 0.5) || (aPart > 1.5 && aPart < 2.5 && aKit.y < 0.5) || (aPart > 2.5 && aPart < 3.5 && aKit.z < 0.5)) p = vec3(0.0, 0.6, 0.0);
+  vLp = position;
+  // realism r5: per-person build (shoulder width / height / stoop) so a crowd is not one clone
+  float sd = aWalk.w;
+  float wid = 0.9 + 0.2 * fract(sd * 13.71), tall = 0.94 + 0.12 * fract(sd * 7.31);
+  p.x *= wid; p.z *= 0.92 + 0.16 * fract(sd * 3.17); p.y *= tall;
+  p.z += 0.02 * smoothstep(0.55, 0.85, position.y) * fract(sd * 5.9);
   float hl = aWalk.z; float sgn = 1.0; float off = 0.0;
   if (hl > 0.01) {
     float u = fract(uTime * 0.11 / hl + aWalk.w);
@@ -7331,6 +7347,9 @@ void main() {
     if (aPart > 3.5 && aPart < 4.5) p.z += swing * 0.11 * (p.x > 0.0 ? 1.0 : -1.0) * clamp((0.34 - p.y) / 0.34, 0.0, 1.0);
     if (aPart > 4.5) p.z -= swing * 0.07 * (p.x > 0.0 ? 1.0 : -1.0) * clamp((0.72 - p.y) / 0.3, 0.0, 1.0);
     p.y += abs(sin(uTime * 7.0 + aWalk.w * 50.0)) * 0.012;
+    p.x += sin(uTime * 3.5 + aWalk.w * 50.0) * 0.006 * smoothstep(0.3, 0.8, p.y);   // weight shift
+  } else {
+    p.x += sin(uTime * 0.7 + sd * 40.0) * 0.004 * smoothstep(0.3, 0.9, p.y);          // idle sway
   }
   vec2 d = aWalk.xy * sgn;
   mat2 R = mat2(d.y, -d.x, d.x, d.y);
@@ -7339,26 +7358,55 @@ void main() {
   wp.xz += aWalk.xy * off;
   vec4 mvPosition = viewMatrix * wp;
   vN = normalize(normalMatrix * n); vV = normalize(-mvPosition.xyz); vHue = aKit.w; vPart = aPart; vCamD = -mvPosition.z;
+  vWN = normalize(mat3(modelMatrix) * n); vWp = wp.xyz; vSeed = sd;
   gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
         fragmentShader: `
 varying vec3 vN; varying vec3 vV; varying float vHue; varying float vPart; varying float vCamD;
+varying vec3 vLp; varying vec3 vWN; varying vec3 vWp; varying float vSeed;
+uniform float uTime;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
+float ph(float x){ return fract(sin(x * 91.17) * 43758.5453); }
 void main() {
   if (vCamD < 2.2) discard;
-  vec3 n = normalize(vN);
-  float f = pow(1.0 - abs(dot(n, normalize(vV))), 2.0);
-  vec3 rim = vHue < 0.5 ? vec3(0.0, 0.75, 1.0) : vec3(0.25, 0.5, 1.0);   // s2-r4/B: reel blue (was pink)
-  float f2 = pow(1.0 - abs(dot(n, normalize(vV))), 5.0);
-  // r3/B: wet dark cloth, a thin saturated rim, cool sheen on top surfaces; ribbed glossy umbrellas
-  vec3 R = reflect(-normalize(vV), n);
-  float shn = pow(max(dot(R, vec3(0.0, 1.0, 0.0)), 0.0), 8.0) * max(n.y, 0.0);
-  vec3 col = vec3(0.012, 0.011, 0.016) * (0.7 + 0.6 * max(n.y, 0.0)) + rim * f2 * 0.15 +   /* s2-r4/B: rim 0.42 -> 0.15 (read as white outlines) */ vec3(0.9, 0.6, 0.4) * max(n.y, 0.0) * 0.022 + vec3(0.35, 0.4, 0.6) * shn * 0.05;
-  if (vPart > 2.5 && vPart < 3.5) {
-    col = vec3(0.016, 0.015, 0.022) + rim * f2 * 0.25 + vec3(0.55, 0.6, 0.85) * pow(max(dot(R, normalize(vec3(0.3, 1.0, 0.2))), 0.0), 16.0) * 0.12;
-    col += rim * 0.05 * step(0.6, fract(vHue * 7.3));
+  vec3 n = normalize(vN), V = normalize(vV), wn = normalize(vWN);
+  float NdV = abs(dot(n, V));
+  float f2 = pow(1.0 - NdV, 4.0);
+  vec3 R = reflect(-V, n);
+  // realism r5: clothing palette per person (wet dark wool, waxed trench, oxblood, olive, slate,
+  // rare pale rain shell), skin on face/neck/hands, darker trousers, boots
+  float k = ph(vSeed * 7.0 + 1.3);
+  vec3 coat = k < 0.22 ? vec3(0.030, 0.030, 0.036) : k < 0.40 ? vec3(0.020, 0.030, 0.060) : k < 0.55 ? vec3(0.085, 0.066, 0.042)
+            : k < 0.68 ? vec3(0.060, 0.016, 0.022) : k < 0.80 ? vec3(0.040, 0.046, 0.032) : k < 0.92 ? vec3(0.050, 0.056, 0.066) : vec3(0.16, 0.17, 0.19);
+  vec3 base = coat;
+  float skin = 0.0;
+  if (vPart < 0.5 && vLp.y > 0.805) {
+    float face = smoothstep(-0.005, 0.03, vLp.z) * (1.0 - smoothstep(0.865, 0.885, vLp.y));                 // hair cap + back of head stay dark
+    skin = face; base = mix(vec3(0.012, 0.010, 0.010), mix(vec3(0.17, 0.10, 0.075), vec3(0.08, 0.05, 0.035), ph(vSeed * 3.0)), face); }
+  if (vPart > 4.5 && vLp.y < 0.432) { skin = 1.0; base = vec3(0.16, 0.10, 0.075); }                     // hands
+  if (vPart > 3.5 && vPart < 4.5) base = vLp.y < 0.045 ? vec3(0.008) : coat * 0.45 + vec3(0.006);      // trousers, boots
+  if (vPart > 0.5 && vPart < 1.5) base = vec3(0.012, 0.011, 0.012);                                   // top hat
+  if (vPart > 1.5 && vPart < 2.5) base = vec3(0.05, 0.045, 0.035);                                    // pack
+  // woven/fold breakup: vertical drape folds + a faint weave
+  float ang = atan(vLp.z, vLp.x);
+  float fold = 0.82 + 0.18 * sin(ang * 9.0 + vLp.y * 6.0 + vSeed * 20.0) * smoothstep(0.62, 0.25, vLp.y);
+  base *= mix(fold, 1.0, skin);
+  // light: cool sky from above, warm street bounce from below, and one-sided coloured rim from the
+  // nearest neon (cyan or sodium/crimson by block) so figures separate from the dark like the reel
+  float cell = ph(floor(vWp.x / 14.0) * 1.7 + floor(vWp.z / 14.0) * 5.3);
+  vec3 rimC = cell < 0.5 ? vec3(0.1, 0.65, 1.0) : cell < 0.8 ? vec3(1.0, 0.55, 0.22) : vec3(1.0, 0.12, 0.2);
+  vec3 L = normalize(vec3(sin(cell * 40.0), 0.25, cos(cell * 40.0)));
+  float lam = max(dot(wn, L), 0.0);
+  vec3 col = base * (vec3(0.30, 0.40, 0.65) * (0.35 + 0.65 * max(wn.y, 0.0)) + vec3(0.45, 0.30, 0.18) * 0.35 * max(-wn.y, 0.0) + rimC * lam * 0.55);
+  col += rimC * f2 * (0.10 + 0.30 * lam) * (1.0 - 0.5 * skin);
+  float shn = pow(max(dot(R, vec3(0.0, 1.0, 0.0)), 0.0), 10.0) * max(wn.y, 0.0);
+  col += vec3(0.35, 0.42, 0.6) * shn * 0.05 * (1.0 - skin);                                          // wet shoulders
+  if (vPart > 2.5 && vPart < 3.5) {                                                                     // umbrella canopy
+    vec3 uc = ph(vSeed * 11.0) < 0.6 ? vec3(0.014, 0.014, 0.02) : ph(vSeed * 11.0) < 0.85 ? vec3(0.06, 0.012, 0.02) : vec3(0.05, 0.12, 0.16);
+    col = uc + rimC * f2 * 0.2 + vec3(0.55, 0.6, 0.85) * pow(max(dot(R, normalize(vec3(0.3, 1.0, 0.2))), 0.0), 16.0) * 0.12;
+    col += uc * 0.35 * step(0.985, ph(floor(vLp.x * 60.0) + floor(vLp.z * 60.0) * 7.0 + floor(uTime * 3.0)));   // rain hits
   }
   gl_FragColor = vec4(col, 1.0);
 #include <tonemapping_fragment>
@@ -9463,6 +9511,7 @@ ${GLSL_FOGF}
 ${GLSL_NOISE}
 void main(){
   if (!gl_FrontFacing && dot(vV, vV) < 16.0) discard;   // s2-r4/B: camera inside a prop: don't fill the frame with its inner faces
+  { float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (dot(vV, vV) < pow(0.9 + 0.8 * th, 2.0)) discard; }   // realism r5: a prop grazing the lens dissolves (no frame-filling flat slab)
   vec3 n = normalize(vN); vec3 V = normalize(vV);
   if (!gl_FrontFacing) n = -n;
   vec3 alb = vCol; float st = vLit.w; float back = 0.0;
@@ -10067,16 +10116,32 @@ uniform float uTime;
 varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying float vH; varying vec4 vFx;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
+${GLSL_NOISE}
 void main(){
+  // realism r5: ice quartz, not flat-shaded prisms. A refracted view ray samples fracture veils at two
+  // depths, a cold core glows from the root, milky inclusions, per-facet glints from two lights,
+  // twinkling micro-facets, a fresnel rim that mirrors the lit city haze.
   vec3 n = normalize(vN); vec3 V = normalize(vV);
-  float ndv = abs(dot(n, V));
-  float fres = pow(1.0 - ndv, 2.2);
-  float core = exp(-vH * 1.6) * (0.75 + 0.25 * sin(uTime * 0.8 + vFx.y * 30.0));
+  if (!gl_FrontFacing) n = -n;
+  vec3 W = cameraPosition - vV;
+  float NV = abs(dot(n, V)); float fres = pow(1.0 - NV, 3.0);
+  vec3 rd = refract(-V, n, 0.66);
+  vec3 p1 = W + rd * 0.25, p2 = W + rd * 0.7;
+  float v1 = 0.5 * (ldF(p1.xz * 4.0 + 1.3) + ldF(p1.zy * vec2(4.0, 2.5) + 5.1)); float veil1 = smoothstep(0.5, 0.56, v1) * (1.0 - smoothstep(0.56, 0.66, v1));
+  float veil2 = smoothstep(0.5, 0.72, 0.5 * (ldF(p2.xz * 2.5 + 7.0) + ldF(p2.xy * vec2(2.5, 1.5) - 2.0)));
+  float milk = ldF(W.xz * 9.0 + W.y * 5.0);
+  vec3 tint = mix(vCol, vec3(0.25, 0.75, 1.0), 0.4);
+  float root = 1.0 - smoothstep(0.0, 0.9, vH);
+  float pulse = 0.8 + 0.2 * sin(uTime * 0.8 + vFx.y * 30.0);
+  float seeCore = NV * NV * (0.3 + 0.7 * root) * (0.6 + 0.4 * veil2);
+  vec3 body = tint * (0.01 + 0.04 * milk) + vec3(0.002, 0.006, 0.012);
+  vec3 inner = tint * (seeCore * 0.6 + veil1 * 0.22 * (0.4 + seeCore) + veil2 * 0.1 + root * root * 0.25) * pulse;
   vec3 R = reflect(-V, n);
-  float sp = pow(max(dot(R, normalize(vec3(0.35, 0.5, 0.3))), 0.0), 40.0);
-  vec3 col = vec3(0.006, 0.025, 0.04) + vCol * (core * 0.55 + 0.05) + mix(vCol, vec3(0.85, 0.95, 1.0), 0.5) * fres * 0.42 + vec3(0.8, 0.9, 1.0) * sp * 0.5;
-  col += vCol * 0.07 * (n.y * 0.5 + 0.5);
-  col *= 0.75 + 0.5 * step(0.5, fract(dot(n, vec3(3.1, 1.7, 2.3))));
+  float glint = pow(max(dot(R, normalize(vec3(-0.3, 0.8, -0.5))), 0.0), 60.0) + 0.5 * pow(max(dot(R, normalize(vec3(0.6, 0.3, 0.7))), 0.0), 40.0);
+  float spk = step(0.994, ldH(floor(W.xz * 40.0 + W.y * 30.0))) * (0.5 + 0.5 * sin(uTime * 5.0 + W.x * 50.0 + W.z * 31.0));
+  float facet = 0.8 + 0.4 * fract(dot(floor(n * 4.0 + 0.5), vec3(0.37, 0.71, 0.53)) * 3.7);       // each face catches the haze differently
+  vec3 col = (body + inner) * facet + tint * fres * 0.3 + vec3(0.8, 0.92, 1.0) * (glint * 0.6 + spk * 0.5);
+  col += vec3(0.05, 0.11, 0.2) * fres * smoothstep(-0.2, 0.6, R.y);
   gl_FragColor = vec4(col, 1.0);
   ${OUT(0.6)}
 }`,
@@ -13123,10 +13188,11 @@ void r4Path(out vec3 p, out vec3 dir, out vec3 sd, out float fade){
         g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(bp, 1));
         return g;
       })();
+      const uHeroR = { value: 45 };
       const carBodyMat = new THREE.ShaderMaterial({
-        uniforms: fogUni(), fog: true,
+        uniforms: fogUni({ uHeroR }), fog: true,
         vertexShader: `${PATH}
-attribute float aBp;
+attribute float aBp; uniform float uHeroR;
 varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp; varying float vK;
 #include <fog_pars_vertex>
 void main(){
@@ -13138,7 +13204,7 @@ void main(){
   vN = dir * normal.x + vec3(0.0, normal.y, 0.0) + sd * normal.z; vW = wp; vLp = position; vBp = aBp; vK = aC.w;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  if (dc > 180.0 || dc < 3.5) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+  if (dc > 180.0 || dc < uHeroR) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
   #include <fog_vertex>
 }`,
         fragmentShader: `
@@ -13166,6 +13232,195 @@ void main(){
   float front = step(1.76, vLp.x) * step(0.5, vLp.y) * step(vLp.y, 0.68) * step(0.38, abs(vLp.z));
   float back = step(vLp.x, -1.8) * step(0.52, vLp.y) * step(vLp.y, 0.7) * step(0.3, abs(vLp.z));
   col += vec3(1.0, 0.85, 0.6) * front * 2.2 + vec3(1.0, 0.05, 0.06) * back * 1.6;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      // ── realism r5: hero ground cars (near LOD) ──────────────────────────
+      // The far bodies above are a 152-tri slab: fine as a dark shape at 60+ m, but up close they read
+      // as untextured wedges. Cars within uHeroR of the camera are copied (CPU, same analytic path) into
+      // a small instanced hero mesh: a lofted body (rounded sections, tumblehome greenhouse, wheel-arch
+      // cut-outs, bumper undercut), 18-sided tyres with alloy faces, mirrors; the shader adds a wet
+      // clear-coat reflecting a procedural neon city (moving with the car), tinted glass with rain beads,
+      // panel seams, LED head/tail light bars. The far body culls inside the same radius (no overlap).
+      const heroCarGeo = (() => {
+        const WX = [-1.15, 0.75];
+        const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        const belt = (x) => 0.74 - 0.03 * x;
+        const top = (x) => belt(x) + (x > 0.85 ? 0.045 * (1 - Math.pow((x - 0.85) / 1.07, 2)) - 0.13 * sst(1.45, 1.94, x) : x < -1.0 ? 0.04 - 0.08 * sst(-1.55, -1.92, x) : 0.04);
+        const roof = (x) => {
+          if (x > 0.85 || x < -1.02) return 0;
+          if (x > 0.22) { const t = (0.85 - x) / 0.63; return belt(x) + (1.14 - belt(x)) * Math.sin(t * Math.PI / 2); }
+          if (x > -0.45) return 1.14 - 0.025 * (0.22 - x) / 0.67;
+          const t = (x + 1.02) / 0.57; return belt(x) + 0.05 + (1.115 - belt(x) - 0.05) * Math.pow(Math.sin(t * Math.PI / 2), 0.8);
+        };
+        const ring = (x) => {
+          const te = Math.min(1, Math.max(0, (Math.abs(x) - 1.25) / 0.68));
+          const w = 0.8 - 0.2 * te * te;
+          let yb = 0.22 + 0.1 * te * te;
+          for (const wx of WX) { const d = Math.abs(x - wx); if (d < 0.41) yb = Math.max(yb, 0.31 + Math.sqrt(0.41 * 0.41 - d * d)); }
+          const bl = Math.max(belt(x), yb + 0.12), tp = Math.max(top(x), bl + 0.02), R = Math.max(roof(x), tp);
+          const hgt = R - bl, k = sst(0.07, 0.24, hgt);
+          const gw = (w - 0.1) * 0.86;
+          const inRoof = x < 0.24 && x > -0.47;
+          const gl = k > 0.5 ? 1 : 0, glC = (k > 0.5 && !inRoof) ? 1 : 0;
+          const lw = (w - 0.06);
+          // [z, y, zone]
+          return [[0, yb, 0], [w - 0.07, yb, 0], [w, yb + 0.07, 0], [w + 0.015, (yb + bl) / 2, 0], [w - 0.005, bl - 0.03, 0], [w - 0.045, bl, 0],
+            [lw - 0.05 * k, bl + (k > 0.01 ? 0.015 : (tp - bl) * 0.5), gl], [lw + (gw - lw) * k - (1 - k) * w * 0.3, bl + 0.86 * Math.max(hgt, tp - bl), gl],
+            [(w * 0.38) * (1 - k) + gw * 0.55 * k, bl + 0.985 * Math.max(hgt, tp - bl), glC], [0, Math.max(R, tp) + 0.005, glC]];
+        };
+        const NS = 52, x0 = -1.9, x1 = 1.93;
+        const pos = [], zone = [], idx = [];
+        let per = 0;
+        // stations: two rounding rings tuck each bumper in (no flat end caps / fan spikes)
+        const ST = [];
+        for (let s = 0; s <= NS; s++) ST.push([x0 + (x1 - x0) * s / NS, x0 + (x1 - x0) * s / NS, 1]);
+        ST.unshift([x0 - 0.035, x0, 0.86], [x0 - 0.06, x0, 0.55]); ST.unshift(ST.splice(1, 1)[0]);
+        ST.push([x1 + 0.035, x1, 0.86], [x1 + 0.06, x1, 0.55]);
+        for (const [x, xs, k] of ST) {
+          const h = ring(xs);
+          const full = [...h, ...h.slice(1, -1).reverse().map(([z, y, zz]) => [-z, y, zz])];
+          per = full.length;
+          let cy = 0; for (const f of full) cy += f[1]; cy /= per;
+          for (const [z, y, zz] of full) { pos.push(x, cy + (y - cy) * k, z * k); zone.push(k < 1 ? 0 : zz); }
+        }
+        const NSt = ST.length - 1;
+        for (let s = 0; s < NSt; s++) for (let i = 0; i < per; i++) {
+          const a = s * per + i, b = s * per + (i + 1) % per, c = a + per, d = b + per;
+          idx.push(a, c, b, b, c, d);
+        }
+        // end caps (fan around the section centroid)
+        for (const [s, flip] of [[0, true], [NSt, false]]) {
+          let cy = 0; for (let i = 0; i < per; i++) cy += pos[(s * per + i) * 3 + 1]; cy /= per;
+          const ci = pos.length / 3; pos.push(s ? x1 + 0.07 : x0 - 0.07, cy, 0); zone.push(0);
+          for (let i = 0; i < per; i++) { const a = s * per + i, b = s * per + (i + 1) % per; flip ? idx.push(ci, a, b) : idx.push(ci, b, a); }
+        }
+        let body = new THREE.BufferGeometry();
+        body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        body.setAttribute('aBp', new THREE.Float32BufferAttribute(zone, 1));
+        body.setIndex(idx); body.computeVertexNormals();
+        // winding check: the mid-section side vertex must face +z
+        { const mi = (NSt >> 1) * per + 3; if (body.attributes.normal.getZ(mi) < 0) { const I = body.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } body.computeVertexNormals(); } }
+        // glass/paint as hard triangle zones: a triangle is glass only when all three corners are
+        body = body.toNonIndexed();
+        { const Z = body.attributes.aBp.array; for (let i = 0; i < Z.length; i += 3) { const g = Math.min(Z[i], Z[i + 1], Z[i + 2]); Z[i] = Z[i + 1] = Z[i + 2] = g; } }
+        const parts = [body];
+        const add = (g, z) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); g.setAttribute('aBp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(z), 1)); parts.push(g); };
+        for (const wx of WX) for (const sz of [-1, 1]) {
+          const tz = sz * 0.7;
+          add(new THREE.CylinderGeometry(0.31, 0.31, 0.22, 18, 1, true).rotateX(Math.PI / 2).translate(wx, 0.31, tz), 2);
+          const side = new THREE.RingGeometry(0.21, 0.31, 18, 1); side.rotateY(sz > 0 ? 0 : Math.PI); side.translate(wx, 0.31, tz + sz * 0.11); add(side, 2);
+          const hub = new THREE.CircleGeometry(0.215, 18); hub.rotateY(sz > 0 ? 0 : Math.PI); hub.translate(wx, 0.31, tz + sz * 0.085); add(hub, 3);
+        }
+        for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.07, 0.07, 0.15).translate(0.72, belt(0.72) + 0.07, sz * 0.86), 0);   // mirrors
+        const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+        const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Z = new Float32Array(n); let o = 0;
+        for (const g of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Z.set(g.attributes.aBp.array, o); o += g.attributes.position.count; }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(Z, 1));
+        return g;
+      })();
+      const heroCarMat = new THREE.ShaderMaterial({
+        uniforms: fogUni({ uHeroR }), fog: true,
+        vertexShader: `${PATH}
+attribute float aBp; uniform float uHeroR;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vK; varying float vSeed;
+#include <fog_pars_vertex>
+void main(){
+  vec3 p, dir, sd; float fade; r4Path(p, dir, sd, fade);
+  float van = aC.w > 0.8 ? 1.0 : 0.0;
+  float sc = mix(1.0, 1.3, van);
+  vec3 lp = position * vec3(sc, sc * mix(1.0, 1.22, van), mix(1.0, 1.08, van)) * fade;
+  vec3 wp = p + dir * lp.x + vec3(0.0, lp.y, 0.0) + sd * lp.z;
+  float dc = length(cameraPosition - p);
+  vN = dir * normal.x + vec3(0.0, normal.y, 0.0) + sd * normal.z; vLn = normal;
+  vW = wp; vLp = position; vBp = aBp; vK = aC.w; vSeed = fract(aC.y * 91.7 + aC.x * 3.1);
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  if (dc >= uHeroR || dc < 3.5) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vK; varying float vSeed;
+uniform float uTime;
+#include <fog_pars_fragment>
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float aaLine(float d, float w){ float fw = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w, w + fw, abs(d)); }
+// procedural neon-city environment (what a wet clear-coat sees): dark sky, blue horizon haze,
+// thousands of window lights, a few red/cyan sign smears, wet street with sodium glints below
+vec3 cityEnv(vec3 R, vec3 W){
+  float el = R.y, az = atan(R.z, R.x) + W.x * 0.004 - W.z * 0.003;
+  vec3 c = mix(vec3(0.016, 0.03, 0.06), vec3(0.004, 0.008, 0.016), smoothstep(0.05, 0.8, el));
+  c += vec3(0.07, 0.17, 0.32) * exp(-abs(el - 0.06) * 8.0);
+  vec2 cell = vec2(floor(az * 46.0), floor(el * 70.0));
+  float hw = h21(cell), tw = h21(vec2(cell.x, 7.0));
+  float win = step(0.80, hw) * step(0.0, el) * step(el, 0.18 + 0.5 * tw);
+  c += win * mix(vec3(0.25, 0.5, 0.9), vec3(1.0, 0.62, 0.3), step(0.965, hw)) * 0.2;
+  c += vec3(1.0, 0.08, 0.16) * 0.9 * smoothstep(0.985, 1.0, sin(az * 3.0 + 1.3)) * exp(-pow((el - 0.22) * 7.0, 2.0));
+  c += vec3(0.1, 0.75, 1.0) * 0.8 * smoothstep(0.975, 1.0, sin(az * 5.0 - 0.7)) * exp(-pow((el - 0.12) * 6.0, 2.0));
+  c += vec3(1.0, 0.75, 0.45) * 0.7 * pow(max(el, 0.0), 30.0);                        // overhead street lamp
+  if (el < 0.0) c = vec3(0.008, 0.012, 0.018) + vec3(0.35, 0.2, 0.08) * 0.12 * step(0.93, h21(floor(vec2(az * 30.0, el * 40.0)))) + vec3(0.05, 0.12, 0.2) * exp(el * 14.0) * 0.4;
+  return c;
+}
+void main(){
+  vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
+  float NdV = clamp(dot(n, V), 0.0, 1.0);
+  float up = n.y * 0.5 + 0.5;
+  vec3 R = reflect(-V, n);
+  float side = step(0.55, abs(vLn.z)), topF = step(0.6, vLn.y);
+  // paint: black, oxblood, gunmetal blue, cab amber (rare), pearl grey (rare)
+  vec3 paint = vK < 0.3 ? vec3(0.010, 0.011, 0.014) : vK < 0.5 ? vec3(0.055, 0.010, 0.012) : vK < 0.68 ? vec3(0.018, 0.026, 0.040)
+             : vK < 0.8 ? vec3(0.055, 0.034, 0.02) : vec3(0.06, 0.062, 0.068);
+  float F = 0.04 + 0.96 * pow(1.0 - NdV, 5.0);
+  vec3 amb = vec3(0.10, 0.17, 0.30) * (0.35 + 0.65 * up) + vec3(0.25, 0.16, 0.08) * 0.25 * max(-n.y, 0.0);
+  vec3 env = cityEnv(R, vW);
+  // panel seams (doors, hood, boot, sill) and a chrome window line
+  float seam = 0.0;
+  seam += side * aaLine(vLp.x - 0.40, 0.006) * step(0.3, vLp.y) * step(vLp.y, 0.72);
+  seam += side * aaLine(vLp.x + 0.36, 0.006) * step(0.3, vLp.y) * step(vLp.y, 0.74);
+  seam += topF * aaLine(vLp.x - 0.9, 0.006) + topF * aaLine(vLp.x + 1.06, 0.006);
+  seam += side * aaLine(vLp.y - 0.34, 0.005) * step(-1.5, vLp.x) * step(vLp.x, 1.5);
+  // rain: beads on horizontal surfaces, thin runs on the sides
+  vec2 bq = vLp.xz * 42.0 + vSeed * 17.0; vec2 bc = floor(bq); float bh = h21(bc);
+  float bead = topF * step(0.9, bh) * smoothstep(0.2, 0.06, length(fract(bq) - 0.5 + (bh - 0.95) * 0.6));
+  float run = side * step(0.992, h21(vec2(floor(vLp.x * 60.0), floor(vLp.y * 6.0 - uTime * 2.0 + vSeed * 9.0))));
+  vec3 col;
+  if (vBp < 0.5) {
+    col = paint * amb * 3.0 + env * F * 0.9;
+    col += env * 0.06;                                                      // metallic flake picks up a bit at all angles
+    col *= 1.0 - 0.75 * clamp(seam, 0.0, 1.0);
+    col += side * aaLine(vLp.y - 0.705 + 0.03 * vLp.x, 0.007) * step(-0.95, vLp.x) * step(vLp.x, 0.86) * vec3(0.18, 0.22, 0.28) * (0.3 + env * 2.0);
+    col += (bead + run * 0.4) * (env * 1.6 + 0.012);
+    col *= 0.55 + 0.45 * smoothstep(0.22, 0.5, vLp.y);                         // rocker/underside in shadow
+  } else if (vBp < 1.5) {
+    float Fg = 0.06 + 0.94 * pow(1.0 - NdV, 4.0);
+    col = vec3(0.003, 0.005, 0.008) + vec3(0.06, 0.1, 0.12) * 0.08 * step(0.0, -n.y + 0.2);   // dark cabin
+    col += vec3(0.0, 0.5, 0.7) * 0.06 * step(0.8, vLp.y) * step(vLp.y, 0.86) * step(0.55, vLp.x) * step(vLp.x, 0.8);    // dash glow
+    col += env * Fg * 1.1;
+    { vec2 q = vec2(vLp.x * 36.0, (vLp.y + abs(vLp.z) * 0.6) * 36.0) + vSeed * 5.0; vec2 qc = floor(q); float qh = h21(qc);
+      float drop = step(0.86, qh) * smoothstep(0.22, 0.07, length(fract(q) - 0.5 + (qh - 0.93) * 0.8));
+      col += drop * (env * 1.4 + 0.008); }                                                                         // rain drops on glass
+    col *= 1.0 - 0.8 * side * aaLine(vLp.x + 0.12, 0.03);                                                        // B-pillar
+  } else if (vBp < 2.5) {
+    col = vec3(0.008, 0.008, 0.009) + env * F * 0.25;
+  } else {
+    vec2 wq = vec2(vLp.x - (vLp.x < -0.2 ? -1.15 : 0.75), vLp.y - 0.31); float wr = length(wq);
+    float ang = atan(wq.y, wq.x);
+    float spoke = smoothstep(0.55, 0.7, abs(cos(ang * 2.5))) * step(0.05, wr) * step(wr, 0.19);
+    float lip = step(0.19, wr);
+    col = vec3(0.012) + (vec3(0.09, 0.1, 0.12) * (spoke + lip * 0.7 + step(wr, 0.05) * 0.8)) * (0.3 + env * 3.0);
+  }
+  // LED light bars + lenses
+  float fr = step(1.78, vLp.x) * step(0.53, vLp.y) * step(vLp.y, 0.6) * step(0.14, abs(vLp.z));
+  float frCore = fr * step(0.42, abs(vLp.z));
+  float rr = step(vLp.x, -1.78) * step(0.6, vLp.y) * step(vLp.y, 0.665);
+  col += vec3(0.7, 0.85, 1.0) * fr * 1.2 + vec3(1.0, 0.9, 0.7) * frCore * 3.0;
+  col += vec3(1.0, 0.03, 0.05) * rr * (1.0 + 1.4 * step(0.45, abs(vLp.z)));
+  // a thin plate glow + the street lit by the car's own head lamps bouncing under the nose
+  col += vec3(0.9, 0.8, 0.6) * 0.15 * step(1.6, vLp.x) * step(vLp.y, 0.36) * step(n.y, -0.3);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -13390,6 +13645,25 @@ void main(){
 
       // ── build ────────────────────────────────────────────────────────────
       let builtFor = null, lightMesh = null, bodyMesh = null, hazeMesh = null, nCars = 0, nHaze = 0;
+      const HERO_MAX = 28; let heroMesh = null, heroSrc = null;
+      function pickHeroes(t) {
+        if (!heroMesh || !heroSrc || !bodyMesh) return;
+        const on = bodyMesh.visible && uHeroR.value > 4;
+        const { A, B, C } = heroSrc, cp = camera.position, R2 = (uHeroR.value + 8) * (uHeroR.value + 8);
+        const hA = heroMesh.geometry.attributes.aA, hB = heroMesh.geometry.attributes.aB, hC = heroMesh.geometry.attributes.aC;
+        let n = 0;
+        if (on) for (let i = 0, N = bodyMesh.count; i < N && n < HERO_MAX; i++) {
+          const ax = A[i * 3], az = A[i * 3 + 2], dx = B[i * 3] - ax, dz = B[i * 3 + 2] - az, L = Math.hypot(dx, dz) || 1;
+          const u = C[i * 4 + 1] + t * C[i * 4] / L, f = u - Math.floor(u);
+          const px = ax + dx * f - dz / L * C[i * 4 + 2], pz = az + dz * f + dx / L * C[i * 4 + 2];
+          const ex = px - cp.x, ey = A[i * 3 + 1] - cp.y, ez = pz - cp.z;
+          if (ex * ex + ey * ey + ez * ez > R2) continue;
+          hA.array.set(A.subarray(i * 3, i * 3 + 3), n * 3); hB.array.set(B.subarray(i * 3, i * 3 + 3), n * 3); hC.array.set(C.subarray(i * 4, i * 4 + 4), n * 4);
+          n++;
+        }
+        if (n) { hA.needsUpdate = hB.needsUpdate = hC.needsUpdate = true; }
+        heroMesh.count = n; heroMesh.visible = n > 0;
+      }
       function clear() { for (const o of [...root.children]) { root.remove(o); if (o.geometry && o.geometry !== carBodyGeo && o.geometry !== carLightGeo) o.geometry.dispose(); } }
       function build(roads) {
         clear();
@@ -13423,6 +13697,12 @@ void main(){
         for (const k of ['aA', 'aB', 'aC']) bg.setAttribute(k, lg.attributes[k]);
         bodyMesh = new THREE.InstancedMesh(bg, carBodyMat, Math.max(1, nCars)); bodyMesh.count = nCars; bodyMesh.name = 'r4bCars';
         bodyMesh.frustumCulled = false; root.add(bodyMesh);
+        // realism r5: near-LOD hero cars (filled each frame from the cars inside uHeroR)
+        heroSrc = { A: new Float32Array(A), B: new Float32Array(B), C: new Float32Array(C) };
+        const hg = heroCarGeo.clone();
+        for (const [k, w] of [['aA', 3], ['aB', 3], ['aC', 4]]) { const at = new THREE.InstancedBufferAttribute(new Float32Array(HERO_MAX * w), w); at.setUsage(THREE.DynamicDrawUsage); hg.setAttribute(k, at); }
+        heroMesh = new THREE.InstancedMesh(hg, heroCarMat, HERO_MAX); heroMesh.count = 0; heroMesh.name = 'r5HeroCars';
+        heroMesh.frustumCulled = false; root.add(heroMesh);
         // haze: one card per run (cyan mostly, warm where the traffic is dense / near markets)
         const H0 = [], H1 = [];
         for (const [ri, r] of runs.entries()) {
@@ -13449,6 +13729,7 @@ void main(){
         const f = id === 'low' ? 0.4 : id === 'medium' ? 0.7 : 1;
         if (lightMesh) lightMesh.count = Math.floor(nCars * f);
         if (bodyMesh) { bodyMesh.count = Math.floor(nCars * f); bodyMesh.visible = id !== 'low'; }
+        uHeroR.value = id === 'low' ? 3.5 : 45;
         if (hazeMesh) hazeMesh.visible = true;
         if (streakMesh) streakMesh.visible = id !== 'low';
       }
@@ -13456,7 +13737,9 @@ void main(){
       api.rebuild = () => { builtFor = null; };
       let lastTry = -10, streakAt = -1;
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
-        uT.value = t;
+        const tt = api.freezeT != null ? api.freezeT : t;   // debug: hold the ground traffic for close-up stills
+        uT.value = tt;
+        pickHeroes(tt);
         const sz = renderer.getSize(new THREE.Vector2());
         uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, sz.y);
         if (streakAt > 0 && t > streakAt) { streakAt = -1; try { buildStreaks(); } catch (e) { console.warn('[r4B] streaks', e); } }

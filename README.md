@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.62)
+## Current State (v0.63)
+
+- **Realism round 5 (meshes and materials):**
+  - **Ground cars:** cars within 45 m of the camera are copied each frame (same analytic path) into a near-LOD hero mesh of up to 28 cars (`r5HeroCars`, 1 draw). Each hero car has a lofted body with rounded sections, a tumblehome greenhouse, wheel-arch cut-outs and tucked bumpers, plus 18-sided tyres with alloy faces and mirrors. Its shader adds a wet clear-coat that reflects a procedural neon city, tinted glass with rain drops, panel seams, a chrome belt line, and LED head and tail light bars. The far slab culls inside the same radius. Debug: `__cityR4B.freezeT` holds the traffic for close-up stills.
+  - **Steampunk people:** each figure gets its own build (width, height, stoop), a wet-cloth palette (wool, trench, oxblood, olive, slate, pale shell), drape folds, a face and hands with a dark hair cap, a one-sided coloured rim (cyan, sodium or crimson by block), idle sway and a walking weight shift.
+  - **Monolith windows:** each bay holds 3 soft-edged micro-panes, each lit on its own with a random dim/hot level, ceiling falloff and blinds. This replaces the big 'II' icon squares.
+  - **Gears:** worn brass tooth tips and chamfers catch a warm fresnel edge and the sodium bounce from below, so the gears no longer read as black cut-outs.
+  - **Ice crystals:** quartz shader with refracted fracture veils at two depths, a root-lit core, milky inclusions, glints, twinkling micro-facets and a fresnel city rim. This replaces the flat-shaded pastel prisms.
+  - **Slum props:** a prop within about 1.7 m of the lens dissolves, so it no longer fills the frame as a flat slab.
+
+## Previous State (v0.62)
 
 - **Round 5 fixers A+B merged:**
   - **A:** terrain and mountains removed (`?terrain=1` restores them); endless megatower rings on the horizon (r=330-1200 m, micro-window speckle, beacons); volumetric canyon glow with hot cyan pools and a warm sodium floor term (opaque materials only); fog brighter in the mid-distance and a luminous night fog ceiling; wider, softer bloom with lens softness, grain and vignette; sunset graded to night blue.
