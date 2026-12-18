@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.58</div>
+    <div class="title">Cityscape · v0.59</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -806,7 +806,17 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       alb *= mix(1.0, 0.78 + 0.22 * sin(u * 44.0), micro);                                   // corrugated sheet
       vec2 pf = abs(fract(vec2(u / 0.95 + hB * 3.0, y / 1.25 + hB2)) - 0.5);
       alb *= 1.0 - 0.5 * detail * step(0.47, max(pf.x, pf.y));                               // panel seams
-      rough = 0.7; metal = 0.3;
+      // realism r3: weathered sheet metal. Rust bleeding down from every horizontal panel lap and
+      // nail line, a rust-brown wash on some sheets, splash grime at the foot, and the corrugation
+      // ridges catching light with a sharper crest than the trough (reads as relief, not stripes).
+      float lapY = fract(y / 1.25 + hB2);
+      float bleed = smoothstep(0.75, 0.95, fcN(vec2(u * 7.0, 3.0) + so)) * smoothstep(0.0, 0.9, 1.0 - lapY) * smoothstep(0.35, 0.0, lapY - 0.62);
+      float rustW = smoothstep(0.55, 0.85, fcN(vec2(u * 0.9, y * 0.7) + so + ph * 7.0));
+      alb = mix(alb, vec3(0.13, 0.055, 0.025) * (0.7 + 0.6 * fcN(vec2(u * 11.0, y * 3.0))), clamp(rustW * 0.55 + bleed * 0.6, 0.0, 0.85) * detail);
+      alb *= 1.0 - 0.45 * smoothstep(0.9, 0.0, y) * (0.6 + 0.4 * fcN(vec2(u * 5.0, 1.0) + so));
+      float crest = pow(0.5 + 0.5 * sin(u * 44.0), 6.0);
+      alb *= mix(1.0, 0.85 + 0.5 * crest, micro);
+      rough = 0.7 - 0.15 * crest * micro; metal = 0.3;
     } else {
       alb = mix(vec3(0.04, 0.046, 0.058), vec3(0.06, 0.058, 0.055), hB2); metal = 0.4; rough = 0.45;
     }
@@ -2902,6 +2912,7 @@ uniform float uTime;
 attribute float aSeed;
 varying vec3 vCol;
 varying float vI;
+varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd;
 #include <fog_pars_vertex>
 void main() {
   vCol = vec3(1.0);
@@ -2914,6 +2925,8 @@ void main() {
     f *= k > 0.28 ? 1.0 : 0.1;
   }
   vI = f;
+  vLoc = position; vNl = normal; vSd = aSeed;
+  vSc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
@@ -2922,10 +2935,41 @@ void main() {
 uniform float uBoost;
 varying vec3 vCol;
 varying float vI;
+varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd;
+uniform float uTime;
 #include <fog_pars_fragment>
 ${FOG_FACTOR}
+float nmH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
-  gl_FragColor = vec4(vCol * vI * uBoost, 1.0);
+  // realism r3: a neon/LED strip is not a flat bar of one colour. Along its length it is built from
+  // ~0.9 m LED modules with dark joints, per-module brightness drift, the odd dead or flickering
+  // module, and long runs that are switched off (so a tower edge reads as broken light, not a
+  // vector line). Across its width the diffuser has a hot near-white core and saturated edges.
+  vec3 sc = vSc; vec3 lp = vLoc;
+  float ax = sc.x >= sc.y && sc.x >= sc.z ? 0.0 : (sc.y >= sc.z ? 1.0 : 2.0);
+  float L = ax < 0.5 ? sc.x : ax < 1.5 ? sc.y : sc.z;
+  float al = (ax < 0.5 ? lp.x : ax < 1.5 ? lp.y : lp.z) + 0.5;
+  float along = al * L;
+  // across: the in-face coordinate that is neither the long axis nor the normal
+  vec3 an = abs(vNl);
+  float cr = ax < 0.5 ? (an.y > 0.5 ? lp.z : lp.y) : ax < 1.5 ? (an.x > 0.5 ? lp.z : lp.x) : (an.x > 0.5 ? lp.y : lp.x);
+  float sd = floor(vSd * 512.0 + 0.5);
+  float segL = 0.9;
+  float si = floor(along / segL), sf = fract(along / segL);
+  float pw = fwidth(along / segL);
+  float joint = mix(0.62, 1.0, smoothstep(0.0, 0.05 + pw, sf) * smoothstep(0.0, 0.05 + pw, 1.0 - sf));
+  joint = mix(joint, 1.0, smoothstep(0.15, 0.5, pw));                        // joints merge at distance
+  float mb = 0.62 + 0.5 * nmH(vec2(si, sd));
+  float dead = step(0.955, nmH(vec2(si + 7.0, sd)));
+  float flk = step(0.985, nmH(vec2(si + 3.0, sd))) * step(0.5, nmH(vec2(si, floor(uTime * 12.0) + sd)));
+  // long runs (8-20 m) switched off on long strips
+  float rL = 8.0 + 12.0 * nmH(vec2(sd, 5.0));
+  float run = step(0.36, nmH(vec2(floor(along / rL), sd + 11.0)));
+  float off = 1.0 - (1.0 - run) * step(12.0, L);
+  float lvl = joint * mb * (1.0 - 0.92 * dead) * (1.0 - 0.8 * flk) * mix(0.06, 1.0, off);
+  float core = 1.0 - smoothstep(0.0, 0.5, abs(cr));
+  vec3 c = mix(vCol * (0.55 + 0.45 * core), mix(vCol, vec3(1.0), 0.55) * 1.25, core * core * 0.7);
+  gl_FragColor = vec4(c * lvl * vI * uBoost, 1.0);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 #ifdef USE_FOG
@@ -3835,7 +3879,7 @@ void main() {
 
       // Crystals: translucent facets, glowing edges (barycentric), bright tips.
       const crystalMat = new THREE.ShaderMaterial({
-        uniforms: FOG_U(), fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: FOG_U(), fog: true, transparent: true, depthWrite: true, side: THREE.FrontSide,
         vertexShader: `
           attribute vec3 bary;
           uniform float uTime;
@@ -3887,15 +3931,26 @@ void main() {
             vec3 L1 = normalize(vec3(-0.3, 0.8, -0.5)), L2 = normalize(vec3(0.6, 0.3, 0.7));
             vec3 Rr = reflect(-V, N);
             float glint = pow(max(dot(Rr, L1), 0.0), 60.0) + 0.5 * pow(max(dot(Rr, L2), 0.0), 40.0);
-            vec3 body = vCol * (0.02 + 0.05 * milk);
-            vec3 inner = vCol * (core * 0.8 * core + veil1 * 0.3 + veil2 * 0.08) * vPulse * (0.45 + 0.55 * NV);
-            vec3 col = body + inner + vCol * fres * 0.28 + vec3(0.85, 0.92, 1.0) * glint * 0.7;
-            col += mix(vCol, vec3(1.0), 0.5) * edge * 0.12 * (0.3 + fres);
-            col += vCol * smoothstep(0.85, 1.0, vH) * 0.25 * vPulse;
-            col += vCol * smoothstep(0.25, 0.0, vH) * 0.4 * vPulse;      // root glow where it meets the ground
-            col *= 0.45 + 0.85 * clamp(dot(N, L1) * 0.5 + 0.5, 0.0, 1.0) * (0.8 + 0.4 * cH(floor(vN * 7.0)));   // facet-to-facet contrast
-            col = min(col, vCol * 1.6 + 0.25);
-            float a = clamp(0.68 + 0.3 * fres + veil1 * 0.1, 0.0, 1.0);
+            // realism r3: smoky quartz, not cellophane. Front faces only and nearly opaque (the old
+            // double-sided 0.68-alpha shell stacked 4-6 milky layers into a pale plastic blob). The
+            // depth comes from the refracted-ray veils and a cyan core that sits deep inside and is
+            // brightest at the root; the body is near-black teal, darkening and frosting toward the
+            // ground; facets differ by their glint, and a fresnel rim picks the silhouette out.
+            vec3 tint = mix(vCol, vec3(0.2, 0.75, 1.0), 0.5);
+            vec3 body = tint * (0.008 + 0.03 * milk) + vec3(0.002, 0.006, 0.01);
+            float depthC = exp(-axis * axis * 5.0);
+            // the core seen through a face: strongest looking straight in, brightest toward the root
+            float seeCore = NV * NV * (0.25 + 0.75 * smoothstep(1.0, -0.7, vLoc.y)) * (0.6 + 0.4 * veil2);
+            vec3 inner = tint * (core * core * 1.1 + depthC * 0.12 + seeCore * 0.42 + veil1 * 0.3 * (0.4 + seeCore) + veil2 * 0.06) * vPulse * (0.35 + 0.65 * NV);
+            vec3 col = body + inner + tint * fres * 0.16 + vec3(0.8, 0.92, 1.0) * glint * 0.55;
+            col += mix(tint, vec3(1.0), 0.4) * edge * 0.06 * (0.3 + fres);
+            col += tint * smoothstep(0.88, 1.0, vH) * 0.08 * vPulse;                 // a little light leaks at the tip
+            col += tint * smoothstep(0.3, 0.0, vH) * 0.35 * vPulse * (0.4 + 0.6 * NV);  // root glow inside the stone
+            float frost = smoothstep(0.22, 0.02, vH) * (0.5 + 0.5 * cN(vWorld * 6.0));
+            col = mix(col, vec3(0.05, 0.07, 0.085) * (0.6 + 0.4 * milk), frost * 0.55);   // grime / frost on the root
+            col *= 0.4 + 0.9 * clamp(dot(N, L1) * 0.5 + 0.5, 0.0, 1.0) * (0.7 + 0.6 * cH(floor(vN * 7.0)));   // facet-to-facet contrast
+            col = min(col, tint * 1.4 + 0.2);
+            float a = clamp(0.8 + 0.2 * fres, 0.0, 1.0);
             gl_FragColor = vec4(col, a);
             ${OUT_K(0.5, false)}
           }`,
@@ -6786,7 +6841,9 @@ if (spAn.y < 0.5) {
   float fz = spNoise(vec2(side * 1.3, cid.y * 0.21)) * 0.65 + spHash(vec2(cid.y, side + 7.0)) * 0.35;
   float run = spNoise(vec2(cid.x * 0.13 + cid.y * 3.7, cid.y * 0.5 + side));
   float zone2 = spNoise(vec2(floor(cid.x / 7.0) * 1.9 + side * 3.0, floor(cid.y / 4.0) * 1.7));
-  float litP = mix(0.02, 0.97, smoothstep(0.38, 0.62, fz)) * mix(0.25, 1.0, smoothstep(0.25, 0.6, run)) * mix(0.6, 1.0, zone2);
+  // realism r3 (reel): light is scarce on the colossal monolith too: lit floors are part-lit pockets,
+  // not fully glazed bright bands, so the tower reads as a dark mass with sparse cold specks.
+  float litP = mix(0.015, 0.42, smoothstep(0.42, 0.66, fz)) * mix(0.15, 1.0, smoothstep(0.35, 0.7, run)) * mix(0.45, 1.0, zone2);
   float h1 = spHash(cid + side); float h2 = spHash(cid * 1.7 + 3.1 + side);
   float hf = spHash(vec2(cid.y * 1.37, side + 2.0));
   float hy = clamp(sy / 250.0, 0.0, 1.0);
@@ -6827,6 +6884,7 @@ if (spAn.y < 0.5) {
         uniforms: fogU({ uBoost: { value: 1.15 } }), fog: true,
         vertexShader: `
 uniform float uTime; attribute vec2 aFx; varying vec3 vCol; varying float vI;
+varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd; varying float vSpine;
 #include <fog_pars_vertex>
 void main() {
   vCol = vec3(1.0);
@@ -6839,16 +6897,38 @@ void main() {
   vI = (0.55 + 0.45 * nJ) * (0.9 + 0.1 * sin(uTime * 1.3 + aFx.y * 37.0));
   if (nJ > 0.96) vI *= 0.25 + 0.75 * step(0.35, fract(sin(floor(uTime * 11.0) + aFx.y * 7.0) * 4375.85));
   if (aFx.x > 0.5) vI = 0.8 + 0.45 * pow(0.5 + 0.5 * sin(wp.y * 0.07 - uTime * 1.6), 4.0);
+  vLoc = position; vNl = normal; vSd = fract(aFx.y * 0.731 + instanceMatrix[3].x * 0.0137 + instanceMatrix[3].z * 0.0291); vSpine = aFx.x;
+  vSc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
         fragmentShader: `
-uniform float uBoost; varying vec3 vCol; varying float vI;
+uniform float uBoost; uniform float uTime; varying vec3 vCol; varying float vI;
+varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd; varying float vSpine;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
+float nmH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
-  gl_FragColor = vec4(vCol * vI * uBoost, 1.0);
+  // realism r3: LED modules with dark joints, per-module drift, the odd dead module, a hot diffuser
+  // core with saturated edges (see makeNeonMat); long railing runs get unlit stretches.
+  vec3 sc = vSc; vec3 lp = vLoc;
+  float ax = sc.x >= sc.y && sc.x >= sc.z ? 0.0 : (sc.y >= sc.z ? 1.0 : 2.0);
+  float L = ax < 0.5 ? sc.x : ax < 1.5 ? sc.y : sc.z;
+  float along = ((ax < 0.5 ? lp.x : ax < 1.5 ? lp.y : lp.z) + 0.5) * L;
+  vec3 an = abs(vNl);
+  float cr = ax < 0.5 ? (an.y > 0.5 ? lp.z : lp.y) : ax < 1.5 ? (an.x > 0.5 ? lp.z : lp.x) : (an.x > 0.5 ? lp.y : lp.x);
+  float sd = floor(vSd * 512.0 + 0.5);
+  float si = floor(along / 0.9), sf = fract(along / 0.9), pw = fwidth(along / 0.9);
+  float joint = mix(0.62, 1.0, smoothstep(0.0, 0.05 + pw, sf) * smoothstep(0.0, 0.05 + pw, 1.0 - sf));
+  joint = mix(joint, 1.0, smoothstep(0.15, 0.5, pw));
+  float lvl = joint * (0.65 + 0.45 * nmH(vec2(si, sd))) * (1.0 - 0.9 * step(0.96, nmH(vec2(si + 7.0, sd))));
+  float rL = 6.0 + 10.0 * nmH(vec2(sd, 5.0));
+  lvl *= mix(1.0, mix(0.05, 1.0, step(0.3, nmH(vec2(floor(along / rL), sd + 11.0)))), step(14.0, L));
+  if (vSpine > 0.5) lvl = 1.0;
+  float core = 1.0 - smoothstep(0.0, 0.5, abs(cr));
+  vec3 c = mix(vCol * (0.55 + 0.45 * core), mix(vCol, vec3(1.0), 0.55) * 1.25, core * core * 0.7);
+  gl_FragColor = vec4(c * lvl * vI * uBoost, 1.0);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 #ifdef USE_FOG
@@ -9348,11 +9428,43 @@ void main(){
     alb = mix(alb, vec3(0.10, 0.045, 0.02), smoothstep(0.55, 0.85, gr) * 0.6);
   }
   alb *= 0.8 + 0.4 * ldN(vW.xz * 11.0 + vW.y * 7.0) * (0.6 + 0.8 * gr);
+  // realism r3: boxes stop reading as untextured primitives. Every non-drum box gets a worn
+  // chamfer (edges catch light, corners scuffed lighter), contact darkening at its foot and grime
+  // running down from the top; small plain boxes (market wares, cartons) become printed packaging
+  // with a label panel, a band of print, a tape seam across the lid and crushed corners.
+  float chamf = 0.0;
+  if (st < 4.5) {
+    vec3 a3 = abs(n);
+    vec3 e3 = vSc * 0.5 - abs(vL);
+    float rim = a3.x > 0.6 ? min(e3.y, e3.z) : a3.y > 0.6 ? min(e3.x, e3.z) : min(e3.x, e3.y);
+    float cw = clamp(min(vSc.x, min(vSc.y, vSc.z)) * 0.08, 0.006, 0.03);
+    chamf = 1.0 - smoothstep(0.0, cw, rim);
+    alb *= 1.0 + 0.55 * chamf * (0.6 + 0.8 * ldN(vW.xz * 23.0 + vW.y * 17.0));
+    float hb = vL.y + vSc.y * 0.5;
+    alb *= 0.55 + 0.45 * smoothstep(0.0, min(0.25, vSc.y * 0.6), hb);
+    if (a3.y < 0.6) alb *= 1.0 - 0.3 * smoothstep(0.6, 0.9, ldN(vec2((a3.x > 0.6 ? vL.z : vL.x) * 14.0, vL.y * 1.5) + vW.xz)) * smoothstep(0.0, vSc.y, hb);
+    float mx = max(vSc.x, max(vSc.y, vSc.z));
+    if (st < 0.5 && mx < 0.45) {
+      float pk = fract(sin(dot(floor(vW.xz * 4.0) + vCol.rg * 31.0, vec2(12.9898, 78.233))) * 43758.5453);
+      vec2 fq = a3.x > 0.6 ? vec2(vL.z / vSc.z, vL.y / vSc.y) : a3.z > 0.6 ? vec2(vL.x / vSc.x, vL.y / vSc.y) : vec2(vL.x / vSc.x, vL.z / vSc.z);
+      if (a3.y < 0.6) {
+        float lab = step(abs(fq.x), 0.32) * step(abs(fq.y - 0.05), 0.22);
+        vec3 labC = pk < 0.4 ? vec3(0.5, 0.48, 0.42) : pk < 0.7 ? vec3(0.5, 0.1, 0.07) : vec3(0.12, 0.26, 0.45);
+        alb = mix(alb, labC * (0.85 + 0.3 * ldN(fq * 9.0)), lab * 0.85);
+        float txt = step(0.5, fract(fq.x * 9.0 + pk * 3.0)) * step(abs(fq.y + 0.02), 0.05) * lab;
+        alb *= 1.0 - 0.6 * txt;
+        alb = mix(alb, labC * 0.6, step(fq.y, -0.36) * 0.6);                // printed band at the foot
+      } else {
+        alb = mix(alb, vec3(0.55, 0.45, 0.28), step(abs(fq.x), 0.12) * 0.6); // tape seam
+      }
+    }
+  }
   float up = n.y * 0.5 + 0.5;
   vec3 amb = mix(vec3(0.50, 0.24, 0.34), vec3(0.30, 0.36, 0.66), up) * 0.42;
   float fres = pow(1.0 - abs(dot(n, V)), 3.0);
   vec3 lit = vLit.rgb * (0.45 + 0.75 * mix(up, 1.0 - up, back) + back * 0.9);
   vec3 col = alb * (amb + lit * 1.5) + (vec3(0.25, 0.4, 0.8) * 0.025 + vLit.rgb * 0.05) * fres;
+  col += (vec3(0.05, 0.1, 0.2) * 0.25 + vLit.rgb * 0.35) * chamf * (0.3 + fres);   // edges pick up the blue ambient / stall light
   gl_FragColor = vec4(col, 1.0);
   ${OUT(1.0)}
 }`,
@@ -12088,11 +12200,13 @@ void main(){
 uniform float uTime;
 varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec4 vT; varying vec3 vS;
 #include <fog_pars_fragment>
-float rh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// realism r3: sin-free hash. The old sin(dot(p, big)) hash of (cell + interpolated seed) turned the
+// tiny per-pixel interpolation error of the seed varying into per-pixel 'TV static' in every pane.
+float rh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main(){
   vec3 n = normalize(vN);
   vec3 Vv = cameraPosition - vW; float dist = length(Vv); vec3 V = Vv / dist;
-  float seed = vT.y;
+  float seed = floor(vT.y * 8.0 + 0.5) / 8.0;     // snap the (interpolated) per-tower seed so hashes are stable
   float hy = vL.y * vS.y;                 // metres above the tower base
   float H = vS.y;
   float cyl = step(0.5, vT.x);
@@ -12101,36 +12215,70 @@ void main(){
   else if (abs(n.x) > 0.5) { u = (vL.z + 0.5) * vS.z; e = (0.5 - abs(vL.z)) * vS.z; }
   else { u = (vL.x + 0.5) * vS.x; e = (0.5 - abs(vL.x)) * vS.x; }
   float roof = step(0.6, n.y);
-  // dark blue glass + a faint reflection of the lit city / mist
+  // realism r3: curtain-wall tower skin. One module grid (1.5 m bays x 3.6 m floors) shared by
+  // mullions, spandrels and windows (they used to sit on two different grids); per-bay glass tint
+  // and flatness variation; mechanical floors (louvre bands + a ledge that catches the blue rim)
+  // every 9-15 floors; rain-wet streaks that break up the reflection; lit panes are small offices
+  // with a ceiling luminaire line, dim falloff to the floor, blinds and dark furniture, clustered
+  // in irregular lit pockets instead of a uniform random scatter.
   vec3 R = reflect(-V, n);
   float F = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  vec2 pid = floor(vec2(u / 1.2, hy / 3.4));
-  float pv = rh(pid * 1.37 + seed);
-  vec3 col = vec3(0.004, 0.006, 0.010) * (0.4 + 1.2 * pv);
-  vec3 env = mix(vec3(0.006, 0.016, 0.030), vec3(0.002, 0.005, 0.010), smoothstep(-0.1, 0.7, R.y));
-  env += vec3(0.012, 0.04, 0.07) * exp(-max(vW.y, 0.0) / 50.0) * smoothstep(0.3, -0.4, R.y);
-  col += env * (0.2 + 0.8 * F) * (0.55 + 0.9 * pv);
-  // mullions + floor slabs (fade before they alias)
+  float BW = 1.5, FH = 3.6;
+  vec2 gq = vec2(u / BW, hy / FH);
+  vec2 cid = floor(gq); vec2 f = fract(gq);
   float fw = fwidth(u) + fwidth(hy);
-  float lines = (1.0 - smoothstep(0.0, 0.08 + fw, abs(fract(u / 1.5) - 0.5) * 1.5 - 0.66))
-              + (1.0 - smoothstep(0.0, 0.10 + fw, abs(fract(hy / 3.6) - 0.5) * 3.6 - 1.68));
-  col += vec3(0.016, 0.026, 0.042) * clamp(lines, 0.0, 1.0) * (1.0 - smoothstep(0.4, 1.2, fw));
-  col *= 1.0 - 0.45 * step(fract(hy / 3.4), 0.16) * (1.0 - smoothstep(0.3, 1.0, fw));   // spandrel band per floor
-  // sparse pinpoint windows
-  vec2 cid = floor(vec2(u / 1.2, hy / 3.4));
-  vec2 f = fract(vec2(u / 1.2, hy / 3.4));
-  float litF = 0.022 + 0.05 * fract(seed * 7.13);
-  float band = step(rh(vec2(cid.y, seed * 3.1)), 0.035);
+  float pix = fwidth(gq.x) + fwidth(gq.y);
+  float near = 1.0 - smoothstep(0.08, 0.35, pix);          // pane detail (blinds, luminaires)
+  float mid = 1.0 - smoothstep(0.3, 0.9, pix);             // mullions / pane edges
+  float pv = rh(vec2(cid.x * 1.37 + seed, floor(cid.y / 3.0)));
+  float colV = rh(vec2(cid.x, seed * 5.3));
+  float mechN = 9.0 + floor(fract(seed * 3.71) * 7.0);
+  float mf = mod(cid.y + floor(fract(seed * 1.9) * mechN), mechN);
+  float mech = step(mf, 0.5) * step(8.0, hy) * step(hy, H - 6.0);
+  // rain-wet streaks running down the glass (vertical value noise along u, slow along y)
+  float sx = u * 2.3 + seed * 11.0; float si = floor(sx); float sf = fract(sx);
+  float st = mix(rh(vec2(si, floor(hy * 0.08 + rh(vec2(si, 1.0)) * 7.0))), rh(vec2(si + 1.0, floor(hy * 0.08 + rh(vec2(si + 1.0, 1.0)) * 7.0))), sf * sf * (3.0 - 2.0 * sf));
+  float wet = mix(1.0, 0.55 + 0.9 * st, mid);
+  vec3 col = vec3(0.004, 0.006, 0.010) * (0.5 + 0.9 * pv) * (0.8 + 0.4 * colV);
+  vec3 env = mix(vec3(0.007, 0.018, 0.034), vec3(0.002, 0.005, 0.010), smoothstep(-0.1, 0.7, R.y));
+  env += vec3(0.012, 0.04, 0.07) * exp(-max(vW.y, 0.0) / 50.0) * smoothstep(0.3, -0.4, R.y);
+  // panes are not perfectly flat: per-bay normal wobble shifts the reflected sky band
+  env *= 0.75 + 0.5 * rh(cid * 0.71 + seed);
+  col += env * (0.2 + 0.8 * F) * (0.5 + 0.9 * pv) * wet;
+  // mullions + slab edges on the same grid
+  float mul = 1.0 - smoothstep(0.035, 0.035 + fwidth(gq.x) * 1.2, abs(f.x - 0.5) * -1.0 + 0.5);
+  float slab = 1.0 - smoothstep(0.0, fwidth(gq.y) * 1.2 + 0.01, abs(f.y - 0.06) - 0.06);
+  col += vec3(0.018, 0.028, 0.044) * clamp(mul + slab, 0.0, 1.0) * mid * (0.6 + 0.8 * F);
+  float spandrel = 1.0 - smoothstep(0.24, 0.24 + fwidth(gq.y) * 1.5, f.y);
+  col *= 1.0 - 0.5 * spandrel * mid;
+  // mechanical floor: dark louvres, a projecting ledge whose top edge catches the blue rim
+  float louv = 0.55 + 0.45 * step(0.5, fract(hy * 4.0));
+  col = mix(col, vec3(0.006, 0.008, 0.012) * mix(1.0, louv, near), mech);
+  float ledge = mech * (1.0 - smoothstep(0.0, fwidth(gq.y) * 1.5 + 0.015, abs(f.y - 0.97)));
+  col += vec3(0.03, 0.07, 0.13) * ledge * (0.4 + 0.6 * mid);
+  // lit panes: clustered pockets (low-frequency noise over bay x floor) + a few part-lit floors
+  vec2 kq = cid * vec2(0.16, 0.29) + seed * 3.7; vec2 ki = floor(kq), kf = fract(kq); kf = kf * kf * (3.0 - 2.0 * kf);
+  float kn = mix(mix(rh(ki), rh(ki + vec2(1.0, 0.0)), kf.x), mix(rh(ki + vec2(0.0, 1.0)), rh(ki + vec2(1.0, 1.0)), kf.x), kf.y);
+  float litF = 0.035 + 0.05 * fract(seed * 7.13);
+  float pocket = smoothstep(0.6, 0.82, kn) * 0.5;
+  float band = step(rh(vec2(cid.y, seed * 3.1)), 0.03) * step(0.35, rh(vec2(floor(cid.x / 6.0), cid.y + seed)));
   float r = rh(cid + seed * 31.7);
-  float lit = step(r, litF + band * 0.45) * step(6.0, hy) * step(hy, H - 4.0);
-  float jx = (rh(cid + 4.1) - 0.5) * 0.3; float shape = step(0.33 + jx, f.x) * step(f.x, 0.62 + jx) * step(0.36, f.y) * step(f.y, 0.60);
+  float lit = step(r, litF + pocket + band * 0.5) * step(6.0, hy) * step(hy, H - 4.0) * (1.0 - mech);
   float pick = rh(cid + 7.7 + seed);
-  vec3 wc = pick < 0.55 ? vec3(0.70, 0.82, 1.0) : pick < 0.86 ? vec3(0.30, 0.58, 1.0) : vec3(1.0, 0.68, 0.38);
+  vec3 wc = pick < 0.5 ? vec3(0.70, 0.82, 1.0) : pick < 0.84 ? vec3(0.34, 0.58, 1.0) : vec3(1.0, 0.68, 0.40);
+  float bright = 0.22 + 0.9 * rh(cid + 2.3) * rh(cid + 5.9) + 0.25 * pocket;
   float flick = 1.0 - 0.6 * step(0.985, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.97, rh(cid + 1.9));
-  float pix = fwidth(u / 1.2) + fwidth(hy / 3.4);
-  float far = smoothstep(0.25, 0.9, pix);
-  vec3 win = wc * lit * mix(shape, 0.07, far) * 1.5 * flick * (1.0 - roof);
-  win += wc * litF * 0.05 * far * (1.0 - roof);
+  // pane interior (near): bright luminaire line under the ceiling, falloff to the floor, blinds, a desk silhouette
+  float pane = smoothstep(0.035, 0.035 + fwidth(gq.x) * 1.5, 0.5 - abs(f.x - 0.5)) * smoothstep(0.24, 0.26 + fwidth(gq.y) * 1.5, f.y) * (1.0 - smoothstep(0.95, 0.97, f.y));
+  float py = clamp((f.y - 0.25) / 0.72, 0.0, 1.0);
+  float inter = 0.35 + 0.65 * py * py + 1.4 * exp(-((py - 0.93) * 18.0) * ((py - 0.93) * 18.0)) * step(0.3, rh(cid + 11.0));
+  float bl = rh(cid + 13.1);
+  inter *= mix(1.0, 0.35 + 0.65 * step(0.45, fract(py * 22.0)), step(0.72, bl) * step(1.0 - 0.8 * rh(cid + 17.0), py));   // blinds
+  inter *= 1.0 - 0.75 * step(py, 0.22 + 0.12 * rh(vec2(floor(f.x * 4.0), cid.y + cid.x)));                              // desks / sills
+  float shape = mix(pane * 0.85, pane * inter, near);
+  float far = smoothstep(0.35, 1.1, pix);
+  vec3 win = wc * lit * mix(shape, 0.5, far) * bright * 1.15 * flick * (1.0 - roof);
+  win += wc * (litF + 0.06) * 0.07 * far * (1.0 - roof);
   col += win;
   // vertical edge LEDs (pixel-width aware so they never vanish or alias), with occasional gaps
   if (vT.z > 0.5 && cyl < 0.5) {
@@ -12375,15 +12523,15 @@ void main(){
   float pxw = dist * uPx;                     // metres per pixel at this distance
   vec4 mvPosition;
   if (aPart < 0.5) {                          // tail streak (billboarded ribbon behind the craft)
-    vec3 p0 = p - dir * 1.2, p1 = p0 - dir * aC.w;
+    vec3 p0 = p - dir * 1.75, p1 = p0 - dir * aC.w;
     vec3 sd = normalize(cross(dir, V) + 1e-5);
     float w = max(0.2, pxw * 2.2);
     vec3 wp = mix(p0, p1, uv.x) + sd * (uv.y - 0.5) * w;
     vCol = vec3(1.0, 0.12, 0.14) * 0.9 * fade * min(1.0, 0.2 / w + 0.35);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
-    vec3 c = aPart < 1.5 ? p + dir * 1.25 : aPart < 2.5 ? p - dir * 1.25 : p + vec3(0.0, 0.5, 0.0);
-    float sz = aPart < 1.5 ? 1.5 : aPart < 2.5 ? 1.1 : 0.45;
+    vec3 c = aPart < 1.5 ? p + dir * 1.6 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 1.72 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
+    float sz = aPart < 1.5 ? 0.55 : aPart < 2.5 ? 0.45 : 0.22;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
     float szp = max(sz, pxw * (aPart < 2.5 ? 5.5 : 3.0));
     float k = sz * sz / (szp * szp) * 2.0 + 0.35;
     float blink = step(0.8, fract(uTime * 1.1 + aC.y * 13.0));
@@ -12402,7 +12550,8 @@ varying vec2 vUv; varying float vPart; varying vec3 vCol;
 #include <fog_pars_fragment>
 void main(){
   float a;
-  if (vPart < 0.5) a = pow(1.0 - vUv.x, 1.6) * exp(-pow((vUv.y - 0.5) * 3.2, 2.0));
+  float qy = (vUv.y - 0.5) * 3.2;   // (x*x, not pow(x, 2.0): pow of a negative base is undefined -> NaN pixels)
+  if (vPart < 0.5) a = pow(max(1.0 - vUv.x, 0.0), 1.6) * exp(-qy * qy);
   else { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 10.0) + 0.18 * exp(-d * 2.5); }
   vec3 c = vCol * a;
 #ifdef USE_FOG
@@ -12415,6 +12564,94 @@ void main(){
 #endif
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
+}`,
+      });
+      // realism r3: the craft were only light sprites (headlight, tail light, blink) flying on their
+      // own. Each now has a body that rides the same path in the vertex shader: a wedge-nosed hull
+      // with a raked canopy and twin rear thruster pods, dark painted metal with panel seams, a
+      // blue sky/neon rim, a faint warm cockpit and hot thruster nozzles. ~250 tris per craft.
+      const craftBodyGeo = (() => {
+        const parts = [];
+        const add = (g, part, fn) => {
+          g = g.toNonIndexed(); const P = g.attributes.position;
+          for (let i = 0; i < P.count; i++) { const v = fn ? fn(P.getX(i), P.getY(i), P.getZ(i)) : [P.getX(i), P.getY(i), P.getZ(i)]; P.setXYZ(i, v[0], v[1], v[2]); }
+          g.deleteAttribute('normal'); g.deleteAttribute('uv'); g.computeVertexNormals();
+          const pa = new Float32Array(P.count).fill(part); g.setAttribute('aBp', new THREE.BufferAttribute(pa, 1));
+          parts.push(g);
+        };
+        // hull: wedge nose (front narrower + lower), flat belly, slight tumblehome
+        add(new THREE.BoxGeometry(3.1, 0.55, 1.5, 6, 2, 2), 0, (x, y, z) => { const k = THREE.MathUtils.clamp((x + 0.2) / 1.75, 0, 1); return [x, y * (1 - 0.45 * k) - 0.1 * k * (y < 0 ? 0 : 1), z * (1 - 0.42 * k) * (y > 0 ? 0.92 : 1)]; });
+        // canopy: raked glass bubble
+        add(new THREE.BoxGeometry(1.3, 0.36, 0.95, 3, 1, 2), 1, (x, y, z) => { const t = y > 0 ? 1 : 0; return [x * (1 - 0.35 * t) + 0.2 * t - 0.05, y + 0.42, z * (1 - 0.2 * t)]; });
+        // twin thruster pods
+        for (const sz of [-1, 1]) add(new THREE.CylinderGeometry(0.2, 0.25, 1.0, 10, 1).rotateZ(Math.PI / 2), 2, (x, y, z) => [x - 1.15, y - 0.02, z + sz * 0.78]);
+        // nozzle discs (rear faces of the pods)
+        for (const sz of [-1, 1]) add(new THREE.CircleGeometry(0.2, 10).rotateY(-Math.PI / 2), 3, (x, y, z) => [x - 1.66, y - 0.02, z + sz * 0.78]);
+        const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), bp = new Float32Array(n);
+        let o = 0;
+        for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); bp.set(g.attributes.aBp.array, o); o += g.attributes.position.count; }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(bp, 1));
+        return g;
+      })();
+      const craftBodyMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+attribute vec3 aA; attribute vec3 aB; attribute vec4 aC; attribute float aBp;
+uniform float uTime;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp;
+#include <fog_pars_vertex>
+void main(){
+  vec3 D = aB - aA; float L = length(D); vec3 dir = D / L;
+  float s = fract(aC.y + uTime * aC.x / L);
+  vec3 side0 = normalize(vec3(-dir.z, 0.0, dir.x));
+  vec3 p = aA + D * s + side0 * sin(uTime * 0.21 + aC.y * 40.0) * aC.z + vec3(0.0, sin(uTime * 0.37 + aC.y * 23.0) * 1.2, 0.0);
+  float fade = smoothstep(0.0, 0.04, s) * (1.0 - smoothstep(0.96, 1.0, s));
+  // bank into the weave and pitch with the bob (derivatives of the path offsets)
+  float bank = -cos(uTime * 0.21 + aC.y * 40.0) * 0.21 * aC.z * 0.35;
+  vec3 up0 = vec3(0.0, 1.0, 0.0);
+  vec3 sd = normalize(cross(dir, up0));
+  vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
+  sd = normalize(cross(dir, up));
+  vec3 lp = position * fade;
+  vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
+  vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
+  vW = wp; vLp = position; vBp = aBp;
+  vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
+  float F = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 4.0);
+  float up = n.y * 0.5 + 0.5;
+  vec3 col;
+  if (vBp < 0.5) {
+    // painted hull: near-black with a cold sky sheen on top, panel seams, a cyan belly line
+    vec3 paint = vec3(0.016, 0.019, 0.026);
+    float seam = step(0.93, fract(vLp.x * 1.6 + 0.3)) + step(abs(vLp.y + 0.02), 0.012);
+    col = paint * (0.35 + 0.65 * up) * (1.0 - 0.5 * clamp(seam, 0.0, 1.0));
+    col += vec3(0.02, 0.06, 0.12) * F * 1.6 + vec3(0.01, 0.025, 0.05) * pow(up, 6.0);
+    col += vec3(0.1, 0.6, 1.0) * 0.9 * step(abs(vLp.y + 0.2), 0.025) * step(-1.3, vLp.x) * step(vLp.x, 1.2) * step(0.4, abs(n.z));   // side LED line
+  } else if (vBp < 1.5) {
+    // canopy: dark glass, reflection of the haze, a faint warm dash glow inside
+    col = vec3(0.004, 0.008, 0.014) + vec3(0.03, 0.07, 0.13) * (0.25 + F * 2.0) + vec3(0.25, 0.15, 0.06) * 0.08 * (1.0 - F);
+  } else if (vBp < 2.5) {
+    col = vec3(0.02, 0.021, 0.025) * (0.4 + 0.6 * up) + vec3(0.02, 0.05, 0.1) * F;
+    col += vec3(1.0, 0.35, 0.12) * 0.35 * smoothstep(-0.95, -1.6, vLp.x);       // heat at the nozzle lip
+  } else {
+    float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
+    col = mix(vec3(1.0, 0.5, 0.2), vec3(0.4, 0.75, 1.0), 0.6) * 2.4 * fl;       // hot nozzle core
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
 }`,
       });
       function buildCraft(blds) {
@@ -12467,6 +12704,12 @@ void main(){
         g.setAttribute('aC', new THREE.InstancedBufferAttribute(new Float32Array(Cc), 4));
         const m = new THREE.InstancedMesh(g, craftMat, Math.max(1, n)); m.count = n; m.name = 'reelCraft';
         m.frustumCulled = false; m.renderOrder = 9; root.add(m);
+        {
+          const bg = craftBodyGeo.clone();
+          for (const k of ['aA', 'aB', 'aC']) bg.setAttribute(k, g.attributes[k]);
+          const bm = new THREE.InstancedMesh(bg, craftBodyMat, Math.max(1, n)); bm.count = n; bm.name = 'reelCraftBody';
+          bm.frustumCulled = false; root.add(bm);   // path-animated in the vertex shader: no static bounds to cull or LOD by (~250 tris/craft)
+        }
         api.stats.craft = n; api.stats.corridors = corridors.length;
       }
 
@@ -16267,7 +16510,53 @@ void main() {
   gl_FragColor = vec4(vCol * a * vA, 1.0);
 }`,
       });
-      const reelLedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.2), fog: true });
+      // realism r3: edge LEDs / parapet bands are built from LED modules (dark joints up close, per-module
+      // drift, dead modules), a hot diffuser core with saturated edges, and long unlit stretches on the
+      // tall edge runs, instead of a uniform MeshBasic bar that reads as a vector line.
+      const reelLedMat = new THREE.ShaderMaterial({
+        uniforms: fogU({ uBoost: { value: 2.2 } }), fog: true,
+        vertexShader: `
+varying vec3 vCol; varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd;
+#include <fog_pars_vertex>
+void main(){
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vLoc = position; vNl = normal;
+  vSc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vSd = fract(instanceMatrix[3].x * 0.0173 + instanceMatrix[3].z * 0.0291 + instanceMatrix[3].y * 0.011);
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uBoost; uniform float uTime;
+varying vec3 vCol; varying vec3 vLoc; varying vec3 vNl; varying vec3 vSc; varying float vSd;
+#include <fog_pars_fragment>
+float nmH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main(){
+  vec3 sc = vSc; vec3 lp = vLoc;
+  float ax = sc.x >= sc.y && sc.x >= sc.z ? 0.0 : (sc.y >= sc.z ? 1.0 : 2.0);
+  float L = ax < 0.5 ? sc.x : ax < 1.5 ? sc.y : sc.z;
+  float along = ((ax < 0.5 ? lp.x : ax < 1.5 ? lp.y : lp.z) + 0.5) * L;
+  vec3 an = abs(vNl);
+  float cr = ax < 0.5 ? (an.y > 0.5 ? lp.z : lp.y) : ax < 1.5 ? (an.x > 0.5 ? lp.z : lp.x) : (an.x > 0.5 ? lp.y : lp.x);
+  float sd = floor(vSd * 512.0 + 0.5);
+  float si = floor(along / 1.2), sf = fract(along / 1.2), pw = fwidth(along / 1.2);
+  float joint = mix(0.62, 1.0, smoothstep(0.0, 0.05 + pw, sf) * smoothstep(0.0, 0.05 + pw, 1.0 - sf));
+  joint = mix(joint, 1.0, smoothstep(0.15, 0.5, pw));
+  float lvl = joint * (0.7 + 0.4 * nmH(vec2(si, sd))) * (1.0 - 0.9 * step(0.965, nmH(vec2(si + 7.0, sd))));
+  float rL = 10.0 + 18.0 * nmH(vec2(sd, 5.0));
+  float on = step(0.4, nmH(vec2(floor(along / rL), sd + 11.0)));
+  lvl *= mix(1.0, mix(0.03, 1.0, on), step(20.0, L));
+  lvl *= 1.0 - 0.85 * step(0.992, nmH(vec2(si + 3.0, sd))) * step(0.5, nmH(vec2(si, floor(uTime * 10.0) + sd)));
+  float core = 1.0 - smoothstep(0.0, 0.5, abs(cr));
+  vec3 c = mix(vCol * (0.5 + 0.5 * core), mix(vCol, vec3(1.0), 0.5) * 1.2, core * core * 0.65);
+  gl_FragColor = vec4(c * lvl * uBoost, 1.0);
+  #include <fog_fragment>
+}`,
+      });
       const reelRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.6, 2.6), fog: true });
       // dark metal + glass with sparse cold window specks (shader detail, no geometry)
       const reelShaftMat = new THREE.MeshStandardMaterial({ color: 0x0a0e15, roughness: 0.32, metalness: 0.75 });

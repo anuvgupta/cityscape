@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.58)
+## Current State (v0.59)
+
+- **Realism artist, round 3 (reel materials):**
+  - **Colossal towers:** one shared 1.5 m x 3.6 m curtain-wall grid for mullions, spandrels and windows (they were on two mismatched grids). Each tower now has per-bay glass variation, mechanical floors every 9-15 storeys (louvres plus a ledge that catches blue rim light), rain-wet streaks across the reflection, and lit panes that are small offices: ceiling luminaire line, falloff, blinds and desks. Lit panes cluster in pockets instead of a uniform scatter. Also fixed a per-pixel "TV static" in every pane. The cause was a sin hash of an interpolated seed; it is now snapped and uses a sin-free hash.
+  - **Neon and LED strips** (`bldNeon`, `spNeon`, `reelLeds`): built from LED modules with soft joints, per-module brightness drift, dead or flickering modules and long unlit runs. Each has a hot diffuser core with saturated edges. Tower edges now read as broken light, not vector lines.
+  - **Flying craft:** craft now have bodies (`reelCraftBody`, 1 draw, about 250 tris each). Each body is a wedge-nosed hull with canopy and twin thruster pods. It rides the same shader path as the lights, banks into the weave, and has dark paint with a blue rim, a side LED line and hot nozzles. Headlights and tail lights are lamp-sized instead of 3 m glowing balls. Also fixed a `pow(negative)` NaN in the trail shader.
+  - **Crystals:** changed from double-sided milky cellophane to front-face smoky quartz. A cyan core is visible through the faces, the facets glint, and the roots are frosted and grimy.
+  - **Monolith windows:** lit floors are now part-lit pockets, so the tower reads as a dark mass with sparse cold specks.
+  - **Props:** market boxes get worn chamfers, contact shadow and grime streaks. Small wares are now printed packaging with a label, a print band and a tape seam. Slum sheet metal gets rust bleed from the laps, rust-washed sheets, splash grime and crested corrugation.
+
+## Previous State (v0.58)
 
 - **Reel look, round 3 (merge of fixers A + B):**
   - **Grade:** reel colour grade in the composite (exposure 0.5, red pulled, blue/teal pushed, non-blue/crimson hues 42% desaturated, contrast gamma, deep-blue black floor, vignette 0.6). Near-black blue night sky with cyan city glow, a darker cloud deck, denser night fog (0.0042) and blue ambient/env light. Sunset is now a blue-hour dusk.
