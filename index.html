@@ -749,6 +749,37 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     alb *= 1.0 - 0.45 * unit;
     alb = mix(alb, alb * 1.8 + 0.01, step(-0.04, max(hb.x, hb.y)) * unit * detail);
     alb *= 1.0 - 0.25 * smoothstep(0.62, 0.7, fcN(P.xz * 0.35 + seed * 9.0));
+    // tex r1: roof surface breakup (dark, near value-neutral). Half the roofs are single-ply membrane
+    // (sheet-to-sheet tone, welded laps, cross laps), the rest gravel ballast with a paver walkway;
+    // all get ponding water (glossy), duct runs between the plant boxes and scupper stains at the parapet.
+    { float rAA = max(fwidth(P.x), fwidth(P.z)) + 0.004;
+      vec2 rp2 = P.xz + 0.5 * D.xz;
+      bool rxl = D.x > D.z;
+      float rAcross = rxl ? rp2.y : rp2.x, rAlong = rxl ? rp2.x : rp2.y;
+      if (hB < 0.55) {
+        float lapW = 1.35 + 0.5 * hB2;
+        float lv = rAcross / lapW; float li = floor(lv), lf = fract(lv);
+        alb *= mix(1.0, 0.86 + 0.28 * fcH(vec2(li, seed * 77.0)), detail);
+        alb *= 1.0 - 0.32 * detail * inner * (1.0 - smoothstep(0.0, (0.03 + rAA) / lapW, lf));
+        alb *= 1.0 + 0.28 * detail * inner * fcBox(lf, 0.04 / lapW, 0.10 / lapW, rAA / lapW);
+        float cv = rAlong / 6.5 + fcH(vec2(li, 3.0 + seed * 19.0));
+        alb *= 1.0 - 0.28 * detail * inner * fcLine(fract(cv) - 0.5, 0.004, rAA / 6.5);
+      } else {
+        float gv = fcN(P.xz * 19.0 + seed * 13.0), gv2 = fcH(floor(P.xz * 13.0) + seed * 7.0);
+        alb *= mix(1.0, (0.74 + 0.52 * gv) * (0.84 + 0.32 * gv2), micro);
+        float wk = rAcross - (rxl ? D.z : D.x) * (0.3 + 0.4 * hB2);
+        float wal = fcBox(wk, -0.3, 0.3, rAA) * inner * (1.0 - unit);
+        float wa = rAlong / 0.6;
+        vec3 pav = vec3(0.032, 0.033, 0.038) * (0.8 + 0.4 * fcH(vec2(floor(wa), seed * 9.0))) * (1.0 - 0.5 * micro * (1.0 - smoothstep(0.0, 0.07, fract(wa))));
+        alb = mix(alb, pav, wal * detail);
+      }
+      float duct = fcBox(rf.y, -0.07, 0.07, rAA / 2.5) * inner * (1.0 - unit) * step(0.62, fcH(vec2(rc.y + 9.0, seed * 31.0)));
+      alb = mix(alb, (alb * 1.3 + 0.004) * (1.0 - 0.4 * micro * step(0.88, fract(rq.x * 4.0))), duct * detail * 0.8);
+      alb *= 1.0 - 0.25 * detail * (1.0 - unit) * inner * fcBox(rf.y, -0.16, -0.07, rAA / 2.5) * step(0.62, fcH(vec2(rc.y + 9.0, seed * 31.0)));   // duct contact shadow
+      float pond = smoothstep(0.60, 0.67, fcN(P.xz * 0.22 + seed * 23.0) + 0.07 * fcN(P.xz * 1.3 + seed)) * inner * (1.0 - unit);
+      alb *= 1.0 - 0.35 * pond; rough = mix(rough, 0.16, pond * detail);
+      float scup = (1.0 - smoothstep(0.25, 1.7, edge)) * smoothstep(0.5, 0.8, fcN(vec2((e.x < e.y ? P.z : P.x) * 1.4, seed * 5.0)));
+      alb *= 1.0 - 0.28 * detail * scup * inner; }
     float pw = max(fwidth(P.x) * 1.6, 0.06);
     float dd = length(rf) * 2.5;
     float lampOn = step(0.93, fcH(rc + 17.0 + seed)) * inner * step(0.0, N.y);
@@ -843,6 +874,31 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // rain streaks running down from the parapet
     float stk = fcN(vec2(u * 3.3, y * 0.11) + so);
     alb *= 1.0 - 0.35 * detail * smoothstep(0.45, 0.85, stk) * smoothstep(H - 7.0, H, y);
+    // tex r1: multi-scale staining, fine dirt runs and panelisation. Every factor is centred on 1
+    // (or a thin dark joint), so the wall keeps its mean value: detail and breakup, not brightness.
+    float pjoint = 0.0;
+    if (detail > 0.002) { float st2 = fcN(vec2(u * 0.83, y * 0.41) + so * 1.3) - 0.5, st3 = fcN(vec2(u * 4.7, y * 1.9) + so * 2.1) - 0.5;
+      alb *= 1.0 + detail * (0.55 * st2 + 0.28 * st3);
+      float drun = fcN(vec2(u * 11.0, y * 0.23) + so * 0.7);
+      alb *= 1.0 - 0.3 * micro * (smoothstep(0.55, 0.9, drun) - 0.2);
+      if (inFl && inBay && !slum) {
+        float pt = fcH(cell + 91.3) - 0.5;
+        float jx = 0.5 * bw - abs(xw);                               // distance to the bay line
+        if (type < 0.5) {
+          if (fcH(vec2(seed * 61.0, 2.2)) > 0.35) {                  // precast panels (the rest stay rendered)
+            alb *= 1.0 + 0.4 * pt * detail;
+            pjoint = max(1.0 - smoothstep(0.012, 0.012 + ax, jx), fcLine(yw - 0.012, 0.012, ay));
+            vec2 tie = vec2(abs(xw) - 0.5 * bw + 0.11, abs(yw - 0.5 * fhh) - 0.5 * fhh + 0.2);
+            pjoint = max(pjoint, 0.7 * micro * (1.0 - smoothstep(0.016, 0.03, length(tie))));   // formwork tie holes
+          }
+        } else if (type < 1.5) {
+          alb *= 1.0 + 0.36 * pt * detail;                           // metal spandrel cassettes
+          pjoint = 1.0 - smoothstep(0.008, 0.008 + ax, jx);
+          rough = clamp(rough + 0.3 * pt * detail, 0.3, 0.9);        // oil-canning: each cassette catches light differently
+        }
+        alb *= 1.0 - 0.65 * pjoint * detail;
+      }
+    }
 
     float win = 0.0, frm = 0.0, lit = 0.0, shade = 1.0, glassy = 0.0;
     vec3 lc = vec3(0.0), fa = vec3(0.03, 0.032, 0.038);
@@ -1020,9 +1076,15 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // curtain-wall spandrels and mullions (glass towers): glassy even where there is no vision panel
     if (glassy > 0.0 && inFl) {
       float mull = max(1.0 - smoothstep(0.028, 0.028 + ax, 0.5 * bw - abs(xw)), fcLine(yw - 0.02, 0.03, ay));
-      alb = mix(alb, mix(vec3(0.018, 0.024, 0.036), mix(alb * 0.95 + 0.003, vec3(0.014, 0.017, 0.024), 1.0 - smoothstep(25.0, 70.0, dist)), mull), glassy);   // r6/A: was alb*1.6+0.01; near-black frames up close (the micro-grid read as a wireframe lattice)
-      rough = mix(rough, mix(0.15, 0.78, mull), glassy);   // r6/A: matte frames (glossy grey frames mirrored the haze into a lattice)
-      glow += uFacSky * (0.04 + 0.4 * fres) * glassy * (1.0 - mull) * (1.0 - win);
+      mull = max(mull, fcLine(yw - 0.46, 0.012, ay) * detail);                    // tex r1: transom between spandrel and vision glass
+      // tex r1: every spandrel pane is its own sheet of glass: tone and gloss differ per pane, dirt runs
+      // dull the reflection in vertical streaks (mean-neutral)
+      float spv = mix(1.0, 0.55 + 0.9 * fcH(cell + 31.7), detail);
+      float sdirt = detail * smoothstep(0.58, 0.9, fcN(vec2(u * 9.0, y * 0.27) + so * 1.9));
+      vec3 spanC = vec3(0.018, 0.024, 0.036) * spv * (1.0 - 0.3 * sdirt);
+      alb = mix(alb, mix(spanC, mix(alb * 0.95 + 0.003, vec3(0.014, 0.017, 0.024), 1.0 - smoothstep(25.0, 70.0, dist)), mull), glassy);   // r6/A: was alb*1.6+0.01; near-black frames up close (the micro-grid read as a wireframe lattice)
+      rough = mix(rough, mix(0.09 + 0.12 * fcH(cell + 35.1) + 0.3 * sdirt, 0.78, mull), glassy);   // r6/A: matte frames (glossy grey frames mirrored the haze into a lattice)
+      glow += uFacSky * (0.04 + 0.4 * fres) * glassy * (1.0 - mull) * (1.0 - win) * spv * (1.0 - 0.45 * sdirt) * mix(1.0, 0.85 + 0.3 * fx, detail);
     }
     // ── ledges / pilasters / parapet ──
     if (!slum) {
@@ -1039,9 +1101,21 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         alb *= 1.0 - 0.45 * micro * step(0.5, fract(y * 9.0)) - 0.2 * (1.0 - micro);                                      // plant-room louvres
       alb = mix(alb, alb * 1.15 + 0.002, smoothstep(H - 0.12, H - 0.12 + ay * 2.0, y));                                   // coping (r6/A: was *1.5+0.01)
     }
+    // tex r1: splash-back grime with a ragged top edge where the wall meets the pavement
+    if (detail > 0.002) { float gy = y + (1.0 - ground) * 9.0;
+      float gtop = 0.45 + 1.9 * fcN(vec2(u * 0.9, 4.0) + so) + 0.5 * fcN(vec2(u * 6.0, 9.0) + so);
+      float sp = 1.0 - smoothstep(0.0, gtop, gy);
+      alb *= 1.0 - 0.36 * sp * detail * (0.55 + 0.45 * fcN(vec2(u * 7.0, gy * 2.5) + so)); }
     // ── compose glass ──
     float glassC = win * (1.0 - frm);
     alb = mix(alb, fa, win * frm);
+    // tex r1: each pane is a slightly different mirror (tilt + bow), and unlit rooms still show their
+    // half-lowered blinds / drawn curtains as a faintly paler pane behind the glass
+    float pv = mix(1.0, (0.45 + 1.1 * fcH(cell + 55.5)) * (0.85 + 0.3 * mix(g.x, g.y, step(0.5, fcH(cell + 61.1)))), detail);
+    float ubl = step(fcH(cell + 67.7), 0.4) * (1.0 - lit) * detail;
+    float ucur = fcH(cell + 71.3);
+    ubl *= ucur < 0.6 ? step(1.0 - (0.25 + 0.7 * ucur / 0.6), g.y) * mix(0.8, 0.62 + 0.38 * step(0.5, fract(g.y * 16.0)), micro)
+                      : max(step(g.x, 0.22 + 0.3 * (ucur - 0.6)), step(1.0 - 0.2 - 0.3 * (ucur - 0.6), g.x)) * mix(0.8, 0.72 + 0.28 * sin(g.x * 44.0), micro);
     // r3/A reel grade: above the street, light is scarce. Only ~1 in 4 lit windows stays on, mostly
     // cold white / blue pinpoints, a warm minority, dimmer; the odd floor flickers off over time.
     if (!slum && vFacWY > 9.0) {
@@ -1054,10 +1128,10 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       lc *= 0.8;
     }
     lc *= lit * shade * ish;
-    alb = mix(alb, vec3(0.012, 0.016, 0.024) + lc * 0.08, glassC);
-    rough = mix(rough, 0.12, glassC); metal = mix(metal, 0.0, glassC);
+    alb = mix(alb, mix(vec3(0.012, 0.016, 0.024), vec3(0.040, 0.041, 0.046), ubl) + lc * 0.08, glassC);
+    rough = mix(rough, 0.07 + 0.1 * fcH(cell + 35.1), glassC); metal = mix(metal, 0.0, glassC);
     glow += lc * glassC;
-    glow += uFacSky * (0.10 + 0.7 * fres) * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0);   // r4/A: dark unlit glass up the towers (was pale window sprites)
+    glow += uFacSky * (0.10 + 0.7 * fres) * pv * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0);   // r4/A: dark unlit glass up the towers (was pale window sprites)
     // contact darkening at the pavement
     alb *= 0.6 + 0.4 * smoothstep(0.0, 0.9, y + (1.0 - ground) * 9.0);
   }
@@ -1087,7 +1161,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       }
       function apply(mat) {
         mat.onBeforeCompile = patch;
-        mat.customProgramCacheKey = () => 'facadeV2';
+        mat.customProgramCacheKey = () => 'facadeV3';
         return mat;
       }
       function update(t) {
@@ -9790,14 +9864,31 @@ void main(){
   float alpha = 1.0;
   float paint = 0.0; vec3 paintCol = vec3(0.42, 0.42, 0.40);
   float ends = min(vUV.y, L - vUV.y);
+  float tmic = 1.0 - smoothstep(9.0, 30.0, dist), tcrack = 0.0;
   if (type < 0.5) {
     float ax = abs(vUV.x), edge = w * 0.5 - ax;
     float aa = fwidth(vUV.x) * 1.2 + 0.004, ay = fwidth(vUV.y) * 1.2 + 0.004;
     wet = max(wet, smoothstep(0.5, 0.05, edge) * 0.95);
     alb *= mix(0.55, 1.0, smoothstep(0.0, 0.4, edge));
     // patched tarmac + tyre-polished lanes
-    alb *= 0.86 + 0.28 * step(0.62, ldN(floor(vW.xz * 0.55) + 3.7));
+    float patchOn = step(0.62, ldN(floor(vW.xz * 0.55) + 3.7));
+    alb *= 0.86 + 0.28 * patchOn;
     alb *= 1.0 - 0.18 * smoothstep(0.25, 0.0, abs(ax - w * 0.24));
+    // tex r1: asphalt read at walking distance (value-neutral): exposed aggregate speckle, tar-sealed
+    // edges round the repair patches, wandering sealed cracks, oil drip trail down each lane centre
+    { vec2 pf = abs(fract(vW.xz * 0.55) - 0.5);
+      float seal = patchOn * smoothstep(0.455, 0.47, max(pf.x, pf.y) + (g2 - 0.5) * 0.02) * near;
+      float agg = ldH(floor(vW.xz * 31.0)), agg2 = ldH(floor(vW.xz * 67.0) + 5.0);
+      alb *= mix(1.0, (0.80 + 0.4 * agg) * (0.88 + 0.24 * agg2), tmic);
+      alb += vec3(0.022, 0.022, 0.024) * step(0.93, agg) * tmic * (1.0 - wet * 0.7);      // pale stones proud of the binder
+      vec2 cq = vW.xz * 0.37 + (vec2(ldN(vW.xz * 1.9 + 3.0), ldN(vW.xz * 1.9 + 11.0)) - 0.5) * 0.35;
+      float cr = abs(ldN(cq) - 0.5), cr2 = abs(ldN(cq * 2.7 + 7.7) - 0.5);
+      float cw = 0.006 + fwidth(cq.x) * 0.6;
+      tcrack = max(smoothstep(cw * 1.6, cw * 0.5, cr), 0.6 * smoothstep(cw * 2.2, cw * 0.7, cr2) * step(0.5, big)) * near;
+      tcrack = max(tcrack, seal);
+      alb *= 1.0 - 0.55 * tcrack; wet = max(wet, 0.8 * tcrack);
+      float oil = smoothstep(0.62, 0.8, ldN(vec2(vUV.x * 1.6, vUV.y * 0.33) + 23.0)) * smoothstep(0.22, 0.0, abs(ax - w * 0.12)) * near;
+      alb *= 1.0 - 0.3 * oil; wet = max(wet, 0.7 * oil); }
     if (w > 2.15) {
       float fy = fract(vUV.y / 1.6);
       float dash = smoothstep(0.0, ay / 1.6, fy) * smoothstep(0.52 + ay / 1.6, 0.52, fy);
@@ -9820,6 +9911,27 @@ void main(){
     }
     paint *= 0.45 + 0.55 * smoothstep(0.25, 0.6, ldN(vW.xz * 1.7 + 9.0));
     paint *= 0.75 + 0.25 * g2;
+    // tex r1: paint wear: scrubbed thin in the wheel paths, broken by the cracks, chipped at the grain scale
+    paint *= 1.0 - 0.4 * smoothstep(0.3, 0.0, abs(ax - w * 0.24)) * near;
+    paint *= 1.0 - 0.8 * tcrack;
+    paint *= mix(1.0, 0.72 + 0.28 * step(0.3, ldH(floor(vW.xz * 31.0) + 13.0)) + 0.08, tmic);
+    // tex r1: ironwork on the straights: a manhole cover every so often in one lane, gully grates at the kerb
+    if (w > 2.15) {
+      float mi = floor(vUV.y / 13.0), mh0 = ldH(vec2(mi, vSeg.w * 91.0 + 2.0));
+      vec2 mc = vec2(vUV.x - w * 0.2 * (mh0 > 0.5 ? 1.0 : -1.0), vUV.y - (mi + 0.3 + 0.4 * ldH(vec2(mi, 5.0))) * 13.0);
+      float mr = length(mc), maa = fwidth(mr) + 0.003;
+      float mh = smoothstep(0.30 + maa, 0.30, mr) * step(0.35, fract(mh0 * 7.0)) * step(2.6, ends);
+      float mpat = step(0.5, fract(mr * 11.0)) * step(0.5, fract(atan(mc.y, mc.x) * 3.82));
+      vec3 iron = vec3(0.036, 0.034, 0.032) * (0.65 + 0.6 * mix(0.5, mpat, tmic)) * (1.0 - 0.55 * smoothstep(0.035, 0.0, abs(mr - 0.255)));
+      alb = mix(alb, iron, mh * near); paint *= 1.0 - mh; wet = mix(wet, 0.4, mh * near);
+      alb *= 1.0 - 0.35 * near * smoothstep(0.42, 0.30, mr) * (1.0 - mh) * step(0.35, fract(mh0 * 7.0)) * step(2.6, ends);   // sunk tar collar
+      float gi = floor(vUV.y / 9.0 + 0.37);
+      vec2 gc = vec2(edge - 0.14, vUV.y - (gi + 0.13) * 9.0);
+      float gaa = fwidth(vUV.y) + 0.003;
+      float gg = smoothstep(0.11 + gaa, 0.11, abs(gc.x)) * smoothstep(0.26 + gaa, 0.26, abs(gc.y)) * step(0.3, ldH(vec2(gi, vSeg.w * 57.0))) * step(2.6, ends);
+      float bars = mix(0.5, step(0.45, fract(gc.y * 14.0)), tmic);
+      alb = mix(alb, vec3(0.030, 0.029, 0.028) * (0.25 + 0.9 * bars), gg * near); paint *= 1.0 - gg; wet = mix(wet, 0.25, gg * near);
+    }
   } else if (type < 1.5) {
     // junction: manhole cover + worn box
     vec2 c = vUV - vec2(0.0, L * 0.5) + vec2(w * 0.18, L * 0.12);
@@ -9850,6 +9962,7 @@ void main(){
   // micro normal: rough when dry, rain-rippled mirror when wet
   vec2 rp = vW.xz * 5.0 + vec2(uTime * 0.7, -uTime * 0.5);
   vec2 nn = (vec2(ldN(vW.xz * 2.6), ldN(vW.xz * 2.6 + 17.0)) - 0.5) * mix(0.12, 0.035, wet) + (vec2(ldN(rp), ldN(rp + 31.0)) - 0.5) * 0.07 * wet * near;
+  nn += (vec2(ldH(floor(vW.xz * 31.0)), ldH(floor(vW.xz * 31.0) + 5.0)) - 0.5) * 0.11 * tmic * (1.0 - 0.75 * wet);   // tex r1: aggregate facets break up the lamp / neon reflections on the drier tarmac
   vec3 n = normalize(vec3(nn.x, 1.0, nn.y));
   vec3 col = alb * vec3(0.30, 0.27, 0.46) * (0.7 + 0.3 * wet);
   col += ldEnvRefl(vW, V, n, wet);
@@ -9926,6 +10039,29 @@ void main(){
       float gr = smoothstep(0.0, 0.06, tf.x) * smoothstep(0.0, 0.06, tf.y);
       alb = vec3(0.062, 0.062, 0.076) * (0.72 + 0.56 * ldH(ti)) * mix(1.0, 0.5 + 0.5 * gr, near);
       alb *= 0.8 + 0.4 * ldN(vW.xz * 1.9);
+      // tex r1: lived-in paving (value-neutral): cast-concrete speckle, the odd cracked or replaced paver,
+      // gum / stain spots, a dark damp band at the kerb and at the wall foot, service covers
+      { float smic = 1.0 - smoothstep(8.0, 28.0, dist);
+        alb *= mix(1.0, 0.84 + 0.32 * ldH(floor(vW.xz * 43.0)), smic);
+        float ph = ldH(ti + 31.0);
+        float ck = smoothstep(0.035, 0.012, abs(tf.x - 0.5 + (tf.y - 0.5) * (fract(ph * 100.0) > 0.5 ? 0.7 : -0.7) + 0.08 * sin(tf.y * 17.0 + ph * 40.0))) * step(ph, 0.09);
+        alb *= 1.0 - 0.5 * ck * near;
+        alb *= 1.0 + 0.28 * step(0.95, ph) * near;                                   // a newer, paler replacement paver
+        vec2 gq = vW.xz * 1.7; vec2 gi2 = floor(gq);
+        vec2 go = vec2(ldH(gi2 + 3.0), ldH(gi2 + 9.0));
+        float gum = smoothstep(0.075, 0.05, length(fract(gq) - 0.2 - 0.6 * go)) * step(0.55, ldH(gi2 + 17.0));
+        alb *= 1.0 - 0.42 * gum * smic;
+        float stn = ldF(vW.xz * 0.7 + 13.0);
+        alb *= 0.86 + 0.28 * stn;
+        alb *= 1.0 - 0.3 * smoothstep(0.75, 0.2, edge) * (0.5 + 0.5 * ldN(vW.xz * 3.1));   // damp, dirty kerb margin
+        wet = max(wet, 0.55 * smoothstep(0.6, 0.2, edge) * smoothstep(0.35, 0.65, ldN(vW.xz * 0.8 + 5.0)));
+        vec2 uq = vW.xz / 7.3; vec2 ui = floor(uq); vec2 uf = (fract(uq) - 0.3 - 0.4 * vec2(ldH(ui + 41.0), ldH(ui + 47.0))) * 7.3;
+        float uaa = fwidth(vW.x) + fwidth(vW.z) + 0.003;
+        float cov = smoothstep(0.30 + uaa, 0.30, abs(uf.x)) * smoothstep(0.22 + uaa, 0.22, abs(uf.y)) * step(0.5, ldH(ui + 53.0)) * step(0.45, edge);
+        float chk = mix(0.5, step(0.5, fract((uf.x + uf.y) * 9.0)) * step(0.5, fract((uf.x - uf.y) * 9.0)), smic);
+        float rim = max(smoothstep(0.26, 0.29, abs(uf.x)), smoothstep(0.18, 0.21, abs(uf.y)));
+        alb = mix(alb, vec3(0.040, 0.039, 0.040) * (0.7 + 0.5 * chk) * (1.0 - 0.5 * rim), cov * near);
+        wet = mix(wet, 0.45, cov * near); }
     } else {
       // open lot: plaza slabs with an inlaid LED motif
       vec2 t = vW.xz / 1.15; vec2 tf = fract(t); vec2 ti = floor(t);
