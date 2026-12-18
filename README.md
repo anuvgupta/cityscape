@@ -36,7 +36,18 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.60)
+## Current State (v0.61)
+
+- **Realism artist, round 4 (reel materials):**
+  - **Jellyfish hologram** (`reelJellyfish`): rebuilt as the reel's medusa. It has a 64-segment mushroom bell with a flared, scalloped skirt, fine holographic contour lines that crawl upward, brighter radial canals and fibrous mesoglea noise. Inside is a soft gonad cross, and below it 4 ruffled oral arms and 44 thin tentacles that carry light pulses. The colour is deep reel blue; it was pale cyan, and its bell was a smooth plastic dome.
+  - **Billboards** (`entities` neon boards): real katakana and kanji from the shared canvas atlas (`window.__cityGlyphTex`) replace the procedural pseudo-glyphs, which read as mirrored nonsense. The thick neon-tube frame is now a thin dark bezel with a light-leak lip. The screen shows LED-cabinet mismatch, dead modules and edge falloff. The halo fades out before the quad edge, so there is no visible rectangular card.
+  - **Vertical neon sign blades** (`bldSignBlades`): each glyph is its own tube, with a white-hot core, a coloured body, a few dead or stuttering tubes, and light spilling onto a dark, grimy backing. The outline is thin, coloured and broken into runs. Magenta is pushed to the reel's crimson.
+  - **Colossal tower windows** (`reelTowers`): lit offices read as light seen through dark glass. Each bay has two lites, and each cell shows one of: the ceiling luminaire row, one lite behind half-open blinds, or a single desk-lamp pinpoint. Lit pockets are smaller. This replaces the big pale pane sprites.
+  - **Outer sprawl blocks** (`skySprawl`): finer bays and reel-sparse occupancy. Windows are mostly cool with a warm minority, and lit rooms fall off from the ceiling. Unlit curtain-wall glass is dark with per-pane variation, where it was a tinted lilac or olive sheet. There is less pastel spill, plus rooftop plant boxes and lamp and aviation pinpoints.
+  - **Roofs** (lod buildings): near-black tar and membrane, a dimmer parapet (no bright box outlines from above), HVAC boxes with a lit lip, tar patches and sparse rooftop lamp and red-blinking aviation pinpoints.
+  - **Bug fix:** `COL.verd` and `COL.verdDk` had slipped into a code comment, so they were undefined. As a result, clock-tower spires and pipe vent caps rendered as flat white cones (the "debug gizmo" triangles). The values are restored as dark verdigris, and the vent caps are now low weathered rain caps over the pipe.
+
+### Previous (v0.60)
 
 - **Round 4 merge (fixers A+B):**
   - **Fog / sky-weather FX:** volumetric height fog is denser and distance fog thins with altitude. Mist drifts and swirls faster. Tower crowns dissolve into fog. There is a canyon-floor glow fog layer and a drifting cyan street pool, hottest downtown. Fog darkens near the camera and turns to a cyan haze in the distance, with a warm haze toward the sun (`fogSunset`). A filmic toe crushes blacks in the grade. Mega towers have fewer, clustered lit windows, and their upper floors and roofs are darker and desaturated.

@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.60</div>
+    <div class="title">Cityscape · v0.61</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -449,7 +449,7 @@
     camera.lookAt(target);
     // Debug/cinematography hook: window.__cityCam.set([px,py,pz],[tx,ty,tz],fov?)
     window.__cityCam = {
-      camera, target,
+      camera, target, scene,
       set(pos, look, fov) {
         camera.position.set(pos[0], pos[1], pos[2]);
         target.set(look[0], look[1], look[2]);
@@ -737,8 +737,24 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // ── roof / underside: never any windows ──
     vec2 e = 0.5 * D.xz - abs(P.xz);
     float edge = min(e.x, e.y);
-    alb = vec3(0.034, 0.035, 0.042) * (0.7 + 0.6 * fcN(P.xz * 1.7 + seed * 40.0));
-    alb = mix(alb, vec3(0.10, 0.10, 0.108), 1.0 - smoothstep(0.17, 0.23, edge));   // parapet coping
+    alb = vec3(0.022, 0.023, 0.028) * (0.75 + 0.5 * fcN(P.xz * 1.7 + seed * 40.0));   // realism r4: tar / membrane roofs read near-black from above (reel)
+    alb = mix(alb, vec3(0.062, 0.064, 0.072), 1.0 - smoothstep(0.17, 0.23, edge));   // parapet coping (realism r4: dimmer, no bright box outlines from above)
+    // realism r4: roof clutter read from above: HVAC / plant boxes (dark with a lit lip), tar-patch
+    // seams, and sparse rooftop lamps / red aviation pinpoints (the reel's canyon floor is black with specks)
+    vec2 rq = (P.xz + 0.5 * D.xz) / 2.5; vec2 rc = floor(rq), rf = fract(rq) - 0.5;
+    float hv = fcH(rc + seed * 31.0);
+    float inner = step(0.6, edge);
+    vec2 hb = abs(rf) - vec2(0.22 + 0.15 * fcH(rc + 3.0), 0.2 + 0.15 * fcH(rc + 5.0));
+    float unit = step(max(hb.x, hb.y), 0.0) * step(0.72, hv) * inner;
+    alb *= 1.0 - 0.45 * unit;
+    alb = mix(alb, alb * 1.8 + 0.01, step(-0.04, max(hb.x, hb.y)) * unit * detail);
+    alb *= 1.0 - 0.25 * smoothstep(0.62, 0.7, fcN(P.xz * 0.35 + seed * 9.0));
+    float pw = max(fwidth(P.x) * 1.6, 0.06);
+    float dd = length(rf) * 2.5;
+    float lampOn = step(0.93, fcH(rc + 17.0 + seed)) * inner * step(0.0, N.y);
+    float red = step(0.7, fcH(rc + 23.0));
+    float blink = red > 0.5 ? step(0.5, fract(uFacTime * 0.6 + fcH(rc))) : 1.0;
+    glow += mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.08, 0.1), red) * exp(-dd * dd / (pw * pw)) * min(1.0, 0.1 / pw) * lampOn * blink * 2.5;
     if (N.y < 0.0) alb = vec3(0.02);
   } else {
     bool xf = abs(N.x) > 0.5;
@@ -3056,6 +3072,7 @@ void main() {
         }
         const t = new THREE.CanvasTexture(cv);
         t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace;
+        window.__cityGlyphTex = t;   // realism r4: shared real-CJK atlas (billboards use it too)
         return t;
       })();
       const signUniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { tGlyph: { value: null } }]);
@@ -3065,7 +3082,7 @@ void main() {
         vertexShader: `
 uniform float uTime;
 attribute float aSeed;
-varying vec2 vUv; varying vec3 vN; varying vec3 vCol; varying float vSeed; varying vec2 vSz;
+varying vec2 vUv; varying vec3 vN; varying vec3 vCol; varying float vSeed; varying vec2 vSz; varying float vFlip;
 #include <fog_pars_vertex>
 void main() {
   vCol = vec3(1.0);
@@ -3074,13 +3091,14 @@ void main() {
 #endif
   vUv = uv; vN = normal; vSeed = aSeed;
   vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+  vFlip = determinant(mat3(modelMatrix) * mat3(instanceMatrix)) < 0.0 ? 1.0 : 0.0;   // realism r4: mirrored instances must not mirror the text
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
 #include <fog_vertex>
 }`,
         fragmentShader: `
 uniform sampler2D tGlyph; uniform float uTime;
-varying vec2 vUv; varying vec3 vN; varying vec3 vCol; varying float vSeed; varying vec2 vSz;
+varying vec2 vUv; varying vec3 vN; varying vec3 vCol; varying float vSeed; varying vec2 vSz; varying float vFlip;
 #include <fog_pars_fragment>
 ${FOG_FACTOR}
 void main() {
@@ -3089,7 +3107,7 @@ void main() {
   if (vSeed > 0.86) fl *= step(0.22, fract(sin(floor(uTime * 7.0 + vSeed * 91.0) * 12.9898) * 43758.5453)) * 0.8 + 0.2;
   if (abs(vN.z) > 0.5) {
     float W = vSz.x, Hh = vSz.y;
-    float u = vUv.x;                                   // BoxGeometry UVs already read correctly on both faces
+    float u = mix(vUv.x, 1.0 - vUv.x, vFlip);           // BoxGeometry UVs read correctly on both faces unless the instance is mirrored
     vec2 p = vec2(u * W, vUv.y * Hh);
     float bd = min(min(p.x, W - p.x), min(p.y, Hh - p.y));
     float aa = fwidth(bd) + 1e-3;
@@ -3101,11 +3119,27 @@ void main() {
     float inside = step(0.0, gc.x) * step(gc.x, 1.0) * step(0.0, gy) * step(gy, n);
     float colI = floor(vSeed * 16.0), rowI = mod(gi + floor(vSeed * 257.0), 16.0);
     vec2 auv = vec2((colI + clamp(gc.x, 0.02, 0.98)) / 16.0, 1.0 - (rowI + clamp(gc.y, 0.02, 0.98)) / 16.0);
-    float gl = texture2D(tGlyph, auv).r * inside;
-    vec3 panel = vCol * 0.05 + vec3(0.01);
-    c = panel + vCol * gl * 3.2 * fl + mix(vCol, vec3(1.0), 0.3) * tube * 2.4 * fl;
+    // realism r4: physical neon, not a vector panel. Magenta pushed to the reel's crimson; each glyph
+    // is its own tube (own brightness, a few dead / stuttering), white-hot core with a coloured body;
+    // the tubes light the dark backing (blurred atlas sample = light spill); the outline tube is thin,
+    // coloured (not white) and broken into runs; grime + brushed rows on the backing; wet sheen near the
+    // bottom; brightness falls off toward the ends of the blade.
+    vec3 vc = vCol;
+    if (vc.r > 0.6 * max(vc.g, 0.01) && vc.b > 0.3 * vc.r && vc.r > vc.g * 1.4) vc = vec3(vc.r, vc.g * 0.3, vc.b * 0.3);
+    float gh = fract(sin((gi + vSeed * 31.0) * 78.233) * 43758.5453);
+    float gOn = gh < 0.07 ? 0.06 : (gh < 0.13 ? step(0.35, fract(sin(floor(uTime * 9.0 + gi) * 12.9898) * 43758.5453)) * 0.9 + 0.1 : 0.7 + 0.45 * gh);
+    float glr = texture2D(tGlyph, auv).r * inside;
+    float glb = texture2D(tGlyph, auv, 2.5).r * inside;
+    float core = smoothstep(0.72, 0.98, glr), body = smoothstep(0.25, 0.7, glr);
+    float rows = 0.85 + 0.15 * sin(p.y * 90.0);
+    float grime = 0.6 + 0.4 * fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + vSeed) * 43758.5453);
+    vec3 panel = (vec3(0.008, 0.009, 0.012) * rows * grime) + vc * glb * 0.35 * gOn * fl;
+    float per = (p.x < 0.13 || p.x > W - 0.13) ? p.y : p.x + Hh;
+    float run = step(0.22, fract(sin(floor(per / 0.9 + vSeed * 7.0) * 12.9898) * 43758.5453));
+    float ends = 0.75 + 0.25 * smoothstep(0.0, 1.2, min(p.y, Hh - p.y));
+    c = panel + (vc * body * 2.3 + mix(vc, vec3(1.0), 0.3) * core * 1.2) * gOn * fl * ends + vc * tube * 1.3 * run * fl;
   } else {
-    c = vCol * 0.12;                                   // dark sheet-metal edge
+    c = vec3(0.012, 0.013, 0.016) + vCol * 0.03;       // dark sheet-metal edge
   }
   gl_FragColor = vec4(c, 1.0);
 #ifdef USE_FOG
@@ -5787,9 +5821,19 @@ float adLED(vec2 uv, float asp, float n){
         fragmentShader: `
           uniform float uTime;
           varying vec2 vUv; varying vec4 vB; varying vec3 vA; varying vec3 vC;
+          uniform sampler2D tGlyph;
           ${GLSL_HASH}
           ${GLSL_FOG}
-          ${AD_GLSL}
+          // realism r4: real katakana / kanji from the shared canvas atlas (16x16 cells) instead of
+          // procedural stroke glyphs that read as mirrored nonsense
+          float atl(vec2 f, float id){
+            id = floor(mod(abs(id), 256.0));
+            vec2 c = vec2(mod(id, 16.0), floor(id / 16.0));
+            f = clamp((f - 0.5) * 1.08 + 0.5, 0.03, 0.97);
+            return smoothstep(0.25, 0.75, texture2D(tGlyph, vec2((c.x + f.x) / 16.0, (15.0 - c.y + f.y) / 16.0)).r);
+          }
+          float atlG(vec2 f, float id, float w){ return atl(f, id); }
+          ${AD_GLSL.replace(/adGlyph\(vec2\(/g, 'atlG(vec2(')}
           // stroke-built pseudo glyph (kanji / devanagari / cyrillic-ish blocks)
           float glyph(vec2 f, float id){
             f = (f - 0.17) / 0.66;
@@ -5824,7 +5868,9 @@ float adLED(vec2 uv, float asp, float n){
             float fogF = entFog();
             vec3 mid = mix(vA, vC, 0.4);
             if (dist > 0.0) {
-              float g = exp(-dist * 4.2) * 0.55 + exp(-dist * 14.0) * 0.6;
+              float g = exp(-dist * 4.2) * 0.38 + exp(-dist * 14.0) * 0.45;
+              float qe = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+              g *= smoothstep(0.0, 0.22, qe);                        // realism r4: halo dies before the quad edge (no visible card)
               vec3 c = mid * g * fl * mix(1.0, 0.45, fogF);
               gl_FragColor = vec4(c, 0.0);
               return;
@@ -5840,7 +5886,7 @@ float adLED(vec2 uv, float asp, float n){
               float scan = fract(q.y - t * 0.25 + seed);
               col += vec3(1.0) * smoothstep(0.03, 0.0, abs(scan - 0.5)) * 0.8;
               vec2 gc = vec2(floor(q.x * 2.0), floor(p.y * 2.0));
-              float gm = glyph(vec2(fract(q.x * 2.0), fract(p.y * 2.0)), eh21(gc + floor(seed * 9.0)) * 40.0);
+              float gm = atl(vec2(fract(q.x * 2.0), fract(p.y * 2.0)), eh21(gc + floor(seed * 9.0)) * 255.0);
               col *= 0.75;
               col = mix(col, vec3(1.0), gm * 0.85 * step(0.32, eh11(gc.y + seed)));
             } else if (pat < 1.5) {                               // grid of changing colour cells
@@ -5859,7 +5905,7 @@ float adLED(vec2 uv, float asp, float n){
               float speed = (0.35 + eh11(seed * 5.0) * 0.6) * step(0.5, eh11(seed * 2.9)) * 0.5;
               vec2 g = vec2(q.x * cols, q.y * rows + t * speed * (mod(floor(q.x * cols), 2.0) * 2.0 - 1.0));
               vec2 cell = floor(g);
-              float gm = adGlyph(fract(g), eh21(cell + seed * 13.0) * 97.0, 0.062);
+              float gm = atl(fract(g), eh21(cell + seed * 13.0) * 255.0);
               col = vA * 0.07 + vA * 0.1 * (1.0 - abs(q.x - 0.5) * 2.0);
               float colLine = smoothstep(0.03, 0.0, abs(fract(q.x * cols) - 1.0) ) ;
               col = mix(col, mix(vec3(1.0, 0.95, 0.9), vA, 0.45) * 1.25, gm);
@@ -5874,25 +5920,35 @@ float adLED(vec2 uv, float asp, float n){
               col = mix(col, vC, eye);
               float tk = step(asp * 0.06, p.y) * step(p.y, asp * 0.24);
               vec2 tg = vec2(p.x * 5.0 - t * 1.4, (p.y - asp * 0.06) / (asp * 0.18));
-              float gm = glyph(fract(tg), eh11(floor(tg.x) + seed * 31.0) * 50.0);
+              float gm = atl(fract(tg), eh11(floor(tg.x) + seed * 31.0) * 255.0);
               col = mix(col, vC * 0.25, tk);
               col = mix(col, vec3(1.0), tk * gm);
             } else {                                              // horizontal ticker sign
               float rows = 2.0;
               vec2 g = vec2(p.x * 2.4 / (asp * rows) * rows - t * (0.8 + eh11(seed) * 0.8), q.y * rows);
               vec2 cell = floor(g);
-              float gm = adGlyph(fract(g), eh21(cell + seed * 7.0) * 61.0, 0.08);
+              float gm = atl(fract(g), eh21(cell + seed * 7.0) * 255.0);
               col = mix(vA * 0.3, mix(vec3(1.0, 0.95, 0.9), vC, 0.25), gm);
               col = mix(col, vC, gm * step(1.0, cell.y) * 0.6);
             }
-            // bright neon-tube frame
+            // realism r4: a physical screen, not a UI tile. LED cabinets tile the panel with slight
+            // brightness / white-point mismatch and the odd dead module; brightness falls off toward the
+            // edges; a thin dark metal bezel with a faint specular lip replaces the thick neon-tube frame.
+            vec2 mq = floor(vec2(q.x * 6.0, q.y * 6.0 * asp));
+            float mh = eh21(mq + seed * 3.1);
+            col *= (0.84 + 0.3 * mh) * (1.0 - 0.85 * step(0.985, mh));
+            col *= mix(vec3(1.0), vec3(0.92, 1.0, 1.08), step(0.6, eh21(mq + 7.7 + seed)));
+            float vig = (1.0 - 0.3 * pow(abs(q.x - 0.5) * 2.0, 3.0)) * (1.0 - 0.3 * pow(abs(q.y - 0.5) * 2.0, 3.0));
+            col *= vig;
             float edge = min(min(p.x, 1.0 - p.x), min(p.y, asp - p.y));
-            col = mix(col, mix(vC, vec3(1.0), 0.45), smoothstep(0.045, 0.03, edge));
+            float bz = 1.0 - smoothstep(0.016, 0.024, edge);
+            col = mix(col, vec3(0.012, 0.014, 0.02) + mid * 0.04 * smoothstep(0.0, 0.006, edge), bz);
+            col += mid * 0.18 * (smoothstep(0.012, 0.02, edge) - smoothstep(0.02, 0.03, edge));   // light leaking at the bezel lip
             float sl = q.y * 70.0 * asp;                              // LED scanlines, faded out when sub-pixel
             float slAA = clamp(1.0 - fwidth(sl) * 1.5, 0.0, 1.0);
             col *= 1.0 - 0.16 * slAA * (0.5 + 0.5 * sin(sl * 6.2832));
             col *= adLED(q, asp, 90.0);
-            col *= 1.05;
+            col *= 0.82;
             col *= fl;
             #ifdef USE_FOG
               col = mix(col, fogColor, fogF * 0.55);
@@ -5901,6 +5957,7 @@ float adLED(vec2 uv, float asp, float n){
           }`,
       });
       billboardMat.depthWrite = false;
+      billboardMat.uniforms.tGlyph = { value: window.__cityGlyphTex || null };
 
       // ── Light-bike trail / ground-spill material ─────────────────────
       // geometry local: z in [-1,0] (0 = bike), y in [0,1]; uMode 0 = vertical light wall,
@@ -6293,6 +6350,7 @@ float adLED(vec2 uv, float asp, float n){
         }
         const allBoards = [...boards, ...slumSigns];
         const PF = 0.42;               // panel occupies 42% of quad -> halo 2.4x panel size
+        if (!billboardMat.uniforms.tGlyph.value) billboardMat.uniforms.tGlyph.value = window.__cityGlyphTex || null;
         bbMesh = new THREE.InstancedMesh(bbGeo, billboardMat, Math.max(1, allBoards.length));
         const aB = new Float32Array(allBoards.length * 4), aCA = new Float32Array(allBoards.length * 3), aCB = new Float32Array(allBoards.length * 3);
         const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e3 = new THREE.Euler(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
@@ -6470,7 +6528,7 @@ float adLED(vec2 uv, float asp, float n){
       const uPx = { value: 500 };
       const COL = {
         iron: 0x2b2a35, ironLt: 0x4a4855, soot: 0x191820, stone: 0x3b3742, stoneLt: 0x5a5560, brick: 0x4a2a24,
-        brass: 0x4a3c26, brassDk: 0x2c2418, copper: 0x3e2a20,   // s2-r3/B: dark oxidised (reel: silhouettes, blue rim)   // r2/B: aged brass / bronze, less orange verd: 0x4fae93, verdDk: 0x2e7566,
+        brass: 0x4a3c26, brassDk: 0x2c2418, copper: 0x3e2a20, verd: 0x2c5850, verdDk: 0x1b3833,   // s2-r3/B: dark oxidised (reel: silhouettes, blue rim). realism r4: verd/verdDk had slipped into this comment -> undefined -> spires and vent caps rendered flat white
         cyan: 0x00c8ff, pink: 0x2f7bff, violet: 0x4a5cff, amber: 0xffae42, warm: 0xffd9a0, red: 0xff1e3c, lime: 0x00c8ff, led: 0x0a5cb0,
       };
       const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -8773,7 +8831,8 @@ void main() {
               elbow(tx, top, tz, r, col);
               strut(B.brassCyl, tx, top, tz, tx - ax * (off + 0.2), top, tz - az * (off + 0.2), r, col);
             } else {
-              box(B.cone, tx, top + r * 1.3, tz, r * 1.9, r * 2.6, r * 1.9, 0, COL.verd, 0, 0, 0, 0, Math.PI);
+              box(B.cone, tx, top + r * 1.75, tz, r * 2.7, r * 1.15, r * 2.7, 0, COL.soot);   // realism r4: a low weathered rain cap over the open pipe (was an inverted white funnel)
+              box(B.iron, tx, top + r * 1.05, tz, r * 0.25, r * 1.2, r * 2.2, 0, COL.iron);
               if (chance(0.7)) vent(tx, top + r * 2.4, tz, ax * 0.25, 1, az * 0.25, 1.4 + r * 4, 7 + r * 14);
             }
             pipeRuns++;
@@ -12291,8 +12350,8 @@ void main(){
   // lit panes: clustered pockets (low-frequency noise over bay x floor) + a few part-lit floors
   vec2 kq = cid * vec2(0.16, 0.29) + seed * 3.7; vec2 ki = floor(kq), kf = fract(kq); kf = kf * kf * (3.0 - 2.0 * kf);
   float kn = mix(mix(rh(ki), rh(ki + vec2(1.0, 0.0)), kf.x), mix(rh(ki + vec2(0.0, 1.0)), rh(ki + vec2(1.0, 1.0)), kf.x), kf.y);
-  float litF = 0.035 + 0.05 * fract(seed * 7.13);
-  float pocket = smoothstep(0.6, 0.82, kn) * 0.5;
+  float litF = 0.05 + 0.06 * fract(seed * 7.13);
+  float pocket = smoothstep(0.6, 0.82, kn) * 0.28;   // realism r4: smaller lit pockets (big merged pane blocks read as sprites)
   float band = step(rh(vec2(cid.y, seed * 3.1)), 0.03) * step(0.35, rh(vec2(floor(cid.x / 6.0), cid.y + seed)));
   float r = rh(cid + seed * 31.7);
   float lit = step(r, litF + pocket + band * 0.5) * step(6.0, hy) * step(hy, H - 4.0) * (1.0 - mech);
@@ -12307,9 +12366,20 @@ void main(){
   float bl = rh(cid + 13.1);
   inter *= mix(1.0, 0.35 + 0.65 * step(0.45, fract(py * 22.0)), step(0.72, bl) * step(1.0 - 0.8 * rh(cid + 17.0), py));   // blinds
   inter *= 1.0 - 0.75 * step(py, 0.22 + 0.12 * rh(vec2(floor(f.x * 4.0), cid.y + cid.x)));                              // desks / sills
-  float shape = mix(pane * 0.85, pane * inter, near);
+  // realism r4: a lit office is light SEEN THROUGH dark glass, not a pale sprite filling the pane. Each bay
+  // splits into two lites; per cell: only the ceiling luminaire row + its falloff (most), one lite lit
+  // behind half-open blinds, or a single desk lamp pinpoint. Most of the glass stays dark, so close
+  // facades read as near-black with small irregular specks (reel full-03).
+  float sub = smoothstep(0.012, 0.012 + fwidth(gq.x) * 1.5, abs(f.x - 0.5));
+  float kind = rh(cid + 19.3);
+  float lum = exp(-((py - 0.9) * 14.0) * ((py - 0.9) * 14.0)) * (0.6 + 0.4 * step(0.5, fract(f.x * 6.0 + 0.25)) * near) + 0.18 * exp(-(1.0 - py) * 3.0);
+  float half1 = step(0.5, f.x) == step(0.5, rh(cid + 23.1)) ? 1.0 : 0.0;
+  float lite = kind < 0.5 ? lum * 1.3 : kind < 0.72 ? half1 * inter * (0.16 + 0.22 * step(0.4, py)) : 0.0;
+  vec2 lp = vec2(0.15 + 0.7 * rh(cid + 29.0), 0.25 + 0.3 * rh(cid + 31.0));
+  float lamp = exp(-dot((vec2(f.x, py) - lp) * vec2(9.0, 7.0), (vec2(f.x, py) - lp) * vec2(9.0, 7.0))) * step(0.72, kind) * 2.2;
+  float shape = mix(pane * 0.5, pane * sub * (lite + lamp), near);
   float far = smoothstep(0.35, 1.1, pix);
-  vec3 win = wc * lit * mix(shape, 0.5, far) * bright * 1.15 * flick * (1.0 - roof);
+  vec3 win = wc * lit * mix(shape, 0.32, far) * bright * 1.15 * flick * (1.0 - roof);
   win += wc * (litF + 0.06) * 0.07 * far * (1.0 - roof);
   col += win;
   // vertical edge LEDs (pixel-width aware so they never vanish or alias), with occasional gaps
@@ -16931,7 +17001,7 @@ void main() {
     float side = abs(nq.x) > 0.5 ? vSz.z : vSz.x;
     u += side * 0.5;
     float fl = 3.1 + 0.7 * fract(vSeed * 3.1);
-    float bay = st < 0.35 ? 2.0 + 1.2 * fract(vSeed * 7.0) : st < 0.65 ? 1.5 + 0.6 * fract(vSeed * 5.0) : 3.0;
+    float bay = st < 0.35 ? 1.5 + 0.6 * fract(vSeed * 7.0) : st < 0.65 ? 1.2 + 0.4 * fract(vSeed * 5.0) : 1.6;   // realism r4: finer bays (were door-sized blocks)
     vec2 cell = vec2(floor(u / bay), floor(L.y / fl));
     vec2 f = vec2(fract(u / bay), fract(L.y / fl));
     float aa = clamp(1.45 - 3.6 * max(fwidth(u / bay), fwidth(L.y / fl)), 0.0, 1.0);
@@ -16942,34 +17012,37 @@ void main() {
     // occupancy: lit floors come in clusters (value noise over floor / bay), plus whole dark floors
     float occ = vn(vec2(cell.x * 0.22 + vSeed * 31.0, cell.y * 0.45 + nq.x * 7.0 + nq.y * 3.0));
     float floorOn = step(0.28, sh(vec2(cell.y, vSeed * 91.0)));
-    float lit = step(0.78 - 0.22 * fract(vSeed * 19.0), occ + 0.25 * sh(cell + vSeed * 17.0)) * floorOn;
+    float lit = step(0.9 - 0.12 * fract(vSeed * 19.0), occ + 0.22 * sh(cell + vSeed * 17.0)) * floorOn;   // realism r4: reel-sparse occupancy
     // mechanical / spandrel floors every N floors: solid band, no windows
     float nMech = 5.0 + floor(fract(vSeed * 29.0) * 6.0);
     float mech = step(nMech - 1.0, mod(cell.y, nMech)) * step(0.3, fract(vSeed * 37.0));
     float top = step(vSz.y - 1.4, vL.y);
     float ground = 1.0 - step(4.0, L.y);
-    vec3 warm = vec3(1.0, 0.62, 0.32), cool = vec3(0.62, 0.8, 1.0);
-    vec3 wc = mix(warm, cool, st < 0.35 ? step(0.8, sh(cell * 0.7)) : step(0.25, sh(cell.yy + vSeed)));
+    vec3 warm = vec3(1.0, 0.66, 0.38), cool = vec3(0.55, 0.75, 1.0);
+    vec3 wc = mix(warm, cool, step(0.22, sh(cell * 0.7 + vSeed)));   // realism r4: mostly cool, a warm minority (no olive cast)
     wc *= 0.7 + 0.6 * sh(cell * 1.7 + 3.0);
     float glass = win * (1.0 - mech) * (1.0 - top) * (1.0 - ground);
     // dim glass reflects the luminous haze (fresnel), lit glass shows the room
     float fres = pow(1.0 - max(dot(V, vN), 0.0), 3.0);
-    vec3 refl = mix(vec3(0.014, 0.012, 0.024), vTint * 0.035 + vec3(0.02, 0.024, 0.04), fres);
-    vec3 roomC = wc * (0.28 + 0.32 * sh(cell * 2.3)) * (st > 0.65 ? 0.55 : 1.0);
+    vec3 refl = mix(vec3(0.005, 0.007, 0.012), vec3(0.008, 0.016, 0.03), fres) * (0.6 + 0.8 * sh(cell * 1.3 + vSeed));   // realism r4: dark glass, per-pane flatness variation, no tinted pastel sheet
+    // a room seen through glass: ceiling light bright, falling off to the floor; some behind blinds
+    float rp = clamp((f.y - (0.55 - wh * 0.5)) / wh, 0.0, 1.0);
+    float roomS = (0.25 + 0.75 * rp * rp) * mix(1.0, 0.45 + 0.55 * step(0.5, fract(rp * 9.0)), step(0.6, sh(cell + 4.1)) * aa);
+    vec3 roomC = wc * (0.22 + 0.3 * sh(cell * 2.3)) * roomS * (st > 0.65 ? 0.55 : 1.0);
     vec3 wcol = mix(refl, roomC, lit);
     col = mix(col, wcol, glass * aa);
     // far away the pattern is sub-pixel: its average, so the grid does not shimmer
-    col += (1.0 - aa) * wc * 0.035 * floorOn * (1.0 - top) * (1.0 - ground);
+    col += (1.0 - aa) * vec3(0.55, 0.72, 1.0) * 0.016 * floorOn * (1.0 - top) * (1.0 - ground);
     // mullion fins / pilasters catch a little light; spandrel bands read darker
     float fin = (1.0 - smoothstep(0.0, 0.05, min(f.x, 1.0 - f.x))) * step(0.35, st);
     col += base * fin * 0.3 * aa;
     col *= 1.0 - 0.35 * mech * aa;
     // ground storefront glow + neon spill on the lower walls and under the crown band
     col += vTint * 0.22 * ground * (0.5 + 0.5 * sh(vec2(floor(u / 4.0), vSeed)));
-    col += vTint * 0.05 * smoothstep(22.0, 0.0, L.y);
+    col += vTint * 0.03 * smoothstep(16.0, 0.0, L.y);
     float crownBand = step(0.86, fract(vSeed * 5.3));
     col += vTint * 1.5 * crownBand * smoothstep(0.22, 0.0, abs(vL.y - (vSz.y - 1.1)));
-    col += vTint * 0.10 * crownBand * smoothstep(9.0, 0.0, vSz.y - 1.1 - vL.y);       // the band lights its wall
+    col += vTint * 0.05 * crownBand * smoothstep(6.0, 0.0, vSz.y - 1.1 - vL.y);       // the band lights its wall
     // a few blocks carry a vertical neon blade sign on one corner
     float blade = step(0.8, fract(vSeed * 61.0)) * step(abs(u - side * 0.12), 0.35) * step(6.0, L.y) * step(L.y, 6.0 + vSz.y * 0.45);
     col += vTint.zxy * 1.4 * blade * (0.7 + 0.3 * step(0.5, fract(vL.y * 0.6)));
@@ -16979,7 +17052,13 @@ void main() {
     vec2 rc = floor(rq / 3.0);
     float pr = step(min(min(rq.x, vSz.x - rq.x), min(rq.y, vSz.z - rq.y)), 0.5);
     float rpatch = step(0.62, sh(rc + vSeed * 9.0));
-    col = base * (0.7 + 0.5 * rpatch + 0.7 * pr) + vTint * 0.015;
+    col = base * (0.6 + 0.35 * rpatch + 0.35 * pr) + vTint * 0.008;
+    vec2 rf = fract(rq / 3.0) - 0.5;
+    vec2 hb = abs(rf) - vec2(0.18 + 0.2 * sh(rc + 3.0), 0.16 + 0.2 * sh(rc + 5.0));
+    col *= 1.0 - 0.5 * step(max(hb.x, hb.y), 0.0) * step(0.7, sh(rc + vSeed * 3.0)) * (1.0 - pr);   // realism r4: plant boxes
+    float pw = max(fwidth(rq.x) * 1.6, 0.08), dd = length(rf) * 3.0;
+    float red = step(0.65, sh(rc + 23.0));
+    col += mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.08, 0.1), red) * exp(-dd * dd / (pw * pw)) * min(1.0, 0.12 / pw) * step(0.95, sh(rc + 17.0 + vSeed)) * (1.0 - pr) * 2.0;   // rooftop lamps / aviation pinpoints
   }
   gl_FragColor = vec4(col, 1.0);
 #include <fog_fragment>
@@ -17138,25 +17217,44 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
       // jellyfish hologram geometry: bell (lathe) + 16 tentacles of 2 crossed ribbons (aJ: x part 0 bell / 1 tentacle,
       // y = 0..1 along the tentacle, z = phase, w = rim angle)
       const jellyGeo = (() => {
-        const prof = []; for (let i = 0; i <= 14; i++) { const t = i / 14, a = t * Math.PI * 0.5; prof.push(new THREE.Vector2(Math.max(0.001, Math.sin(a) * (1.0 + 0.08 * Math.sin(t * 9.0))), Math.cos(a) * 0.72 - 0.05 * t * t)); }
-        prof.push(new THREE.Vector2(1.05, -0.1)); prof.push(new THREE.Vector2(0.95, -0.16));
-        const bell = new THREE.LatheGeometry(prof, 36).toNonIndexed();
+        // realism r4: reel medusa. Mushroom bell (high dome + flared, scalloped skirt) with 64 segments,
+        // an inner gonad bell (aJ.x 2), 4 frilled oral arms (aJ.x 3, wide ruffled curtains) and 44 thin
+        // fibrous tentacles of 2 crossed ribbons hanging from the margin. aJ: x part, y depth (bell: 0 apex
+        // .. 1 margin; tentacle 0..1 along), z phase, w rim angle.
         const pos = [], nor = [], aj = [];
-        const bp = bell.attributes.position.array, bn = bell.attributes.normal.array;
-        for (let i = 0; i < bp.length / 3; i++) { pos.push(bp[i * 3], bp[i * 3 + 1], bp[i * 3 + 2]); nor.push(bn[i * 3], bn[i * 3 + 1], bn[i * 3 + 2]); aj.push(0, Math.max(0, -bp[i * 3 + 1]), 0, Math.atan2(bp[i * 3 + 2], bp[i * 3])); }
-        const NT = 16, SEG = 22;
-        for (let k = 0; k < NT; k++) {
-          const ang = k / NT * Math.PI * 2 + (k % 2) * 0.2, rr = k % 3 === 0 ? 0.35 : 0.82, len = k % 3 === 0 ? 4.2 : 2.4 + 1.4 * ((k * 37) % 7) / 7, wid = k % 3 === 0 ? 0.16 : 0.05;
-          const cx = Math.cos(ang) * rr, cz = Math.sin(ang) * rr, ph = k * 1.731;
+        const lathe = (prof, seg, part, scal) => {
+          const g = new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(Math.max(0.001, x), y)), seg).toNonIndexed();
+          const gp = g.attributes.position.array, gn = g.attributes.normal.array;
+          for (let i = 0; i < gp.length / 3; i++) {
+            let x = gp[i * 3], y = gp[i * 3 + 1], z = gp[i * 3 + 2];
+            const ang = Math.atan2(z, x), r = Math.hypot(x, z);
+            const d = THREE.MathUtils.clamp((prof[0][1] - y) / (prof[0][1] - prof[prof.length - 1][1]), 0, 1);
+            if (scal) { const sc = 1 + scal * Math.pow(d, 6) * Math.cos(ang * 16); x *= sc; z *= sc; y -= scal * 2.0 * Math.pow(d, 8) * Math.max(0, Math.cos(ang * 16)); }   // scalloped margin
+            pos.push(x, y, z); nor.push(gn[i * 3], gn[i * 3 + 1], gn[i * 3 + 2]); aj.push(part, d, r, ang);
+          }
+        };
+        const bellP = []; for (let i = 0; i <= 26; i++) { const t = i / 26;
+          // dome (t<.62) then a flaring skirt that turns outward and down
+          const r = t < 0.62 ? Math.sin(t / 0.62 * Math.PI * 0.5) * 0.86 : 0.86 + 0.26 * Math.sin((t - 0.62) / 0.38 * Math.PI * 0.5);
+          const y = t < 0.62 ? 0.74 * Math.cos(t / 0.62 * Math.PI * 0.5) : -0.30 * Math.pow((t - 0.62) / 0.38, 1.3);
+          bellP.push([r, y]); }
+        lathe(bellP, 64, 0, 0.035);
+        lathe(Array.from({ length: 15 }, (_, i) => { const t = i / 14, a = t * Math.PI; return [Math.sin(a) * (0.36 + 0.06 * Math.sin(a * 2.0)), 0.36 * Math.cos(a) + 0.08]; }), 48, 2, 0);
+        const ribbon = (cx, cz, ang, len, wid, seg, part, ph, ruffle) => {
           for (let pl = 0; pl < 2; pl++) {
             const ox = pl ? -Math.sin(ang) : Math.cos(ang), oz = pl ? Math.cos(ang) : Math.sin(ang);
-            for (let sgm = 0; sgm < SEG; sgm++) {
-              const t0 = sgm / SEG, t1 = (sgm + 1) / SEG, y0 = -0.1 - t0 * len, y1 = -0.1 - t1 * len;
-              const w0 = wid * (1 - t0 * 0.7), w1 = wid * (1 - t1 * 0.7);
-              const quad = [[-w0, y0, t0], [w0, y0, t0], [w1, y1, t1], [-w0, y0, t0], [w1, y1, t1], [-w1, y1, t1]];
-              for (const [o, y, t] of quad) { pos.push(cx + ox * o, y, cz + oz * o); nor.push(Math.cos(ang), 0, Math.sin(ang)); aj.push(1, t, ph, ang); }
+            for (let sgm = 0; sgm < seg; sgm++) {
+              const t0 = sgm / seg, t1 = (sgm + 1) / seg, y0 = -0.24 - t0 * len, y1 = -0.24 - t1 * len;
+              const w0 = wid * (1 - t0 * 0.75) * (1 + ruffle * Math.sin(t0 * 40 + ph)), w1 = wid * (1 - t1 * 0.75) * (1 + ruffle * Math.sin(t1 * 40 + ph));
+              const quad = [[-w0, y0, t0, -1], [w0, y0, t0, 1], [w1, y1, t1, 1], [-w0, y0, t0, -1], [w1, y1, t1, 1], [-w1, y1, t1, -1]];
+              for (const [o, y, t, sd] of quad) { pos.push(cx + ox * o, y, cz + oz * o); nor.push(Math.cos(ang), 0, Math.sin(ang)); aj.push(part, t, ph + sd * 0.001, ang); }
             }
           }
+        };
+        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.12, Math.sin(ang) * 0.12, ang, 2.6 + 0.5 * (k % 2), 0.17, 26, 3, k * 2.37, 0.35); }
+        for (let k = 0; k < 44; k++) {
+          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 1.0 + 0.06 * Math.sin(k * 3.1), len = 2.6 + 2.2 * (((k * 37) % 11) / 11);
+          ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.012 + 0.008 * ((k * 13) % 3), 20, 1, k * 1.731, 0);
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -17168,7 +17266,7 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
         uniforms: { uTime, uFogDen }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `
 uniform float uTime, uFogDen; attribute vec4 aJ;
-varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY;
+varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP;
 void main() {
   vJ = aJ; vCol = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
@@ -17177,48 +17275,66 @@ void main() {
   vec3 p = position;
   float ph = instanceMatrix[3].x * 0.05;
   float pulse = sin(uTime * 1.25 + ph);
-  if (aJ.x < 0.5) {                               // bell: radial contraction pulse, rim lags
-    float rim = smoothstep(0.0, 0.2, aJ.y);
-    p.xz *= 1.0 + 0.09 * pulse * (0.4 + rim);
-    p.y *= 1.0 - 0.06 * pulse;
-  } else {                                        // tentacles: trailing sway, slower deeper
+  float lag = sin(uTime * 1.25 + ph - 0.9);
+  if (aJ.x < 0.5 || aJ.x > 1.5 && aJ.x < 2.5) {     // bell + gonads: contraction pulse, the skirt lags and ripples
+    float rim = smoothstep(0.45, 1.0, aJ.y);
+    p.xz *= 1.0 + 0.07 * pulse * (0.4 + rim) - 0.05 * lag * rim;
+    p.y *= 1.0 - 0.05 * pulse;
+    p.y += 0.04 * rim * sin(aJ.w * 5.0 + uTime * 2.1);
+  } else {                                        // tentacles / oral arms: trailing sway, slower deeper
     float t = aJ.y, k = t * t;
-    p.x += sin(uTime * 0.9 - t * 4.0 + aJ.z) * 0.55 * k + cos(aJ.w) * 0.09 * pulse * (1.0 - t);
-    p.z += cos(uTime * 0.75 - t * 3.3 + aJ.z * 1.3) * 0.55 * k + sin(aJ.w) * 0.09 * pulse * (1.0 - t);
-    p.y += 0.25 * pulse * t;
+    float arm = step(2.5, aJ.x);
+    p.x += sin(uTime * 0.9 - t * 4.0 + aJ.z) * (0.55 - 0.25 * arm) * k + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.z += cos(uTime * 0.75 - t * 3.3 + aJ.z * 1.3) * (0.55 - 0.25 * arm) * k + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.y += 0.22 * pulse * t;
   }
+  vP = p;
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
   wp.y += sin(uTime * 0.35 + ph) * 1.8;
   vec4 mv = viewMatrix * wp;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); vY = p.y;
-  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45) * smoothstep(10.0, 70.0, -mv.z);   // r4/A: fades out as the camera flies through it
+  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45) * smoothstep(10.0, 70.0, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
-uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY;
+uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP;
 float jh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float jn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(jh(i), jh(i + vec2(1.0, 0.0)), f.x), mix(jh(i + vec2(0.0, 1.0)), jh(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
-  // r4/A: soft luminous medusa (was scan-lined cards): fresnel rim on a translucent bell, a glowing
-  // crown, faint radial canals, fibrous tentacles that shimmer as light runs down them
+  // realism r4: holographic medusa as in the reel: a fibrous bell built from fine glowing contour
+  // lines (scanlines in object space that crawl upward), brighter radial canals, a hot frilled skirt,
+  // a glowing inner gonad cross, flowing tentacles that carry light pulses. Fresnel keeps the
+  // silhouette soft (light gathers inside the outline, never a hard edge).
   float a; vec3 tint = vCol;
+  float fr = 1.0 - abs(dot(normalize(vN), vV));
+  float pxs = fwidth(vY) * 60.0;                                   // scanline density fades when sub-pixel
+  float scan = mix(0.75, 0.3 + 0.95 * smoothstep(0.35, 0.9, sin(vY * 60.0 - uTime * 2.2) * 0.5 + 0.5), 1.0 - smoothstep(0.6, 1.6, pxs));   // sub-pixel lines -> their average, not black
+  float glitch = step(0.985, jh(vec2(floor(vY * 18.0), floor(uTime * 8.0)))) * 0.8;
   if (vJ.x < 0.5) {
-    float fr = 1.0 - abs(dot(normalize(vN), vV));
-    float crown = smoothstep(0.75, 0.05, vJ.y + 0.25 * (1.0 - fr));             // hot centre of the bell
-    float canal = 0.8 + 0.2 * pow(abs(sin(vJ.w * 8.0)), 12.0);
-    float lip = smoothstep(0.08, 0.16, vJ.y);                                     // frilled skirt
-    float pulse = 0.85 + 0.15 * sin(uTime * 1.25 - vJ.y * 6.0);
-    float rim = smoothstep(0.15, 0.75, fr) * (1.0 - smoothstep(0.8, 1.0, fr) * 0.85);      // glows inside the silhouette, never a hard outline
-    a = (rim * 0.55 + 0.04 + crown * 0.2) * canal * pulse + lip * 0.2 * (0.7 + 0.3 * jn(vec2(vJ.w * 9.0, uTime)));
-    tint = mix(vCol, vec3(0.75, 0.95, 1.2), crown * 0.4);
-  } else {
+    float d = vJ.y;
+    float canal = 0.75 + 0.6 * pow(abs(cos(vJ.w * 8.0)), 24.0) * smoothstep(0.1, 0.5, d);
+    float fib = 0.7 + 0.3 * jn(vec2(vJ.w * 30.0, d * 6.0 - uTime * 0.3));   // fibrous mesoglea
+    float skirt = smoothstep(0.55, 0.85, d);
+    float pulse = 0.85 + 0.15 * sin(uTime * 1.25 - d * 6.0);
+    float rim = smoothstep(0.1, 0.8, fr) * (1.0 - smoothstep(0.85, 1.0, fr) * 0.8);
+    a = (0.06 + rim * 0.5 + skirt * 0.45 + smoothstep(0.3, 0.0, d) * 0.12) * canal * fib * scan * pulse;
+    tint = mix(vCol, vec3(0.55, 0.8, 1.3), skirt * 0.3 + glitch);
+  } else if (vJ.x < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
-    float run = 0.6 + 0.4 * smoothstep(0.6, 1.0, sin(vJ.y * 14.0 - uTime * 2.2 + vJ.z));
-    a = pow(1.0 - vJ.y, 1.6) * 0.5 * fib * run;
+    float run = 0.55 + 0.6 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
+    a = pow(1.0 - vJ.y, 1.3) * 0.8 * fib * run * smoothstep(0.0, 0.12, vJ.y) * (0.35 + 0.65 * fr);
+  } else if (vJ.x < 2.5) {
+    float cross4 = pow(abs(cos(vJ.w * 2.0)), 6.0);
+    a = (0.2 + 0.7 * cross4) * (1.0 - smoothstep(0.55, 0.95, fr)) * scan * 0.4;   // soft core, no hard polygon outline
+    tint = mix(vCol, vec3(0.55, 0.85, 1.3), 0.5);
+  } else {
+    float ruf = 0.55 + 0.45 * jn(vec2(vJ.y * 30.0 - uTime * 0.8, vJ.z));
+    a = pow(1.0 - vJ.y, 1.1) * 0.3 * ruf * (0.6 + 0.4 * fr);
+    tint = mix(vCol, vec3(0.6, 0.9, 1.25), 0.3);
   }
-  float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z);
-  gl_FragColor = vec4(tint * a * flick * vFog * 0.6, 1.0);
+  float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
+  gl_FragColor = vec4(tint * a * flick * vFog * 0.8, 1.0);
 }`,
       });
       // r4/A: medusa glow volume: soft camera-facing sprite that fades out when the camera comes close
@@ -17357,7 +17473,7 @@ void main() {
         }
         if (spots.length) {
           const im = new THREE.InstancedMesh(jellyGeo, jellyMat, spots.length); im.name = 'reelJellyfish'; im.renderOrder = 16; im.userData.reelKeep = true;
-          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.25 : 0.15, i ? 0.55 : 0.75, 1.3)); });
+          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.22 : 0.16, i ? 0.48 : 0.42, 1.4)); /* realism r4: deep reel blue (was pale cyan) */ });
           add(im, 2200);
           window.__cityReelJelly = spots;
           // r4/A: a soft cyan glow volume around each medusa, so it lights the mist it floats in
