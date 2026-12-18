@@ -7879,6 +7879,412 @@ void main() {
       };
       root.add(shipMesh, propMesh, beamMesh, poolMesh, trainMesh, dynPts);
 
+      // ── Clock tower (realistic rebuild) ───────────────────────────────
+      // A slender Gothic-revival tower built as ONE merged mesh (masonry, copper roofs, iron, windows,
+      // louvres are all one material keyed on a per-vertex material id; the masonry / verdigris /
+      // lancet detail is procedural in the fragment shader), one merged mesh for the four backlit
+      // opal dials (canvas texture: cast-iron tracery, Roman numerals, minute track) and one
+      // 8-instance mesh for the hour + minute hands, which show the real local time.
+      // 3 draw calls near, 2 far (a 7-box far level is registered with __cityLOD).
+      const clockTower = (() => {
+        const DIAL_Y = 84.5, DIAL_R = 3.25, DIAL_OFF = 4.97;
+        const ctMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 0.85 });
+        const uLedge = { value: [7.6, 21.6, 35, 48.5, 62, 76, 91.4, 103] };
+        ctMat.onBeforeCompile = (sh) => {
+          rimPatch(sh, 0.9, 0.07);
+          sh.uniforms.uCtLedge = uLedge;
+          sh.vertexShader = sh.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float aMat; attribute vec4 aUv; varying vec3 vCtL; varying vec3 vCtN; varying float vCtM; varying vec4 vCtUv;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCtL = position; vCtN = normal; vCtM = aMat; vCtUv = aUv;');
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', `#include <common>
+varying vec3 vCtL; varying vec3 vCtN; varying float vCtM; varying vec4 vCtUv; uniform float uCtLedge[8];
+float ctHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float ctNz(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(ctHash(i), ctHash(i+vec2(1.,0.)), u.x), mix(ctHash(i+vec2(0.,1.)), ctHash(i+vec2(1.,1.)), u.x), u.y); }`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 ctA = abs(vCtN);
+float ctTop = step(0.75, ctA.y);
+vec2 ctP = ctTop > 0.5 ? vCtL.xz : vec2(ctA.x > ctA.z ? vCtL.z : vCtL.x, vCtL.y);
+float ctM = floor(vCtM + 0.5);
+float ctFw = max(length(dFdx(ctP)), length(dFdy(ctP)));
+float ctN1 = ctNz(ctP * 0.31 + 3.7), ctN2 = ctNz(ctP * vec2(4.6, 0.33) + 11.0), ctN3 = ctNz(ctP * 2.1 + 5.0);
+float ctRough = 0.86, ctMetal = 0.0, ctHt = 0.0; vec3 ctEm = vec3(0.0); vec3 ctCol = vec3(0.1);
+float ctDl = 99.0;
+for (int i = 0; i < 8; i++) { float dd = uCtLedge[i] - vCtL.y; if (dd > -0.02) ctDl = min(ctDl, max(dd, 0.0)); }
+float ctStreak = smoothstep(0.38, 0.78, ctN2 * 0.75 + ctN3 * 0.25);
+// soot washed down from every ledge / string course, strongest right under it
+float ctGrime = clamp(exp(-ctDl * 0.5) * (0.45 + 0.55 * ctStreak) + 0.4 * ctStreak * exp(-ctDl * 0.11), 0.0, 1.0) * (1.0 - ctTop);
+// rain: ledge tops are soaked, walls carry vertical wet runs
+float ctWet = max(ctTop, smoothstep(0.42, 0.7, ctNz(ctP * vec2(1.3, 0.09) + 23.0)) * 0.8);
+if (ctM < 1.5) {
+  bool st = ctM < 0.5;                                    // 0 ashlar stone, 1 brick
+  vec2 bs = st ? vec2(0.92, 0.38) : vec2(0.42, 0.14);
+  vec2 q = ctP / bs; q.x += 0.5 * mod(floor(q.y), 2.0);
+  vec2 id = floor(q), f = fract(q);
+  vec2 e = min(f, 1.0 - f) * bs;
+  float vis = 1.0 - smoothstep(0.18, 0.7, ctFw / bs.y);   // courses dissolve into an average tone far away
+  float mw = st ? 0.012 : 0.014;
+  float mort = (1.0 - smoothstep(mw, mw + ctFw * 0.9 + 0.004, min(e.x, e.y))) * vis;
+  float bh = ctHash(id + ctM * 31.0), bh2 = ctHash(id.yx + 9.0);
+  vec3 base = st ? mix(vec3(0.12, 0.112, 0.105), vec3(0.18, 0.165, 0.145), bh) : mix(vec3(0.105, 0.042, 0.03), vec3(0.055, 0.034, 0.032), bh * bh);
+  base *= mix(1.0, 0.84 + 0.32 * bh2, vis);
+  base *= 0.7 + 0.6 * ctN1;
+  base *= 0.9 + 0.2 * ctNz(ctP * 14.0);
+  vec3 mcol = st ? base * 0.5 : vec3(0.062, 0.058, 0.054);
+  ctCol = mix(base, mcol, mort);
+  ctCol *= 1.0 - 0.6 * ctGrime;
+  ctCol = mix(ctCol, vec3(0.02, 0.035, 0.022), smoothstep(12.0, 0.0, vCtL.y) * 0.5 * ctN3);
+  ctCol *= mix(1.0, 0.7, ctWet);
+  ctRough = mix(0.9, 0.34, ctWet * (1.0 - mort));
+  ctHt = -0.012 * mort;
+} else if (ctM < 2.5) {                                   // 2 standing-seam copper, verdigris
+  float sx = abs(fract(ctP.x / 0.6) - 0.5);
+  float rib = (1.0 - smoothstep(0.03, 0.05 + ctFw * 2.0, sx)) * (1.0 - smoothstep(0.15, 0.6, ctFw / 0.6));
+  float pat = smoothstep(0.25, 0.7, ctN1 * 0.6 + ctN3 * 0.4);
+  vec3 vd = mix(vec3(0.05, 0.19, 0.15), vec3(0.15, 0.36, 0.29), ctN2);
+  ctCol = mix(vec3(0.05, 0.032, 0.022), vd, 0.45 + 0.55 * pat);
+  ctCol *= 1.0 - 0.45 * ctStreak * (1.0 - ctN1);
+  ctCol *= (1.0 + 0.35 * rib) * 0.8;
+  ctRough = mix(0.72, 0.4, ctWet * 0.6); ctMetal = 0.25 * (1.0 - pat);
+  ctHt = 0.03 * rib;
+} else if (ctM < 3.5) {                                   // 3 cast iron
+  ctCol = vec3(0.016, 0.016, 0.02) + vec3(0.03, 0.012, 0.004) * smoothstep(0.6, 0.9, ctN3);
+  ctRough = 0.5; ctMetal = 0.6;
+} else if (ctM < 5.5) {                                   // 4 lancet window, 5 louvred belfry opening
+  float asp = vCtUv.w; vec2 w = vec2((vCtUv.x - 0.5) * 2.0, vCtUv.y * asp * 2.0);
+  float ys = asp * 2.0 - 1.78, ax = abs(w.x);
+  float d = w.y < ys ? 1.0 - ax : 2.0 - length(vec2(ax + 1.0, w.y - ys));
+  d = min(d, w.y);
+  float fw = fwidth(d) * 1.5 + 0.002;
+  float open = smoothstep(0.16, 0.16 + fw, d);
+  vec3 frame = vec3(0.115, 0.105, 0.095) * (0.75 + 0.4 * ctN3) * (1.0 - 0.6 * ctGrime) * mix(1.0, 0.75, ctWet);
+  frame *= mix(1.0, 0.4, smoothstep(0.02, 0.16, d));       // shadowed reveal
+  vec3 inner; float lit = vCtUv.z;
+  if (ctM < 4.5) {
+    float bars = max(step(ax, 0.055) * step(w.y, ys + 0.9), step(0.45, abs(fract(w.y / 0.8) - 0.5)));
+    float pane = ctHash(floor(vec2(w.x + 1.0, w.y / 0.8)) + lit * 7.0);
+    inner = mix(vec3(0.008, 0.01, 0.016), vec3(0.012), bars);
+    ctEm = vec3(1.0, 0.6, 0.26) * lit * (0.22 + 0.3 * ctNz(w * vec2(1.5, 0.7) + lit * 40.0)) * (0.55 + 0.45 * pane) * (1.0 - bars);
+    ctRough = mix(0.85, mix(0.1, 0.5, bars), open);
+  } else {
+    float sl = fract(w.y * 2.2);
+    float blade = smoothstep(0.0, 0.1, sl) * (1.0 - smoothstep(0.55, 0.65, sl));
+    inner = vec3(0.04, 0.038, 0.036) * (0.35 + 0.9 * sl) * blade;
+    ctEm = vec3(1.0, 0.58, 0.24) * 0.1 * lit * (1.0 - blade);
+    ctRough = mix(0.85, 0.6, open);
+  }
+  ctCol = mix(frame, inner, open); ctEm *= open;
+  ctHt = -0.05 * open;
+} else {                                                  // 6 gilded finials
+  ctCol = vec3(0.30, 0.19, 0.05); ctRough = 0.32; ctMetal = 1.0;
+}
+diffuseColor.rgb = ctCol;`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = ctRough;')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = ctMetal;')
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ vec3 ctSp = -vViewPosition; vec3 ctSx = dFdx(ctSp), ctSy = dFdy(ctSp);
+  vec3 ctR1 = cross(ctSy, normal), ctR2 = cross(normal, ctSx);
+  float ctDet = dot(ctSx, ctR1);
+  vec3 ctG = sign(ctDet) * (dFdx(ctHt) * ctR1 + dFdy(ctHt) * ctR2);
+  normal = normalize(abs(ctDet) * normal - ctG); }`)
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += ctEm;')
+            .replace('#include <fog_fragment>', `#include <fog_fragment>
+#ifdef USE_FOG
+  // the low cloud deck swallows the belfry and spire when the tower is seen from far off
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(55.0, 135.0, vCtL.y) * smoothstep(240.0, 680.0, vFogDepth) * 0.6);
+#endif`);
+        };
+        ctMat.customProgramCacheKey = () => 'spClockTowerR1';
+
+        // Dial: backlit opal glass behind cast-iron tracery (drawn once).
+        const dialTex = (() => {
+          const S = 512, C = S / 2, cv = document.createElement('canvas'); cv.width = cv.height = S;
+          const g = cv.getContext('2d');
+          g.fillStyle = '#0b0a09'; g.fillRect(0, 0, S, S);
+          const gr = g.createRadialGradient(C, C, 0, C, C, 244);
+          gr.addColorStop(0, '#f6eedd'); gr.addColorStop(0.45, '#eadcbd'); gr.addColorStop(0.8, '#cfb98f'); gr.addColorStop(1, '#8f7850');
+          g.fillStyle = gr; g.beginPath(); g.arc(C, C, 244, 0, 6.2832); g.fill();
+          // uneven backlight (lamp positions) + mottled glass
+          let s = 4711; const r = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+          for (let i = 0; i < 70; i++) {
+            const a = r() * 6.2832, d = Math.sqrt(r()) * 225, x = C + Math.cos(a) * d, y = C + Math.sin(a) * d, rad = 18 + r() * 60;
+            const b = g.createRadialGradient(x, y, 0, x, y, rad), dark = r() < 0.6;
+            b.addColorStop(0, dark ? 'rgba(70,50,25,0.09)' : 'rgba(255,250,235,0.10)'); b.addColorStop(1, 'rgba(0,0,0,0)');
+            g.fillStyle = b; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+          }
+          const INK = '#0d0b09';
+          g.strokeStyle = INK; g.fillStyle = INK; g.lineCap = 'butt';
+          const ring = (rad, lw) => { g.lineWidth = lw; g.beginPath(); g.arc(C, C, rad, 0, 6.2832); g.stroke(); };
+          ring(248, 12); ring(221, 3); ring(158, 4.5); ring(84, 3); ring(150, 1.5);
+          for (let i = 0; i < 60; i++) {                       // minute track
+            const a = i / 60 * 6.2832, five = i % 5 === 0, sn = Math.sin(a), cs = -Math.cos(a);
+            g.lineWidth = five ? 6 : 2.2;
+            g.beginPath(); g.moveTo(C + sn * 224, C + cs * 224); g.lineTo(C + sn * 241, C + cs * 241); g.stroke();
+          }
+          for (let i = 0; i < 12; i++) {                       // radial glazing bars + cusped arcs between them
+            const a = i / 12 * 6.2832, sn = Math.sin(a), cs = -Math.cos(a);
+            g.lineWidth = 3.2; g.beginPath(); g.moveTo(C + sn * 30, C + cs * 30); g.lineTo(C + sn * 158, C + cs * 158); g.stroke();
+            const am = a + 6.2832 / 24, mx = C + Math.sin(am) * 126, my = C - Math.cos(am) * 126;
+            g.lineWidth = 2; g.beginPath(); g.arc(mx, my, 27, 0, 6.2832); g.stroke();
+            g.beginPath(); g.arc(C + Math.sin(am) * 57, C - Math.cos(am) * 57, 11, 0, 6.2832); g.stroke();
+          }
+          g.beginPath(); g.arc(C, C, 30, 0, 6.2832); g.lineWidth = 5; g.stroke();
+          g.beginPath(); g.arc(C, C, 15, 0, 6.2832); g.fill();
+          const NUM = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+          g.font = 'bold 54px "Times New Roman", Times, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          for (let i = 0; i < 12; i++) {
+            const a = i / 12 * 6.2832;
+            g.save(); g.translate(C + Math.sin(a) * 190, C - Math.cos(a) * 190); g.rotate(a);
+            g.scale(NUM[i].length > 3 ? 0.56 : NUM[i].length > 2 ? 0.68 : 0.8, 1);
+            g.fillText(NUM[i], 0, 3); g.restore();
+          }
+          const t = new THREE.CanvasTexture(cv);
+          t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+          return t;
+        })();
+        const dialMat = new THREE.ShaderMaterial({
+          uniforms: fogU({ uMap: { value: dialTex }, uGlow: { value: 0.9 } }), fog: true,
+          vertexShader: `
+varying vec2 vUv;
+#include <fog_pars_vertex>
+void main() {
+  vUv = uv;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+          fragmentShader: `
+uniform sampler2D uMap; uniform float uGlow; varying vec2 vUv;
+#include <fog_pars_fragment>
+${GLSL_FOGF}
+void main() {
+  vec3 col = texture2D(uMap, vUv).rgb * vec3(1.0, 0.84, 0.6) * uGlow;
+  gl_FragColor = vec4(col, 1.0);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+#ifdef USE_FOG
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, spFog() * 0.8);
+#endif
+}`,
+        });
+        const handMat = new THREE.MeshBasicMaterial({ color: 0x040405, fog: true });
+        // one hand: unit length along +Y, pivot at the origin, short counterweight tail, tapered
+        const handGeo = (() => {
+          const g = new THREE.BufferGeometry();
+          const v = [-0.5, -0.22, 0, 0.5, -0.22, 0, 0.5, 0, 0, -0.5, 0, 0, 0.16, 1, 0, -0.16, 1, 0];
+          g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+          g.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]);
+          return g;
+        })();
+        const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+        function geoBuilder() {
+          const P = [], N = [], U = [], M = [];
+          const quad = (a, b, c, d, m, seed, asp) => {
+            const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+            let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1;
+            nx /= l; ny /= l; nz /= l;
+            const vs = [a, b, c, a, c, d], uv = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+            for (let i = 0; i < 6; i++) { P.push(vs[i][0], vs[i][1], vs[i][2]); N.push(nx, ny, nz); U.push(uv[i][0], uv[i][1], seed || 0, asp || 1); M.push(m); }
+          };
+          // square frustum: half-extents h0 at y0 -> h1 at y1, centred on (x, z)
+          const frus = (x, z, y0, y1, h0, h1, m, bottom) => {
+            for (const [dx, dz] of DIRS) {
+              const tx = dz, tz = -dx;
+              quad([x + dx * h0 - tx * h0, y0, z + dz * h0 - tz * h0], [x + dx * h0 + tx * h0, y0, z + dz * h0 + tz * h0],
+                [x + dx * h1 + tx * h1, y1, z + dz * h1 + tz * h1], [x + dx * h1 - tx * h1, y1, z + dz * h1 - tz * h1], m);
+            }
+            if (h1 > 0.06) quad([x - h1, y1, z + h1], [x + h1, y1, z + h1], [x + h1, y1, z - h1], [x - h1, y1, z - h1], m);
+            if (bottom) quad([x - h0, y0, z - h0], [x + h0, y0, z - h0], [x + h0, y0, z + h0], [x - h0, y0, z + h0], m);
+          };
+          const box = (x, z, y0, y1, hx, hz, m, bottom) => {
+            quad([x - hx, y0, z + hz], [x + hx, y0, z + hz], [x + hx, y1, z + hz], [x - hx, y1, z + hz], m);
+            quad([x + hx, y0, z + hz], [x + hx, y0, z - hz], [x + hx, y1, z - hz], [x + hx, y1, z + hz], m);
+            quad([x + hx, y0, z - hz], [x - hx, y0, z - hz], [x - hx, y1, z - hz], [x + hx, y1, z - hz], m);
+            quad([x - hx, y0, z - hz], [x - hx, y0, z + hz], [x - hx, y1, z + hz], [x - hx, y1, z - hz], m);
+            quad([x - hx, y1, z + hz], [x + hx, y1, z + hz], [x + hx, y1, z - hz], [x - hx, y1, z - hz], m);
+            if (bottom) quad([x - hx, y0, z - hz], [x + hx, y0, z - hz], [x + hx, y0, z + hz], [x - hx, y0, z + hz], m);
+          };
+          // flat panel on face `dir` at distance off from the axis, lateral offset s, width w
+          const panel = (dir, off, s, w, y0, y1, m, seed) => {
+            const [dx, dz] = dir, tx = dz, tz = -dx, a = s - w / 2, b = s + w / 2;
+            quad([dx * off + tx * a, y0, dz * off + tz * a], [dx * off + tx * b, y0, dz * off + tz * b],
+              [dx * off + tx * b, y1, dz * off + tz * b], [dx * off + tx * a, y1, dz * off + tz * a], m, seed, (y1 - y0) / w);
+          };
+          // annulus on face `dir` centred at height cy: (r0, off0) -> (r1, off1)
+          const ann = (dir, cy, r0, off0, r1, off1, m, seg) => {
+            const [dx, dz] = dir, tx = dz, tz = -dx;
+            const pt = (r, off, a) => [dx * off + tx * Math.cos(a) * r, cy + Math.sin(a) * r, dz * off + tz * Math.cos(a) * r];
+            for (let i = 0; i < seg; i++) {
+              const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+              if (r1 > r0) quad(pt(r0, off0, a0), pt(r1, off1, a0), pt(r1, off1, a1), pt(r0, off0, a1), m);
+              else quad(pt(r1, off1, a0), pt(r0, off0, a0), pt(r0, off0, a1), pt(r1, off1, a1), m);
+            }
+          };
+          const done = () => {
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+            g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+            g.setAttribute('aUv', new THREE.Float32BufferAttribute(U, 4));
+            g.setAttribute('aMat', new THREE.Float32BufferAttribute(M, 1));
+            g.computeBoundingSphere(); g.computeBoundingBox();
+            return g;
+          };
+          return { frus, box, panel, ann, done };
+        }
+        const ST = 0, BR = 1, CU = 2, FE = 3, WIN = 4, LOU = 5, AU = 6;
+        const h01 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+        function buildNear() {
+          const G = geoBuilder(), { frus, box, panel, ann } = G;
+          // battered plinth + moulded cap
+          frus(0, 0, 0, 6.6, 6.6, 6.3, ST);
+          box(0, 0, 6.6, 7.1, 6.5, 6.5, ST, true); box(0, 0, 7.1, 7.6, 6.2, 6.2, ST);
+          // lower stage: ashlar, clasping buttresses with weathered offsets
+          box(0, 0, 7.6, 21.6, 5.0, 5.0, ST);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            box(sx * 4.75, sz * 4.75, 7.6, 19.8, 0.85, 0.85, ST);
+            frus(sx * 4.75, sz * 4.75, 19.8, 21.6, 0.85, 0.5, ST);
+          }
+          box(0, 0, 21.6, 22.1, 5.35, 5.35, ST, true); box(0, 0, 22.1, 22.6, 5.1, 5.1, ST);
+          DIRS.forEach((d, i) => {
+            if (d[0] === 1) panel(d, 5.03, 0, 2.2, 14.0, 18.6, WIN, 0.95);          // doorway onto the link deck
+            else panel(d, 5.03, 0, 2.4, 10.4, 18.4, WIN, i === 2 ? 0.7 : 0.0);
+          });
+          // brick shaft, stone corner pilasters, string courses, paired lancets per bay
+          box(0, 0, 22.6, 76, 4.2, 4.2, BR);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(sx * 3.95, sz * 3.95, 22.6, 76, 0.7, 0.7, ST);
+          for (const y of [35, 48.5, 62]) { box(0, 0, y, y + 0.3, 4.8, 4.8, ST, true); box(0, 0, y + 0.3, y + 0.7, 4.95, 4.95, ST, true); }
+          [22.6, 35.7, 49.2, 62.7].forEach((yb, bi) => DIRS.forEach((d, di) => {
+            for (const e of [-1, 1]) {
+              const hs = h01(bi * 7 + di * 13 + e * 3);
+              panel(d, 4.23, e * 1.2, 1.3, yb + 2.8, yb + 10.2, WIN, hs < 0.34 ? 0.45 + hs * 1.4 : 0);
+            }
+          }));
+          // corbel table under the clock stage
+          box(0, 0, 76, 76.8, 4.75, 4.75, ST, true); box(0, 0, 76.8, 77.7, 4.95, 4.95, ST, true); box(0, 0, 77.7, 78.6, 5.15, 5.15, ST, true);
+          // clock stage
+          box(0, 0, 78.6, 91.4, 4.9, 4.9, ST);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(sx * 4.72, sz * 4.72, 78.6, 91.4, 0.4, 0.4, ST);
+          for (const d of DIRS) {
+            { const [dx, dz] = d, tx = dz, tz = -dx, o = 4.97;                        // square label mould framing the dial
+              for (const e of [-1, 1]) {
+                box(dx * o + tx * e * 4.15, dz * o + tz * e * 4.15, DIAL_Y - 4.4, DIAL_Y + 4.4, dx ? 0.1 : 0.14, dz ? 0.1 : 0.14, ST);
+                box(dx * o, dz * o, DIAL_Y + e * 4.3 - 0.14, DIAL_Y + e * 4.3 + 0.14, dx ? 0.1 : 4.29, dz ? 0.1 : 4.29, ST, true);
+              } }
+            ann(d, DIAL_Y, 4.05, 4.9, 3.85, 5.12, ST, 48);                          // moulded stone surround
+            ann(d, DIAL_Y, 3.85, 5.12, 3.5, 5.12, ST, 48);
+            ann(d, DIAL_Y, 3.5, 5.12, 3.42, 5.18, FE, 48);                          // cast-iron bezel
+            ann(d, DIAL_Y, 3.42, 5.18, 3.26, 5.18, FE, 48);
+            ann(d, DIAL_Y, 3.26, 5.18, 3.2, DIAL_OFF - 0.02, FE, 48);
+          }
+          // cornice, parapet, corner pinnacles
+          box(0, 0, 91.4, 92.0, 5.3, 5.3, ST, true); box(0, 0, 92.0, 92.8, 5.65, 5.65, ST, true);
+          for (const s of [-1, 1]) { box(0, s * 5.45, 92.8, 93.9, 5.6, 0.16, ST); box(s * 5.45, 0, 92.8, 93.9, 0.16, 5.6, ST); }
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+            const px = sx * 5.1, pz = sz * 5.1;
+            box(px, pz, 92.8, 97.0, 0.58, 0.58, ST); box(px, pz, 97.0, 97.35, 0.72, 0.72, ST, true);
+            frus(px, pz, 97.35, 101.6, 0.6, 0.04, CU);
+            frus(px, pz, 101.5, 101.8, 0.04, 0.14, AU, true); frus(px, pz, 101.8, 102.1, 0.14, 0.03, AU);
+          }
+          // louvred belfry
+          box(0, 0, 92.8, 103, 3.8, 3.8, ST);
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(sx * 3.6, sz * 3.6, 92.8, 103, 0.45, 0.45, ST);
+          DIRS.forEach((d) => { for (const e of [-1, 0, 1]) panel(d, 3.83, e * 2.05, 1.7, 94.4, 101.8, LOU, 1); });
+          box(0, 0, 103, 103.6, 4.1, 4.1, ST, true); box(0, 0, 103.6, 104.2, 4.4, 4.4, ST, true);
+          // copper roof: steep lower stage, lit lantern, spire
+          frus(0, 0, 104.2, 113, 4.25, 2.3, CU);
+          box(0, 0, 113, 113.5, 2.6, 2.6, CU, true);
+          box(0, 0, 113.5, 117.5, 2.0, 2.0, CU);
+          DIRS.forEach((d) => { for (const e of [-1, 1]) panel(d, 2.03, e * 0.9, 1.1, 113.9, 117.1, WIN, 0.9); });
+          box(0, 0, 117.5, 118, 2.45, 2.45, CU, true);
+          frus(0, 0, 118, 133, 2.2, 0.1, CU);
+          frus(0, 0, 132.7, 133.4, 0.1, 0.4, AU, true); frus(0, 0, 133.4, 134.1, 0.4, 0.07, AU);
+          box(0, 0, 134.1, 139, 0.04, 0.04, FE);                                    // lightning rod
+          return G.done();
+        }
+        function buildFar() {
+          const G = geoBuilder(), { frus, box } = G;
+          frus(0, 0, 0, 7.6, 6.6, 6.3, ST); box(0, 0, 7.6, 22.6, 5.1, 5.1, ST); box(0, 0, 22.6, 76, 4.4, 4.4, BR);
+          box(0, 0, 76, 92.8, 5.0, 5.0, ST, true); box(0, 0, 92.8, 104.2, 3.9, 3.9, ST);
+          frus(0, 0, 104.2, 118, 4.25, 2.2, CU); frus(0, 0, 118, 133, 2.2, 0.1, CU);
+          return G.done();
+        }
+        function buildDials() {
+          const P = [], U = [], I = [], SEG = 40;
+          DIRS.forEach(([dx, dz], f) => {
+            const tx = dz, tz = -dx, b = f * (SEG + 1);
+            P.push(dx * DIAL_OFF, DIAL_Y, dz * DIAL_OFF); U.push(0.5, 0.5);
+            for (let i = 0; i < SEG; i++) {
+              const a = i / SEG * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+              P.push(dx * DIAL_OFF + tx * c * DIAL_R, DIAL_Y + s * DIAL_R, dz * DIAL_OFF + tz * c * DIAL_R); U.push(0.5 + c * 0.5, 0.5 + s * 0.5);
+              I.push(b, b + 1 + i, b + 1 + (i + 1) % SEG);
+            }
+          });
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+          g.setIndex(I);
+          return g;
+        }
+
+        let hands = null, grp = null, tBase = null;
+        const _hb = new THREE.Matrix4(), _hr = new THREE.Matrix4(), _hs = new THREE.Matrix4(), _hm = new THREE.Matrix4();
+        const _vx = new THREE.Vector3(), _vy = new THREE.Vector3(0, 1, 0), _vz = new THREE.Vector3();
+        let lastSec = -1;
+        function setHands(sec) {
+          if (!hands) return;
+          const q = Math.round(sec * 4);                     // 1/4 s resolution is far below a visible step
+          if (q === lastSec) return; lastSec = q;
+          const mins = sec / 60, aM = (mins % 60) / 60 * Math.PI * 2, aH = ((mins / 60) % 12) / 12 * Math.PI * 2;
+          DIRS.forEach(([dx, dz], f) => {
+            _hb.makeBasis(_vx.set(dz, 0, -dx), _vy, _vz.set(dx, 0, dz));
+            for (let k = 0; k < 2; k++) {
+              const off = DIAL_OFF + 0.05 + k * 0.03;
+              _hb.setPosition(dx * off, DIAL_Y, dz * off);
+              _hr.makeRotationZ(-(k ? aM : aH));
+              _hs.makeScale(k ? 0.34 : 0.5, k ? 2.95 : 1.95, 1);
+              _hm.multiplyMatrices(_hb, _hr).multiply(_hs);
+              hands.setMatrixAt(f * 2 + k, _hm);
+            }
+          });
+          hands.instanceMatrix.needsUpdate = true;
+        }
+        // Real local time, advanced by the module clock (so Freeze stops the hands and capture runs
+        // are deterministic: a capture starts at 10:08). window.__cityClockTime = hours overrides.
+        function tick(t) {
+          if (!hands || !grp || !grp.visible) return;
+          const cap = window.__cityCapture && window.__cityCapture.active;
+          if (tBase === null || cap !== tick.cap) {
+            tick.cap = cap;
+            const off = new Date().getTimezoneOffset() * 60;
+            tBase = (cap ? 10 * 3600 + 8 * 60 : ((Date.now() / 1000 - off) % 86400 + 86400) % 86400) - t;
+          }
+          const ov = window.__cityClockTime;
+          setHands(typeof ov === 'number' ? ov * 3600 : tBase + t);
+        }
+        function build(parent, wx, wz, th) {
+          const LOD = window.__cityLOD;
+          if (grp && LOD && LOD.unregister) LOD.unregister(grp);
+          grp = new THREE.Group(); grp.name = 'spClockTowerGroup';
+          grp.position.set(wx, 0, wz); grp.rotation.y = th;
+          const near = new THREE.Group(), tower = new THREE.Mesh(buildNear(), ctMat); tower.name = 'spClockTower';
+          hands = new THREE.InstancedMesh(handGeo, handMat, 8); hands.name = 'spClockHands';
+          hands.userData.lodSkip = true; hands.frustumCulled = false;
+          near.add(tower, hands);
+          const far = new THREE.Mesh(buildFar(), ctMat); far.name = 'spClockTowerFar'; far.visible = false;
+          const dials = new THREE.Mesh(buildDials(), dialMat); dials.name = 'spClockDials';
+          grp.add(near, far, dials);
+          parent.add(grp);
+          lastSec = -1; tBase = null; setHands(10 * 3600 + 8 * 60);
+          if (LOD && LOD.register) LOD.register(grp, { near, far, farDist: 420 });
+          return grp;
+        }
+        return { build, tick, handGeo, DIAL_Y, DIAL_OFF };
+      })();
+      sharedGeos.add(clockTower.handGeo);
       let built = null;
       let S = null;          // current site / layout
       let ships = [];
@@ -8170,64 +8576,22 @@ void main() {
         }
 
         // ── Clock tower ─────────────────────────────────────────────────
+        // Rebuilt as a single merged mesh (see clockTower above): slender brick shaft with stone
+        // pilasters and string courses, corbelled clock stage with four backlit opal dials, louvred
+        // belfry, verdigris copper roof + spire, lightning rod and aircraft beacon.
         {
           const cx = CLOCK.x, cz = CLOCK.z;
-          lbox(B.iron, cx, 3.5, cz, 13.5, 7, 13.5, 0, COL.stone);
-          lbox(B.brass, cx, 7.2, cz, 14, 0.5, 14, 0, COL.brassDk);
-          lbox(B.iron, cx, 42, cz, 10, 70, 10, 0, COL.brick);
-          for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-            lbox(B.iron, cx + sx * 4.7, 42, cz + sz * 4.7, 1.5, 70, 1.5, 0, COL.stoneLt);
-            lbox(B.pyr, cx + sx * 6.1, 96.5, cz + sz * 6.1, 1.5, 7, 1.5, 0, COL.verd);
-            lbox(B.iron, cx + sx * 6.1, 92, cz + sz * 6.1, 1.6, 2.4, 1.6, 0, COL.stoneLt);
-            lbox(B.sph, cx + sx * 6.1, 100.2, cz + sz * 6.1, 0.3, 0.3, 0.3, 0, COL.brass);
-          }
-          for (const y of [20, 34, 48, 62]) {
-            lbox(B.iron, cx, y, cz, 10.7, 0.7, 10.7, 0, COL.stoneLt);
-            lbox(B.brass, cx, y + 0.45, cz, 10.9, 0.16, 10.9, 0, COL.brass);
-            for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const e of [-1, 1]) {
-              // r3/B: people-scale lancet windows (0.55 x 1.2) in a 2 x 3 group per bay, some dark, warm but
-              // dim; stone mullion + sill. (The old 0.9 x 4.6 glowing slots read as door-sized.)
-              for (let wr = 0; wr < 3; wr++) for (const wc of [-0.38, 0.38]) {
-                const wy = y + 3.4 + wr * 2.6, wo = e * 1.9 + wc, hs = Math.sin((y + wr * 7 + wc * 13 + e * 3 + ax * 5 + az * 11) * 12.9898) * 43758.5453;
-                const on = (hs - Math.floor(hs)) < 0.55;
-                lbox(on ? B.neon : B.iron, cx + ax * 5.03 + az * wo, wy, cz + az * 5.03 + ax * wo, az ? 0.5 : 0.08, 1.15, ax ? 0.5 : 0.08, 0, on ? 0xb8742e : 0x15161c, 0, y + e + wr);
-                lbox(B.iron, cx + ax * 5.08 + az * wo, wy - 0.66, cz + az * 5.08 + ax * wo, az ? 0.66 : 0.16, 0.12, ax ? 0.66 : 0.16, 0, COL.stoneLt);
-              }
-              lbox(B.iron, cx + ax * 5.1 + az * e * 1.9, y + 6.0, cz + az * 5.1 + ax * e * 1.9, az ? 0.1 : 0.12, 7.6, ax ? 0.1 : 0.12, 0, COL.soot);
-            }
-          }
-          lbox(B.iron, cx, 77.6, cz, 11.6, 1.2, 11.6, 0, COL.stoneLt);
-          lbox(B.iron, cx, 84.5, cz, 12, 13, 12, 0, COL.stone);
-          lbox(B.brass, cx, 91.3, cz, 13.6, 0.9, 13.6, 0, COL.brass);
-          lbox(B.iron, cx, 92.1, cz, 12.6, 0.7, 12.6, 0, COL.stoneLt);
-          // dials + bezels on all four sides
-          [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]].forEach(([ax, az, ry], i) => {
-            lbox(B.clock, cx + ax * 6.16, 84.5, cz + az * 6.16, 4.9, 4.9, 1, ry, 0xffffff, 0, 0.31);
-            lbox(B.gear, cx + ax * 6.06, 84.5, cz + az * 6.06, 5.7, 5.7, 1.2, ry, COL.brass, 0, 0);
-            lbox(B.disc, cx + ax * 6.08, 84.5, cz + az * 6.08, 5.15, 0.14, 5.15, ry, COL.brassDk, 0, 0, 0, 0, Math.PI / 2);
-            lbox(B.halo, cx + ax * 6.6, 84.5, cz + az * 6.6, 22, 22, 1, ry, 0x4a3212, 1, 0);
-            // exposed gear train under each dial
-            lbox(B.gear, cx + ax * 5.25 + az * 1.6, 72.2, cz + az * 5.25 + ax * 1.6, 2.4, 2.4, 2.2, ry, COL.brass, 0.5, i);
-            lbox(B.gear, cx + ax * 5.25 - az * 2.15, 70.4, cz + az * 5.25 - ax * 2.15, 1.7, 1.7, 2.2, ry, COL.copper, -0.706, i + 0.22);
-            lbox(B.gear, cx + ax * 5.25 - az * 0.5, 67.6, cz + az * 5.25 - ax * 0.5, 1.2, 1.2, 2.2, ry, COL.brassDk, 1.0, i);
+          clockTower.build(built, F.wx(cx, cz), F.wz(cx, cz), F.th);
+          // soft warm spill around each dial (shared halo batch) and the red aircraft beacon
+          [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]].forEach(([ax, az, ry]) => {
+            lbox(B.halo, cx + ax * 5.5, clockTower.DIAL_Y, cz + az * 5.5, 13, 13, 1, ry, 0x2c2216, 1, 0);
           });
-          // lantern stage + verdigris spire
-          lbox(B.iron, cx, 96.6, cz, 7.4, 8.4, 7.4, 0, COL.stone);
-          for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const e of [-1, 0, 1])
-            lbox(B.neon, cx + ax * 3.72 + az * e * 2, 96.4, cz + az * 3.72 + ax * e * 2, az ? 0.55 : 0.06, 3.0, ax ? 0.55 : 0.06, 0, 0xb06a28, 0, e);
-          lglow(cx, 97, cz, COL.amber, 4.5);
-          lbox(B.brass, cx, 101.1, cz, 8.4, 0.6, 8.4, 0, COL.brass);
-          lbox(B.pyr, cx, 114.4, cz, 5.9, 26, 5.9, 0, COL.verd);
-          lbox(B.pyr, cx, 103.4, cz, 6.6, 4, 6.6, 0, COL.verdDk);
-          lbox(B.sph, cx, 127.6, cz, 0.7, 0.7, 0.7, 0, COL.brass);
-          lbox(B.ironCyl, cx, 131, cz, 0.1, 6, 0.1, 0, COL.brassDk);
-          lglow(cx, 134.2, cz, COL.red, -5);
+          lglow(cx, 139.3, cz, COL.red, -5);
           // link deck to plaza A
-          lbox(B.deck, (cx + 6 - 36) / 2, 13.65, cz, -36 - (cx + 6), 0.7, 6, 0, 0xffffff);
-          lbox(B.neon, cx + 6.06, 15.6, cz, 0.1, 3, 2.4, 0, 0xffd9a0, 0, 2);
+          lbox(B.deck, (cx + 5 - 36) / 2, 13.65, cz, -36 - (cx + 5), 0.7, 6, 0, 0xffffff);
           // big stand-pipes with steam
           for (const [sx, sz] of [[1, -1], [-1, 1]]) {
-            const px = cx + sx * 5.9, pz = cz + sz * 3.2;
+            const px = cx + sx * 4.75, pz = cz + sz * 2.6;
             lbox(B.brassCyl, px, 38, pz, 0.55, 62, 0.55, 0, COL.copper);
             for (let y = 10; y < 68; y += 6) lbox(B.brassCyl, px, y, pz, 0.75, 0.2, 0.75, 0, COL.brass);
             lbox(B.cone, px, 69.8, pz, 0.9, 1.4, 0.9, 0, COL.verd);
@@ -9167,7 +9531,7 @@ void main() {
 
         S = { F, PL, STAIRS, trainZ: TZ, RAIL_Y, EXT, hidden };
         api.site = { origin: { x: F.ox, z: F.oz }, k: F.k, plazas: PL.map((p) => ({ name: p.name, y: p.y, cx: F.wx((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2), cz: F.wz((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2), w: p.x1 - p.x0, d: p.z1 - p.z0 })),
-          monolith: { x: F.ox, z: F.oz, half: MONO, h: 246 }, clockTower: { x: F.wx(CLOCK.x, CLOCK.z), z: F.wz(CLOCK.x, CLOCK.z), h: 128 }, trainZ: TZ, railY: RAIL_Y, tube, bridgeSpots };
+          monolith: { x: F.ox, z: F.oz, half: MONO, h: 246 }, clockTower: { x: F.wx(CLOCK.x, CLOCK.z), z: F.wz(CLOCK.x, CLOCK.z), h: 139 }, trainZ: TZ, railY: RAIL_Y, tube, bridgeSpots };
         const W3 = (lx, y, lz) => [+F.wx(lx, lz).toFixed(1), y, +F.wz(lx, lz).toFixed(1)];
         api.toWorld = W3;
         api.shots = {
@@ -9211,6 +9575,7 @@ void main() {
       function update(t) {
         if (api.paused) return;
         uTime.value = t;
+        clockTower.tick(t);
         uPx.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
         if (!S) return;
         let di = 0;
