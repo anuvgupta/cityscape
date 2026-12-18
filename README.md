@@ -36,7 +36,13 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.61)
+## Current State (v0.62)
+
+- **Round 5 fixers A+B merged:**
+  - **A:** terrain and mountains removed (`?terrain=1` restores them); endless megatower rings on the horizon (r=330-1200 m, micro-window speckle, beacons); volumetric canyon glow with hot cyan pools and a warm sodium floor term (opaque materials only); fog brighter in the mid-distance and a luminous night fog ceiling; wider, softer bloom with lens softness, grain and vignette; sunset graded to night blue.
+  - **B (`window.__cityR5B`):** flying craft with instanced dark hulls, head and tail lamps, beacons and short trails (68 air craft; slum and canal tracers removed); about 1,800 sign halos; 333 drifting street fog banks (LOD-aware); thinned neon trims and reel LED tubes; r4 street haze cards fade near the lens.
+  - **Merge:** both branches broke up the full-width facade neon bars; the merge keeps one cutter (A's per-cell hash) so the bars are not thinned twice. The canyon glow keeps A's hot pools and uses B's lower eye-level clamp (0.07), so the pools stay out of street-level shots.
+
 
 - **Realism artist, round 4 (reel materials):**
   - **Jellyfish hologram** (`reelJellyfish`): rebuilt as the reel's medusa. It has a 64-segment mushroom bell with a flared, scalloped skirt, fine holographic contour lines that crawl upward, brighter radial canals and fibrous mesoglea noise. Inside is a soft gonad cross, and below it 4 ruffled oral arms and 44 thin tentacles that carry light pulses. The colour is deep reel blue; it was pale cyan, and its bell was a smooth plastic dome.
