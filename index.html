@@ -14896,7 +14896,7 @@ void main() {
   } else if (vK > 1.5 && vK < 2.5) {
     // r2 realism: LED billboard running ad spots (shared adContent), round-LED matrix up close
     vec2 uv = vUv;
-    col = adContent(uv, 1.6, vSeed * 37.0, uTime, vTint, vTint.zxy * 0.8 + 0.2) * 1.25;
+    col = adContent(uv, 1.6, vSeed * 37.0, uTime, vTint, vTint * 0.7 + vec3(0.05, 0.12, 0.25)) * 0.7;   // r3/A: blue-toned spots, soft bloom (was 1.25: blew out)
     col *= adLED(uv, 1.6, 70.0) * (0.92 + 0.08 * sin(vUv.y * 300.0 - uTime * 4.0));
   } else if (vK > 2.5) {
     // lattice globe: glowing struts on the geodesic edges, faint glass panels, slow pulse
