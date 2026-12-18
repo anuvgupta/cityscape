@@ -36,7 +36,13 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.63)
+## Current State (v0.64)
+
+- **Round 6 merge (fixers A+B):**
+  - **Volumetric mist (A):** a moving, ray-marched mist pass (half-res on high, quarter-res on medium) with wind-scrolled noise, a street light-river map (amber/cyan roads, hot intersections, traffic pulses), moon forward scatter, 3 sweeping searchlight shafts and a canyon-floor fog layer. Off with `?mist=0`; API `__cityBloom.mist`. Procedural rain on glass (automatic in heavy rain; `?glass=` / `__cityBloom.setGlass`). Wider, softer bloom. Distinct rose/violet sunset grade. Moon raised to 24 degrees with a skyline gap. Pastel cornice strips and the grey mullion lattice are removed.
+  - **Deck polish (B):** steampunk deck signs read upright, palms have real pinnate fronds, skyway stalls are warm-lit again (`warmStalls()` undoes the blue palette remap), and tower clock gears are mounted. New `__cityR6B` module: a camera guard pushes cameras out of deck and environment boxes, and canal and ice-lake reflections now mirror nearby signs, screens and holograms, with a skyline band and rain rings.
+
+## Previous State (v0.63)
 
 - **Realism round 5 (meshes and materials):**
   - **Ground cars:** cars within 45 m of the camera are copied each frame (same analytic path) into a near-LOD hero mesh of up to 28 cars (`r5HeroCars`, 1 draw). Each hero car has a lofted body with rounded sections, a tumblehome greenhouse, wheel-arch cut-outs and tucked bumpers, plus 18-sided tyres with alloy faces and mirrors. Its shader adds a wet clear-coat that reflects a procedural neon city, tinted glass with rain drops, panel seams, a chrome belt line, and LED head and tail light bars. The far slab culls inside the same radius. Debug: `__cityR4B.freezeT` holds the traffic for close-up stills.
