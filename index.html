@@ -763,6 +763,9 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     else if (type < 2.5) { fh = 2.3;  bay = 1.45 + 0.30 * hB; cm = 0.55; top = 0.95; }
     else if (type < 3.5) { fh = 1.6;  bay = 1.30;             cm = 0.30; top = 0.30; }
     else                 { fh = towr ? 1.6 : 1.85; bay = towr ? 0.55 + 0.12 * hB : 0.75 + 0.20 * hB; cm = 0.28; top = 0.75; }
+    bool mega = towr && (H > 38.0 || vFacWY - y > 35.0);   // r4/A reel: colossal towers get a micro grid (dense tiny specks, not big panes)
+    if (mega && type < 2.5) { fh *= 0.55; bay *= 0.5; cm *= 0.6; }
+    if (mega && type > 3.5) { fh *= 0.55; bay *= 0.55; }
     bool slum = type > 2.5 && type < 3.5;
     float gH = slum ? 0.12 : (ground > 0.5 ? 2.3 : 0.3);
     gH = min(gH, max(H - 0.5, 0.0));
@@ -1027,6 +1030,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // cold white / blue pinpoints, a warm minority, dimmer; the odd floor flickers off over time.
     if (!slum && vFacWY > 9.0) {
       float keep = step(fcH(cell + 23.9), mix(0.42, 0.22, smoothstep(9.0, 40.0, vFacWY)));
+      if (mega) keep *= smoothstep(0.3, 0.62, fcN(vec2(col * 0.13, fl * 0.21) + so * 1.7)) * (0.35 + 0.65 * step(0.3, fcH(vec2(fl, 3.3) + so)));   // clustered, irregular specks
       keep *= step(0.06, fcH(vec2(fl, floor(uFacTime * 0.07 + h3 * 9.0)) + so));
       lit *= keep;
       float lumL = dot(lc, vec3(0.3, 0.55, 0.15));
@@ -1037,12 +1041,17 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     alb = mix(alb, vec3(0.012, 0.016, 0.024) + lc * 0.08, glassC);
     rough = mix(rough, 0.12, glassC); metal = mix(metal, 0.0, glassC);
     glow += lc * glassC;
-    glow += uFacSky * (0.10 + 0.7 * fres) * glassC * (1.0 - 0.85 * lit);
+    glow += uFacSky * (0.10 + 0.7 * fres) * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0);   // r4/A: dark unlit glass up the towers (was pale window sprites)
     // contact darkening at the pavement
     alb *= 0.6 + 0.4 * smoothstep(0.0, 0.9, y + (1.0 - ground) * 9.0);
   }
   // fake bounce light: sky haze + neon street glow fading with height (walls are never pure black)
   vec3 amb = uFacSky * 0.55 + vec3(0.12, 0.30, 0.55) * 0.45 * exp(-max(vFacWY, 0.0) / 16.0);   // r3/A: cyan street bounce (was magenta)
+  // r4/A reel: above the street the masonry is near-black and colourless (no olive / lilac / teal
+  // pastel boxes); roofs take less sky fill so the canyon floor, not the roofscape, holds the light
+  { float la = dot(alb, vec3(0.3, 0.59, 0.11)); float up = smoothstep(4.0, 14.0, vFacWY);
+    alb = mix(alb, vec3(la) * vec3(0.85, 0.95, 1.15), 0.7 * up) * mix(1.0, 0.62, up);
+    if (N.y > 0.5) { alb *= 0.6; amb *= 0.45; } }
   glow += alb * amb * 0.42;
   diffuseColor.rgb = alb; facGlow = glow; facRough = rough; facMetal = metal;
 }`;
@@ -1441,7 +1450,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         bldHidden = [];
         if (!api.enabled) return;
         const sl = window.__cityscapeEnv && window.__cityscapeEnv.slum;
-        const cells = new Map(), CELL = 120;
+        const cells = new Map(), CELL = 240;   // r4/A perf: 4x fewer building chunks (boxes are cheap; draw calls are not)
         cityGroup.updateMatrixWorld(true);
         for (const o of cityGroup.children) {
           if (!o.isMesh || o.isInstancedMesh || o.material !== BUILDING_MATERIAL || !o.visible) continue;
@@ -2963,10 +2972,11 @@ void main() {
   float dead = step(0.955, nmH(vec2(si + 7.0, sd)));
   float flk = step(0.985, nmH(vec2(si + 3.0, sd))) * step(0.5, nmH(vec2(si, floor(uTime * 12.0) + sd)));
   // long runs (8-20 m) switched off on long strips
-  float rL = 8.0 + 12.0 * nmH(vec2(sd, 5.0));
-  float run = step(0.36, nmH(vec2(floor(along / rL), sd + 11.0)));
-  float off = 1.0 - (1.0 - run) * step(12.0, L);
-  float lvl = joint * mb * (1.0 - 0.92 * dead) * (1.0 - 0.8 * flk) * mix(0.06, 1.0, off);
+  float rL = 3.0 + 7.0 * nmH(vec2(sd, 5.0));   // r4/A: short broken segments with gaps (long uniform bars read as UI)
+  float run = step(0.52, nmH(vec2(floor(along / rL), sd + 11.0)));
+  float off = 1.0 - (1.0 - run) * step(5.0, L);
+  off *= mix(0.18, 1.0, step(0.3, nmH(vec2(sd, 9.0))));                       // some whole strips burn dim
+  float lvl = joint * mb * (1.0 - 0.92 * dead) * (1.0 - 0.8 * flk) * mix(0.03, 1.0, off);
   float core = 1.0 - smoothstep(0.0, 0.5, abs(cr));
   vec3 c = mix(vCol * (0.55 + 0.45 * core), mix(vCol, vec3(1.0), 0.55) * 1.25, core * core * 0.7);
   gl_FragColor = vec4(c * lvl * vI * uBoost, 1.0);
@@ -5110,14 +5120,14 @@ void main() {
               vec3 edge = min(rel, uBox - rel) / (uBox * 0.18);
               vA = clamp(min(min(edge.x, edge.y), edge.z), 0.0, 1.0) * mix(1.0, 0.25, position.y > 0.5 ? 0.0 : 1.0);
               vA *= step(0.0, tail.y);
-              vA *= 1.0 - 0.6 * smoothstep(0.35, 0.85, vert);         // looking straight up: fewer, fainter drops
+              vA *= 1.0 - 0.85 * smoothstep(0.3, 0.8, vert);          // looking straight up: fewer, fainter drops (r4/A: no 'hyperspace' starfield)
               vA *= (0.35 + 0.9 * aSeed.y) * min(1.0, 1.6 / px);       // wide (near, defocused) drops spread their energy
               vA *= smoothstep(2.0, 7.0, vD);                          // r3: no drops right on the lens
               vA *= 1.0 - 0.75 * smoothstep(45.0, 110.0, vD);          // far rain is a fine veil, not lines
               vA *= mix(1.0, 0.55, smoothstep(0.03, 0.08, L / uRes.y)); // long (near / fast) streaks stay soft
               // light of the air the drop falls through: neon pools low over the city, warm backlight at sunset
               float teal = 0.5 + 0.5 * sin(head.x * 0.011 + 1.3) * sin(head.z * 0.013 - 0.7);
-              vec3 neon = mix(vec3(1.0, 0.35, 0.85), vec3(0.3, 1.0, 0.95), teal);
+              vec3 neon = mix(vec3(0.35, 0.55, 1.0), vec3(0.3, 0.95, 1.0), teal);   // r4/A reel palette (was magenta / teal)
               float nw = exp(-length(head.xz) / 240.0) * exp(-max(head.y, 0.0) / 45.0) * (0.35 + 0.65 * fract(aSeed.y * 7.3));
               vTint = mix(vec3(1.0), neon, clamp(nw * 1.1, 0.0, 0.8));
               vTint = mix(vTint, vec3(1.35, 0.78, 0.5), uWarm * 0.75);
@@ -7076,9 +7086,9 @@ void main() {
   float core = pow(f, 3.2);   // merged r1 A+B: soft fresnel (A) steepened toward B so no cone outline
   // exponential falloff away from the lamp (vH = 1 at the lamp, 0 at the ground), soft at both ends
   float fall = (0.08 + 0.92 * exp(-(1.0 - vH) * 2.6)) * smoothstep(0.0, 0.18, 1.0 - vH) * smoothstep(0.0, 0.2, vH);
-  float dust = 0.55 + 0.65 * spNoise(vWp.xz * 0.12 + vec2(uTime * 0.15, vWp.y * 0.08 - uTime * 0.6))
-                    * (0.7 + 0.3 * spNoise(vWp.xy * 0.9 + vec2(0.0, uTime * 3.0)));   // drifting haze + rain glitter
-  vec3 col = vec3(0.62, 0.86, 1.0) * core * fall * dust * 0.75;
+  float dust = 0.2 + 1.1 * spNoise(vWp.xz * 0.09 + vec2(uTime * 0.25, vWp.y * 0.06 - uTime * 0.6)) * spNoise(vWp.zy * 0.05 + vec2(uTime * 0.11, 3.0))
+                    * (0.7 + 0.3 * spNoise(vWp.xy * 0.9 + vec2(0.0, uTime * 3.0)));   // drifting haze + rain glitter (r4/A: patchier)
+  vec3 col = vec3(0.45, 0.75, 1.0) * core * fall * dust * 0.3;   // r4/A: ~40% of r3 (read as cardboard cones)
   gl_FragColor = vec4(col, 1.0);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -15472,6 +15482,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       // over the city, weighted by tube colour) and baked into the chunk as gaussian light pools, so
       // the haze glows magenta / teal / amber where the signs are (no texture, no per-frame cost).
       const SC = THREE.ShaderChunk;
+      const SUNF = (() => { const T = window.__cityTime; const d = T && T.sunDir ? T.sunDir : new THREE.Vector3(-0.6, 0.1, -0.78); const l = Math.hypot(d.x, d.z) || 1; return `vec2( ${(d.x / l).toFixed(4)}, ${(d.z / l).toFixed(4)} )`; })();
       const neonPools = (() => {
         const G = 9, EXT = 270, cells = [];
         for (let i = 0; i < G * G; i++) cells.push({ w: 0, x: 0, z: 0, r: 0, g: 0, b: 0 });
@@ -15513,6 +15524,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
   varying float vFogDepth;
   varying vec3 vFogWorld;
   uniform float fogTime;   // r3/A: set per program each frame by the bloom render (drifting mist)
+  uniform float fogSunset; // r4/A: 0 night .. 1 sunset (same per-program write)
   float fgH( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * 0.1031 ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.x + p3.y ) * p3.z ); }
   float fgN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
     return mix( mix( fgH( i ), fgH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( fgH( i + vec2( 0.0, 1.0 ) ), fgH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
@@ -15528,13 +15540,18 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
   #ifdef FOG_EXP2
   {
     float fDist = length( vFogWorld - cameraPosition );
-    float fdD = fogDensity * fDist;
-    float fBase = 1.0 - exp( - fdD * fdD );
     // exponential height fog, integrated along the view ray (scale height 22 units)
     float fyC = max( cameraPosition.y, 0.0 ), fyP = max( vFogWorld.y, 0.0 );
     float fe0 = exp( - fyC / 18.0 ), fe1 = exp( - fyP / 18.0 ), fdy = fyP - fyC;
     float fAvg = abs( fdy ) > 0.05 ? ( fe0 - fe1 ) * 18.0 / fdy : fe0;
-    float fH = 1.0 - exp( - fogDensity * 5.0 * fDist * fAvg );
+    float fH = 1.0 - exp( - fogDensity * 3.6 * fDist * fAvg );
+    // r4/A: the distance haze thins through the open air between the tower crowns (scale height 60),
+    // so a look DOWN a canyon keeps its contrast (black towers, glowing floor) while long horizontal
+    // views still dissolve the far towers into the blue
+    float fu0 = exp( - fyC / 60.0 ), fu1 = exp( - fyP / 60.0 );
+    float fUAvg = abs( fdy ) > 0.05 ? ( fu0 - fu1 ) * 60.0 / fdy : fu0;
+    float fdD = fogDensity * fDist * ( 0.34 + 0.66 * fUAvg );
+    float fBase = 1.0 - exp( - fdD * fdD );
     float fogFactor = 1.0 - ( 1.0 - fBase ) * ( 1.0 - fH );
     // r3/A: drifting volumetric mist banks. Density noise sampled at three points along the view ray
     // (scrolled by the wind), thick in the canyons and thinning with altitude, so the haze swirls,
@@ -15545,13 +15562,24 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       float fL = min( fDist, 520.0 );
       for ( int i = 0; i < 3; i ++ ) {
         vec3 sp = cameraPosition + fdir * fL * ( 0.22 + 0.34 * float( i ) );
-        vec2 nq = sp.xz * 0.014 + vec2( fogTime * 0.05, fogTime * 0.018 ) + sp.y * 0.021;
-        float nn = fgN( nq ) * 0.62 + fgN( nq * 2.7 + vec2( - fogTime * 0.07, 3.1 ) ) * 0.38;
-        fMist += smoothstep( 0.32, 0.8, nn ) * exp( - max( sp.y, 0.0 ) / 85.0 );
+        // r4/A: faster wind (~9 m/s) + a slow curl offset so the banks visibly roll and swirl
+        vec2 nq = sp.xz * 0.014 + vec2( fogTime * 0.125, fogTime * 0.045 ) + sp.y * 0.021;
+        nq += 0.6 * vec2( sin( fogTime * 0.11 + sp.z * 0.009 ), cos( fogTime * 0.13 + sp.x * 0.008 ) );
+        float nn = fgN( nq ) * 0.62 + fgN( nq * 2.7 + vec2( - fogTime * 0.17, 3.1 ) ) * 0.38;
+        fMist += smoothstep( 0.36, 0.78, nn ) * exp( - max( sp.y, 0.0 ) / 85.0 );
       }
       fMist *= ( 1.0 / 3.0 ) * clamp( fogDensity / 0.0042, 0.35, 1.6 ) * ( 1.0 - exp( - fL * 0.009 ) );
-      fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - 0.72 * fMist );
+      fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - 0.8 * fMist );
     }
+    // r4/A: colossal tower crowns dissolve upward into the haze deck (above ~150 m the air thickens)
+    float fTop = smoothstep( 120.0, 330.0, fyP ) * ( 1.0 - exp( - fDist * 0.0045 ) );
+    fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - 0.85 * fTop );
+    // r4/A: canyon-floor glow. Optical depth through a thin luminous street layer (scale height 7):
+    // a ray that reaches the street floor between towers crosses far more of it than one that stops
+    // on a roof, so canyons glow cyan at the bottom while roofs and upper facades stay near black.
+    float fg0 = exp( - fyC / 3.5 ), fg1 = exp( - fyP / 3.5 );
+    float fGAvg = abs( fdy ) > 0.05 ? ( fg0 - fg1 ) * 3.5 / fdy : fg0;
+    float fGlowD = ( 1.0 - exp( - 0.06 * fDist * fGAvg ) ) * ( 0.55 + 0.45 * smoothstep( 2.5, 0.3, fyP ) );   // strongest where the ray lands on the street itself
     // luminous haze: in-scattering brightens with optical depth; city neon tints the low haze
     float fNight = 1.0 - smoothstep( 0.03, 0.12, dot( fogColor, vec3( 0.3, 0.59, 0.11 ) ) );
     float fCity = exp( - length( vFogWorld.xz ) / 260.0 ) * ( 0.3 + 0.7 * exp( - fyP / 50.0 ) );
@@ -15561,13 +15589,30 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     ${neonPools}
     // distance brightens into luminous haze (not grey); far relief lifts toward the glowing sky at
     // its crest and stays dark at its foot (aerial perspective layering on the distant ranges)
-    vec3 fCol = fogColor * ( 0.68 + 0.62 * fogFactor );
+    vec3 fCol = fogColor * ( 0.42 + 0.95 * fogFactor );   // r4/A: thin near fog stays dark (crushed blacks), thick far fog glows
     float fFar = smoothstep( 350.0, 1300.0, fDist );
     fCol *= 1.0 + fFar * ( 0.22 * smoothstep( 5.0, 240.0, fyP ) - 0.1 ) * ( 0.85 + 0.3 * sin( vFogWorld.x * 0.004 + vFogWorld.z * 0.003 ) );
     fCol += fTint * fCity * fNight * ( 0.4 + 0.7 * fH );
+    fCol += vec3( 0.0, 0.016, 0.04 ) * smoothstep( 0.45, 1.0, fogFactor ) * fNight * ( 0.4 + 0.8 * fCity );   // r4/A: deep haze glows (mid-distance brighter than the foreground)
+    {   // r4/A sunset: the haze toward the low sun turns warm amber (reads at street level too), cool opposite
+      vec2 fsd = normalize( vFogWorld.xz - cameraPosition.xz + vec2( 1e-4 ) );
+      float fs = max( dot( fsd, ${SUNF} ), 0.0 );
+      fCol += vec3( 0.16, 0.06, 0.015 ) * ( pow( fs, 3.0 ) * 0.9 + 0.12 ) * fogSunset * ( 0.4 + 0.6 * fogFactor ) * exp( - fyP / 160.0 );
+    }
     fCol += fNeon * fNight * ( 0.3 + 0.7 * exp( - fyP / 60.0 ) ) * ( 0.35 + 0.9 * fH );
     fCol += ( fTint * 0.6 * fCity + vec3( 0.006, 0.03, 0.05 ) + fNeon * 0.8 ) * fMist * fNight;   // mist banks glow cyan where the city lights them
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fCol, fogFactor );
+    {
+      // canyon glow: cyan, patchy (some streets burn brighter), strongest under the downtown towers,
+      // with neon-pool tint; seen from above it is the brightest thing in the frame (reel full-03/04)
+      float gP = fgN( vFogWorld.xz * 0.011 + vec2( fogTime * 0.02, 0.0 ) ) * 0.7 + fgN( vFogWorld.xz * 0.037 - vec2( 0.0, fogTime * 0.05 ) ) * 0.3;
+      vec2 gq = vFogWorld.xz - vec2( 60.0, -20.0 );
+      float gCity = exp( - dot( gq, gq ) / ( 150.0 * 150.0 ) );   // downtown canyons burn; the outer districts stay dark
+      float gCam = mix( 0.3, 1.0, smoothstep( 8.0, 70.0, fyC ) );
+      float gSw = fgN( vFogWorld.xz * 0.09 + vec2( fogTime * 0.3, - fogTime * 0.17 ) );   // small swirling wisps in the glow
+      vec3 gCol = ( mix( vec3( 0.0, 0.08, 0.26 ), vec3( 0.0, 0.36, 0.78 ), smoothstep( 0.35, 0.75, gP ) ) + fNeon * 3.0 ) * ( 0.55 + 0.7 * gSw );
+      gl_FragColor.rgb += gCol * fGlowD * ( 0.06 + 1.2 * gCity ) * ( 0.1 + 1.2 * smoothstep( 0.42, 0.7, gP ) + 4.5 * smoothstep( 0.62, 0.86, gP ) ) * fNight * gCam * 1.3;   // a few canyons burn hot cyan (reel focal pool)
+    }
   }
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
@@ -15658,6 +15703,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           float mid = smoothstep(0.004, 0.03, lum) * (1.0 - smoothstep(0.08, 0.3, lum));
           c = mix(c, vec3(lum), mid * mix(0.22, 0.32, uSunset));
           c = pow(max(c, 0.0), vec3(mix(1.07, 1.12, uSunset))) * mix(1.06, 1.1, uSunset);
+          // r4/A filmic toe: crush the haze floor toward black (reel p5 luma 1-5) while light pockets keep their value
+          c = c * c / (c + mix(0.0065, 0.003, uSunset)) * mix(1.12, 1.04, uSunset);
           // soft highlight shoulder: mid-tones untouched, HDR neon rolls off to a white-hot core
           vec3 hi = 0.74 + 0.26 * (1.0 - exp(-(c - 0.74) / 0.26));
           c = mix(c, hi, step(0.74, c));
@@ -15691,7 +15738,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       function pass(mat, target) { quad.material = mat; renderer.setRenderTarget(target); renderer.render(qScene, qCam); }
       // r3/A: the fog chunk's drifting mist needs a clock; built-in materials have no custom uniforms,
       // so the value is written straight into every linked program that declares fogTime (cheap: ~100 uniform1f)
-      const _fogLoc = new WeakMap();
+      const _fogLoc = new WeakMap(), _fogLocS = new WeakMap();
       function setFogTime() {
         const gl = renderer.getContext(), t = window.__cityProd && window.__cityProd.time ? window.__cityProd.time() : performance.now() * 0.001;
         const progs = renderer.info.programs; if (!progs) return;
@@ -15699,6 +15746,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           let loc = _fogLoc.get(p);
           if (loc === undefined) { loc = p.program ? gl.getUniformLocation(p.program, 'fogTime') : null; _fogLoc.set(p, loc); }
           if (loc) { renderer.state.useProgram(p.program); gl.uniform1f(loc, t % 4000.0); }
+          let ls = _fogLocS.get(p);
+          if (ls === undefined) { ls = p.program ? gl.getUniformLocation(p.program, 'fogSunset') : null; _fogLocS.set(p, ls); }
+          if (ls) { renderer.state.useProgram(p.program); gl.uniform1f(ls, window.__cityTime ? window.__cityTime.sunset : 0); }
         }
       }
       const api = {
@@ -15819,15 +15869,37 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 float on = pt_fbm(oq + pt_fbm(oq * 0.7 + 2.0) * 1.3);
                 // r2: the deck stays lit to the zenith: warm amber-lilac underside toward the sun,
                 // dusky lilac opposite, lumpy (the upward sunset view must not equal the night one)
-                vec3 zenD = mix(vec3(0.03, 0.05, 0.085), vec3(0.06, 0.065, 0.09), s2);   // r3/A blue-hour deck
-                vec3 deck = mix(vec3(0.16, 0.12, 0.12), zenD, smoothstep(0.0, 0.25, hp));
-                deck *= mix(0.6, 1.15, s2) * (0.6 + 0.75 * on);
-                deck += vec3(1.0, 0.48, 0.2) * 0.04 * smoothstep(0.45, 0.8, on) * s2 * exp(-hp * 8.0);
-                deck += vec3(1.0, 0.42, 0.14) * pow(sd, 8.0) * 0.25 * (0.4 + on);
+                // r4/A: no brown-grey wash. Deep blue deck overhead, a warm amber-orange underside only low
+                // toward the sun, cool blue-violet opposite; the sun burns through as a soft Mie halo
+                vec3 zenD = mix(vec3(0.012, 0.026, 0.07), vec3(0.03, 0.04, 0.085), s2);
+                vec3 lowD = mix(vec3(0.05, 0.07, 0.14), vec3(0.62, 0.22, 0.06), s2 * s2);
+                vec3 deck = mix(lowD, zenD, smoothstep(0.0, 0.3, hp));
+                deck *= 0.6 + 0.75 * on;
+                deck += vec3(1.0, 0.5, 0.2) * 0.06 * smoothstep(0.45, 0.8, on) * s2 * exp(-hp * 8.0);
+                deck += vec3(1.0, 0.42, 0.14) * (pow(sd, 6.0) * 0.35 + pow(sd, 60.0) * 0.6) * (0.5 + 0.7 * on);
+                deck += vec3(1.0, 0.75, 0.45) * pow(sd, 900.0) * 1.4;
                 col = mix(col, deck, uOvercast * 0.92 * smoothstep(-0.02, 0.04, h));
               }
               gl_FragColor = vec4(col, uMix);`);
         m.needsUpdate = true;
+      }
+      // r4/A: luminous glow dome over downtown on the night sky (distant / horizon views: the
+      // megacity lights its own haze, cyan core with a violet skirt, seen behind hills and fog)
+      const uCityG = { value: new THREE.Vector4(1, 0, 1, 0) };
+      if (sky && sky.dome) {
+        const dm = sky.dome.material;
+        dm.uniforms.uCityG = uCityG;
+        dm.fragmentShader = dm.fragmentShader
+          .replace('uniform float uTime, uFlash, uOvercast;', 'uniform float uTime, uFlash, uOvercast; uniform vec4 uCityG;')
+          .replace('col = mix(col, uFog, smoothstep(0.0, -0.02, h));       // below horizon: pure fog', `{
+              float ca = dot(normalize(d.xz + vec2(1e-5)), uCityG.xy);
+              float ang = acos(clamp(ca, -1.0, 1.0)) / uCityG.z;
+              float g = exp(-ang * ang) * smoothstep(-0.03, 0.02, h);
+              float hf = exp(-hp * 7.0 / uCityG.z);
+              col += (vec3(0.0, 0.16, 0.3) * hf + vec3(0.07, 0.03, 0.16) * exp(-hp * 22.0)) * g * uCityG.w;
+            }
+            col = mix(col, uFog, smoothstep(0.0, -0.02, h));       // below horizon: pure fog`);
+        dm.needsUpdate = true;
       }
       const cloudBase = sky ? sky.cloudLayers.map((c) => c.material.uniforms.uAlpha.value) : [];
       let ov = -1;
@@ -15839,7 +15911,13 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         const PR = window.__cityscapeParticles && window.__cityscapeParticles.rain;
         if (PR && PR.material.uniforms.uWarm) PR.material.uniforms.uWarm.value = window.__cityTime ? window.__cityTime.sunset : 0;
         if (sky) sky.cloudLayers.forEach((c, i) => { c.material.uniforms.uAlpha.value = Math.min(0.9, cloudBase[i] * (1 + 0.15 * ov)); });
+        // r4/A: no moon god-ray wedges through a rain overcast (they read as flat stage-light cones)
+        if (!rays) { rays = []; scene.traverse((o) => { const u = o.isMesh && o.material && o.material.uniforms; if (u && u.uStart && u.uEnd && u.uColor && o.geometry.type === 'PlaneGeometry') rays.push(o); }); }
+        for (const r of rays) r.visible = ov < 0.25;
+        { const cp = camera.position, dx = 60 - cp.x, dz = -20 - cp.z, D = Math.hypot(dx, dz) || 1;
+          uCityG.value.set(dx / D, dz / D, Math.min(1.5, Math.max(0.22, Math.atan(230 / D))), THREE.MathUtils.smoothstep(D, 120, 320) * (1 - (window.__cityTime ? window.__cityTime.sunset : 0) * 0.6)); }
       }
+      let rays = null;
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(update);
     })();
     // ========== END SKY-WEATHER FX MODULE ==========
@@ -16009,7 +16087,7 @@ void main() {
   vec3 axis = normalize(vec3(cos(az) * sin(tl), cos(tl), sin(az) * sin(tl)));
   vec3 mid = base + axis * len * 0.35;
   vec3 side = normalize(cross(axis, normalize(cameraPosition - mid)));
-  float w = wid * (0.35 + 6.0 * position.y + 8.0 * position.y * position.y);   // spreads as it climbs (r3: flares at the far end)
+  float w = wid * (0.4 + 2.6 * position.y + 2.2 * position.y * position.y);   // r4/A: a narrow shaft that spreads gently (was a wide flared wedge)
   vec3 wp = base + axis * (position.y * len) + side * (position.x * w);
   vW = wp; vLen = len;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
@@ -16030,9 +16108,10 @@ void main() {
   float core = exp(-x * x * 14.0) * (0.9 + 1.4 * exp(-t * 9.0));   // hot core, hottest at the lamp
   float skirt = exp(-x * x * 2.6) * 0.4;                           // scattered haze around it
   float along = exp(-t * 3.4) * smoothstep(0.0, 0.015, t) * pow(max(1.0 - t, 0.0), 1.5);   // r3: tapers to nothing, no flat end cap
-  float dust = 0.6 + 0.55 * bn(vec2(vW.y * 0.05 - uTime * 0.35, x * 3.0 + vW.x * 0.01)) * bn(vW.xz * 0.08 + uTime * 0.2);
-  float edge = 1.0 - smoothstep(0.75, 1.0, x);
-  gl_FragColor = vec4(vCol * (core + skirt) * along * dust * edge * 0.8, 1.0);
+  float dust = 0.25 + 1.1 * bn(vec2(vW.y * 0.06 - uTime * 0.5, x * 2.0 + vW.x * 0.013)) * bn(vW.xz * 0.05 + vec2(uTime * 0.3, 0.0));   // r4/A: rain / mist breaks the shaft up
+  float edge = 1.0 - smoothstep(0.45, 1.0, x);
+  float camF = smoothstep(8.0, 60.0, length(vW - cameraPosition));   // never a solid slab across the lens
+  gl_FragColor = vec4(vCol * (core * 0.8 + skirt * 0.5) * along * dust * edge * camF * 0.32, 1.0);
 #ifdef USE_FOG
   gl_FragColor.rgb *= 1.0 - sdFog() * 0.6;
 #endif
@@ -16326,7 +16405,9 @@ void main() {
     float e = min(vB.x, min(vB.y, vB.z));
     float line = 1.0 - smoothstep(0.0, 0.06, e);
     float pulse = 0.75 + 0.25 * sin(uTime * 1.3 + vW.y * 0.4 + vSeed * 6.0);
-    col = vTint * (line * 2.6 * pulse + 0.05 + 0.25 * rim) + vec3(0.02, 0.02, 0.03);
+    // r4/A: a frosted glowing orb with a faint lattice (was a bright debug wireframe)
+    float facing = abs(dot(n, vV));
+    col = vTint * (line * 0.55 * pulse + 0.32 * pow(facing, 1.5) * pulse + 0.18 * rim) + vec3(0.01, 0.012, 0.02);
   }
   gl_FragColor = vec4(col, 1.0);
 #include <fog_fragment>
@@ -16547,9 +16628,9 @@ void main(){
   float joint = mix(0.62, 1.0, smoothstep(0.0, 0.05 + pw, sf) * smoothstep(0.0, 0.05 + pw, 1.0 - sf));
   joint = mix(joint, 1.0, smoothstep(0.15, 0.5, pw));
   float lvl = joint * (0.7 + 0.4 * nmH(vec2(si, sd))) * (1.0 - 0.9 * step(0.965, nmH(vec2(si + 7.0, sd))));
-  float rL = 10.0 + 18.0 * nmH(vec2(sd, 5.0));
-  float on = step(0.4, nmH(vec2(floor(along / rL), sd + 11.0)));
-  lvl *= mix(1.0, mix(0.03, 1.0, on), step(20.0, L));
+  float rL = 4.0 + 9.0 * nmH(vec2(sd, 5.0));   // r4/A: dashed, broken runs
+  float on = step(0.5, nmH(vec2(floor(along / rL), sd + 11.0)));
+  lvl *= mix(1.0, mix(0.03, 1.0, on), step(8.0, L));
   lvl *= 1.0 - 0.85 * step(0.992, nmH(vec2(si + 3.0, sd))) * step(0.5, nmH(vec2(si, floor(uTime * 10.0) + sd)));
   float core = 1.0 - smoothstep(0.0, 0.5, abs(cr));
   vec3 c = mix(vCol * (0.5 + 0.5 * core), mix(vCol, vec3(1.0), 0.5) * 1.2, core * core * 0.65);
@@ -16642,24 +16723,63 @@ void main() {
   wp.y += sin(uTime * 0.35 + ph) * 1.8;
   vec4 mv = viewMatrix * wp;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); vY = p.y;
-  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45);
+  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45) * smoothstep(10.0, 70.0, -mv.z);   // r4/A: fades out as the camera flies through it
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
 uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY;
+float jh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float jn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(jh(i), jh(i + vec2(1.0, 0.0)), f.x), mix(jh(i + vec2(0.0, 1.0)), jh(i + vec2(1.0, 1.0)), f.x), f.y); }
 void main() {
-  float a;
+  // r4/A: soft luminous medusa (was scan-lined cards): fresnel rim on a translucent bell, a glowing
+  // crown, faint radial canals, fibrous tentacles that shimmer as light runs down them
+  float a; vec3 tint = vCol;
   if (vJ.x < 0.5) {
     float fr = 1.0 - abs(dot(normalize(vN), vV));
-    float rib = 0.55 + 0.45 * pow(abs(sin(vJ.w * 8.0)), 6.0);                       // radial canals
-    float bands = 0.75 + 0.25 * sin(vY * 22.0 - uTime * 2.0);
-    a = (pow(fr, 2.4) * 1.2 + 0.07) * rib * bands + smoothstep(0.1, 0.2, vJ.y) * 0.35;
+    float crown = smoothstep(0.75, 0.05, vJ.y + 0.25 * (1.0 - fr));             // hot centre of the bell
+    float canal = 0.8 + 0.2 * pow(abs(sin(vJ.w * 8.0)), 12.0);
+    float lip = smoothstep(0.08, 0.16, vJ.y);                                     // frilled skirt
+    float pulse = 0.85 + 0.15 * sin(uTime * 1.25 - vJ.y * 6.0);
+    float rim = smoothstep(0.15, 0.75, fr) * (1.0 - smoothstep(0.8, 1.0, fr) * 0.85);      // glows inside the silhouette, never a hard outline
+    a = (rim * 0.55 + 0.04 + crown * 0.2) * canal * pulse + lip * 0.2 * (0.7 + 0.3 * jn(vec2(vJ.w * 9.0, uTime)));
+    tint = mix(vCol, vec3(0.75, 0.95, 1.2), crown * 0.4);
   } else {
-    a = (1.0 - vJ.y) * 0.75 * (0.6 + 0.4 * sin(vJ.y * 40.0 - uTime * 3.0 + vJ.z));
+    float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
+    float run = 0.6 + 0.4 * smoothstep(0.6, 1.0, sin(vJ.y * 14.0 - uTime * 2.2 + vJ.z));
+    a = pow(1.0 - vJ.y, 1.6) * 0.5 * fib * run;
   }
-  float scan = 0.82 + 0.18 * sin(gl_FragCoord.y * 1.7 + uTime * 9.0);
-  float flick = 0.92 + 0.08 * sin(uTime * 23.0 + vJ.z);
-  gl_FragColor = vec4(vCol * a * scan * flick * vFog * 0.6, 1.0);
+  float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z);
+  gl_FragColor = vec4(tint * a * flick * vFog * 0.6, 1.0);
+}`,
+      });
+      // r4/A: medusa glow volume: soft camera-facing sprite that fades out when the camera comes close
+      // (a screen-filling sprite washed the whole frame pale when a shot flew past the hologram)
+      const jellyGlowMat = new THREE.ShaderMaterial({
+        uniforms: { uFogDen }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+uniform float uFogDen; varying vec2 vUv; varying vec3 vCol; varying float vF;
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vUv = uv;
+  vec3 b = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
+  float sz = length(instanceMatrix[0].xyz);
+  vec4 mv = viewMatrix * vec4(b, 1.0);
+  float d = length(mv.xyz);
+  vF = smoothstep(sz * 0.9, sz * 2.2, d) * exp(-pow(uFogDen * d * 0.6, 2.0));
+  mv.xy += position.xy * sz;
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying vec3 vCol; varying float vF;
+void main() {
+  float r = length(vUv - 0.5) * 2.0;
+  float g = exp(-r * r * 4.0) * 0.3 + exp(-r * 2.4) * 0.1;
+  g *= 1.0 - smoothstep(0.75, 1.0, r);
+  gl_FragColor = vec4(vCol * g * vF, 1.0);
 }`,
       });
       function buildReel(B, mono, ccx, ccz) {
@@ -16685,7 +16805,7 @@ void main() {
           const hx = b.w / 2 + 0.06, hz = b.d / 2 + 0.06, tall = b.h > 85;
           const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
           if (H(b.x, b.z, 64) < (tall ? 0.4 : 0.14)) {
-            const nC = H(b.x, b.z, 65) < 0.5 ? 2 : 4, L = b.h * (0.25 + 0.55 * H(b.x, b.z, 66)), col = ledCol(b.x, b.z, 67);
+            const nC = H(b.x, b.z, 65) < 0.5 ? 2 : 4, L = b.h * (0.15 + 0.3 * H(b.x, b.z, 66)), col = ledCol(b.x, b.z, 67);   // r4/A: halved (full-height bars read as UI)
             for (let k = 0; k < nC; k++) { const c = corners[(k * (nC === 2 ? 2 : 1) + Math.floor(H(b.x, b.z, 68) * 4)) % 4]; leds.push([b.x + c[0], b.top - L / 2 - 0.4, b.z + c[1], 0.22, L, 0.22, col]); }
           }
           if (!b._cyl && H(b.x, b.z, 69) < (tall ? 0.3 : 0.08)) {   // thin light band around the parapet (or a floor near the top)
@@ -16769,9 +16889,18 @@ void main() {
         }
         if (spots.length) {
           const im = new THREE.InstancedMesh(jellyGeo, jellyMat, spots.length); im.name = 'reelJellyfish'; im.renderOrder = 16; im.userData.reelKeep = true;
-          spots.forEach((s, i) => { const k = 7.5 + 2.5 * i; _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.25 : 0.15, i ? 0.55 : 0.75, 1.3)); });
+          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.25 : 0.15, i ? 0.55 : 0.75, 1.3)); });
           add(im, 2200);
           window.__cityReelJelly = spots;
+          // r4/A: a soft cyan glow volume around each medusa, so it lights the mist it floats in
+          const gm = new THREE.InstancedMesh(haloGeo.clone(), jellyGlowMat, spots.length * 2); gm.name = 'reelJellyGlow'; gm.renderOrder = 15; gm.userData.reelKeep = true;
+          const gb = new Float32Array(spots.length * 2);
+          spots.forEach((s, i) => { const k = 14 + 4 * i;
+            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.05, 0.35, 0.75));
+            _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); gm.setMatrixAt(i * 2 + 1, _m); gm.setColorAt(i * 2 + 1, col.setRGB(0.02, 0.16, 0.4));
+            gb[i * 2] = 0; gb[i * 2 + 1] = 0; });
+          gm.geometry.setAttribute('aBob', new THREE.InstancedBufferAttribute(gb, 1));
+          add(gm, 2200);
         }
       }
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(() => { if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
@@ -16824,7 +16953,7 @@ void main() {
             const c = LCOL[k % LCOL.length], col = new THREE.Color(c[0], c[1], c[2]);
             for (let j = 0; j < per; j++) {
               const i = k * per + j;
-              _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q.identity(), _s.set(2.2, 150 + 50 * H(b.x, b.z, 5 + j), 1));
+              _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q.identity(), _s.set(1.6, 100 + 25 * H(b.x, b.z, 5 + j), 1));   // r4/A: capped ~120 m
               lm.setMatrixAt(i, _m); lm.setColorAt(i, col);
               fan[i * 4] = H(b.x, b.z, 6) * 6.28 + j * 2.1; fan[i * 4 + 1] = 0.6 + 0.5 * H(b.x, b.z, 7);
               fan[i * 4 + 2] = 0.2 + 0.16 * j; fan[i * 4 + 3] = H(b.x, b.z, 8 + j) * 6.28 + j * 3.14;
@@ -17032,6 +17161,171 @@ void main() {
         CC.set.__clamped = true;
       }
       return { root, build };
+    })();
+    // ── r4/A FLYING TRAFFIC STREAMS + CANYON TRAFFIC (reel: craft with bright heads and long glowing
+    // trails weaving between the towers at several depths; warm / red traffic rivers far below) ──
+    // One additive draw for everything: each instance is a camera-facing ribbon along its lane
+    // (hot head sprite + tapered trail), animated entirely in the vertex shader. Lanes follow the
+    // street grid (so they never cut through a tower) and are split where a tall building or a
+    // merged lot blocks the road at that altitude; craft fade in / out at segment ends.
+    window.__cityTrafficA = (() => {
+      const root = new THREE.Group(); root.name = 'trafficA'; scene.add(root);
+      const uTime = { value: 0 }, uFogDen = { value: 0.004 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uFogDen },
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `
+uniform float uTime, uFogDen;
+attribute vec4 aLane;   // origin xyz, length
+attribute vec4 aMove;   // dir x, dir z, speed, phase
+attribute vec4 aLook;   // trail length, width, kind (0 air craft, 1 street car), seed
+varying vec2 vUv; varying float vA; varying vec3 vHead; varying vec3 vTail; varying float vKind; varying float vHeadSz;
+void main() {
+  vec3 dir = normalize(vec3(aMove.x, 0.0, aMove.y));
+  float L = aLane.w, s = mod(aMove.w + uTime * aMove.z, L);
+  float seed = aLook.w;
+  vec3 head = aLane.xyz + dir * s;
+  head.y += (aLook.z < 0.5) ? sin(uTime * 0.6 + seed * 40.0) * 0.8 + sin(s * 0.05 + seed * 9.0) * 1.5 : 0.0;   // craft bob / weave
+  head += vec3(-dir.z, 0.0, dir.x) * sin(s * 0.021 + seed * 17.0) * (aLook.z < 0.5 ? 2.2 : 0.0);
+  float tl = aLook.x, w = aLook.y;
+  float isHead = step(0.5, position.z);
+  vec3 toCam = normalize(cameraPosition - head);
+  vec3 side = normalize(cross(dir, toCam));
+  float headSz = w * (aLook.z < 0.5 ? 1.7 : 2.4);
+  vec3 p;
+  if (isHead > 0.5) {                                   // camera-facing flare sprite on the craft
+    vec3 up = normalize(cross(toCam, side));
+    p = head + side * position.x * headSz + up * position.y * headSz;
+    vUv = vec2(position.x, -1.0 + 0.5 * (position.y + 1.0) * 0.999);
+  } else {                                              // tapered ribbon trailing behind
+    float along = position.y;
+    p = head - dir * along * tl;
+    vec3 sd2 = normalize(cross(dir, normalize(cameraPosition - p)));
+    p += sd2 * position.x * w * (1.0 - 0.75 * along);
+    vUv = vec2(position.x, along);
+  }
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  float d = -mv.z;
+  float fd = uFogDen * d * 0.75; vA = exp(-fd * fd);
+  vA *= smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));            // fade at segment ends
+  vA *= smoothstep(8.0, 40.0, d);                                                         // no blobs on the lens
+  float facing = dot(dir, normalize(cameraPosition - head));                                // coming toward the camera?
+  vKind = aLook.z + (facing > 0.0 ? 2.0 : 0.0);
+  vHeadSz = headSz;
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying float vA; varying float vKind; varying float vHeadSz;
+void main() {
+  float k = mod(vKind, 2.0), toward = step(1.5, vKind);
+  vec3 c;
+  if (vUv.y < 0.0) {                                   // head: hot core + soft flare
+    vec2 q = vec2(vUv.x, (vUv.y + 0.5) * 2.0);   // -1..1 across the sprite
+    float r = length(q);
+    float g = exp(-r * r * 16.0) * 2.0 + exp(-r * r * 4.0) * 0.18;
+    g *= 1.0 - smoothstep(0.7, 1.0, r);
+    vec3 hc = toward > 0.5 ? vec3(0.85, 0.92, 1.0) * 1.3 : vec3(1.0, 0.1, 0.07) * 1.0;  // headlights toward us, tail lights away
+    if (k > 0.5) hc = toward > 0.5 ? vec3(1.0, 0.68, 0.3) * 1.5 : vec3(1.0, 0.16, 0.06) * 0.9;   // street cars: warm sodium heads, red tails (the amber river far below)
+    c = hc * g;
+  } else {                                             // trail: tapered, hot near the craft
+    float x = abs(vUv.x);
+    float t = vUv.y;
+    float prof = exp(-x * x * 5.0) * pow(1.0 - t, 2.2);
+    vec3 tc = toward > 0.5 ? mix(vec3(0.5, 0.75, 1.0), vec3(1.0, 0.75, 0.5), k) : vec3(1.0, 0.1, 0.1);
+    c = tc * prof * (toward > 0.5 ? 0.45 : 0.9);
+  }
+  gl_FragColor = vec4(c * vA, 1.0);
+}`,
+      });
+      // geometry: trail ribbon (y 0..1, 12 segments) + head quad (y -1..0)
+      const geo = (() => {
+        const P = [], I = [];
+        const SEG = 4;
+        for (let i = 0; i <= SEG; i++) { const y = i / SEG; P.push(-1, y, 0, 1, y, 0); }
+        for (let i = 0; i < SEG; i++) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        const b = P.length / 3; P.push(-1, -1, 1, 1, -1, 1, -1, 1, 1, 1, 1, 1); I.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        const g = new THREE.InstancedBufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+        return g;
+      })();
+      let mesh = null;
+      const hh = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
+      function build() {
+        if (mesh) { root.remove(mesh); if (window.__cityLOD) window.__cityLOD.unregister(mesh); mesh.geometry.dispose(); mesh = null; }
+        const G = window.__cityGrid; if (!G || !G.xEdges || G.xEdges.length < 3) return;
+        const B = [];
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.parameters || o.geometry.parameters.width === undefined) continue;
+          const p = o.geometry.parameters, h = p.height * o.scale.y;
+          B.push({ x: o.position.x, z: o.position.z, w: p.width, d: p.depth, top: o.position.y + h / 2 });
+        }
+        const totW = G.xEdges[G.xEdges.length - 1] + G.CELL, totD = G.zEdges[G.zEdges.length - 1] + G.CELL;
+        const roads = [];   // {axis:'x'|'z', c: centre coord, w: width}
+        for (let i = 1; i < G.xEdges.length; i++) { const a = G.xEdges[i - 1] + G.CELL, b = G.xEdges[i]; if (b - a > 2) roads.push({ ax: 'z', c: G.offX + (a + b) / 2, w: b - a }); }
+        for (let j = 1; j < G.zEdges.length; j++) { const a = G.zEdges[j - 1] + G.CELL, b = G.zEdges[j]; if (b - a > 2) roads.push({ ax: 'x', c: G.offZ + (a + b) / 2, w: b - a }); }
+        const blocked = (x, z, y) => B.some((b) => Math.abs(x - b.x) < b.w / 2 + 1.2 && Math.abs(z - b.z) < b.d / 2 + 1.2 && b.top > y - 2.5);
+        const inst = [];   // [ox, oy, oz, L, dx, dz, speed, phase, trail, width, kind, seed]
+        function lane(r, y, off, sgn, kind, spacing, speed) {
+          const len = r.ax === 'z' ? totD : totW, o0 = r.ax === 'z' ? G.offZ : G.offX;
+          // free intervals along the road at this altitude
+          const segs = []; let st = null;
+          for (let s = 0; s <= len; s += 3) {
+            const u = o0 + s, x = r.ax === 'z' ? r.c + off : u, z = r.ax === 'z' ? u : r.c + off;
+            const free = !blocked(x, z, y);
+            if (free && st === null) st = u; if ((!free || s + 3 > len) && st !== null) { if (u - st > 30) segs.push([st, u]); st = null; }
+          }
+          for (const [a, b] of segs) {
+            const L = b - a, n = Math.max(1, Math.round(L / spacing));
+            const start = sgn > 0 ? a : b;
+            for (let k = 0; k < n; k++) {
+              const sd = hh(r.c + y + k * 7.1, off + sgn * 3.3 + a);
+              const ox = r.ax === 'z' ? r.c + off : start, oz = r.ax === 'z' ? start : r.c + off;
+              const dx = r.ax === 'z' ? 0 : sgn, dz = r.ax === 'z' ? sgn : 0;
+              const sp = speed * (0.8 + 0.4 * sd);
+              const trail = kind ? 5 + 7 * sd : 16 + 34 * hh(sd, 2.0);
+              const wid = kind ? 0.32 : 0.45 + 0.35 * hh(sd, 3.0);
+              inst.push([ox, y, oz, L, dx, dz, sp, (k / n) * L + sd * spacing * 0.8, trail, wid, kind, sd]);
+            }
+          }
+        }
+        // street level: dense warm / red rivers on every downtown-ish road (both directions)
+        for (const r of roads) {
+          if (Math.abs(r.c) > 230) continue;
+          const lw = Math.min(r.w * 0.22, 2.4), main = hh(r.c, 9) < 0.35;   // a few main avenues carry the dense rivers
+          const sp = main ? 9 : 34;
+          lane(r, 1.1, -lw, 1, 1, sp, 13); lane(r, 1.1, lw, -1, 1, sp, 13);
+        }
+        // air lanes: several altitudes / depths over the downtown roads
+        const ALT = [24, 36, 52, 70, 92, 118, 150];
+        const air = roads.filter((r) => Math.abs(r.c) < 200);
+        air.forEach((r, i) => {
+          const pick = [hh(r.c, 1), hh(r.c, 2), hh(r.c, 3)];
+          if (pick[2] > 0.55) return;                                 // r4/A: only some streets are sky lanes
+          for (let q = 0; q < 1 + (pick[1] < 0.3 ? 1 : 0); q++) {
+            const y = ALT[Math.floor(pick[q] * ALT.length)] + (pick[2] - 0.5) * 6;
+            const sgn = pick[q] < 0.5 ? 1 : -1;
+            lane(r, y, (q ? 1 : -1) * Math.min(r.w * 0.2, 3), sgn, 0, 130 + 120 * pick[1], 22 + 14 * pick[q]);
+          }
+        });
+        if (!inst.length) return;
+        const n = inst.length;
+        const g = geo.clone(); g.instanceCount = n;
+        const A = new Float32Array(n * 4), M = new Float32Array(n * 4), K = new Float32Array(n * 4);
+        inst.forEach((v, i) => { A.set([v[0], v[1], v[2], v[3]], i * 4); M.set([v[4], v[5], v[6], v[7]], i * 4); K.set([v[8], v[9], v[10], v[11]], i * 4); });
+        g.setAttribute('aLane', new THREE.InstancedBufferAttribute(A, 4));
+        g.setAttribute('aMove', new THREE.InstancedBufferAttribute(M, 4));
+        g.setAttribute('aLook', new THREE.InstancedBufferAttribute(K, 4));
+        mesh = new THREE.Mesh(g, mat); mesh.name = 'trafficStreams'; mesh.frustumCulled = false; mesh.renderOrder = 14;
+        root.add(mesh);
+        if (window.__cityLOD) window.__cityLOD.register(mesh, { near: mesh, cull: 4000 });
+        api.count = n;
+      }
+      const api = { root, build, count: 0 };
+      try { build(); } catch (e) { console.warn('[trafficA]', e); }
+      const gbt = document.getElementById('generate-btn');
+      if (gbt) gbt.addEventListener('click', () => setTimeout(() => { try { build(); } catch (e) { console.warn('[trafficA]', e); } }, 120));
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { uTime.value = t; if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
+      return api;
     })();
     // ========== END SKYLINE DRESSING MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
