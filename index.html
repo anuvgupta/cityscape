@@ -21260,6 +21260,19 @@ void main(){
       const Q = new URLSearchParams(location.search);
       const qn = (k, d) => { const v = Q.get(k); return v !== null && v !== '' && isFinite(+v) ? +v : d; };
       const api = { enabled: Q.get('screensaver') !== '0', mode: 'tour', movies: [], boards: [], pad: null, placeholder: false };
+      // ?sshide=4,entities: hide top-level scene children by index or name (benchmarking aid: what does each layer cost?)
+      if (Q.get('sshide')) setTimeout(() => { const set = Q.get('sshide').split(','); scene.children.forEach((c, i) => { if (set.includes(String(i)) || (c.name && set.includes(c.name))) c.visible = false; }); }, 4000);
+      // ?report=1: every 10 s send fps / quality tier / canvas size / GPU to the server log (GET /ss-report), for tuning on the Pi
+      if (Q.get('report') === '1') {
+        let n = 0, t0 = performance.now();
+        (function count() { n++; requestAnimationFrame(count); })();
+        setInterval(() => {
+          const t = performance.now(), L = window.__cityLOD || {};
+          let gl = '?'; try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); if (e) gl = g.getParameter(e.UNMASKED_RENDERER_WEBGL); } catch (e) { /* no info */ }
+          fetch(`ss-report?fps=${(n * 1000 / (t - t0)).toFixed(1)}&tier=${(L.tier && L.tier.id) || L.mode}&canvas=${canvas.width}x${canvas.height}&calls=${renderer.info.render.calls}&tris=${renderer.info.render.triangles}&boards=${api.boards.length}&mode=${api.mode}&gl=${encodeURIComponent(gl)}`).catch(() => {});
+          n = 0; t0 = t;
+        }, 10000);
+      }
       if (!api.enabled) return api;
       const MAX_BOARDS = Math.max(4, Math.min(64, qn('boards', 32)));
       const IDLE = qn('idle', 45), HOLD = qn('hold', 16);
@@ -21706,17 +21719,6 @@ void main(){
       setTimeout(() => { try { window.__cityUI.hide(); } catch (e) { document.body.classList.add('cinema'); } }, 80);
       const wake = () => { try { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); } catch (e) { /* unsupported */ } };
       wake(); document.addEventListener('visibilitychange', wake);
-      // ?report=1: every 10 s send fps / quality tier / canvas size / GPU to the server log (GET /ss-report), for tuning on the Pi
-      if (Q.get('report') === '1') {
-        let n = 0, t0 = performance.now();
-        (function count() { n++; requestAnimationFrame(count); })();
-        setInterval(() => {
-          const t = performance.now(), L = window.__cityLOD || {};
-          let gl = '?'; try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); if (e) gl = g.getParameter(e.UNMASKED_RENDERER_WEBGL); } catch (e) { /* no info */ }
-          fetch(`ss-report?fps=${(n * 1000 / (t - t0)).toFixed(1)}&tier=${(L.tier && L.tier.id) || L.mode}&canvas=${canvas.width}x${canvas.height}&calls=${renderer.info.render.calls}&tris=${renderer.info.render.triangles}&boards=${api.boards.length}&mode=${api.mode}&gl=${encodeURIComponent(gl)}`).catch(() => {});
-          n = 0; t0 = t;
-        }, 10000);
-      }
       api.next = () => action('next'); api.prev = () => action('prev'); api.tour = startTour; api.rebuild = buildBoards;
       api.state = () => ({ mode: api.mode, seg: seg && seg.type, boards: api.boards.length, movies: api.movies.length, focus: focus && focus.movie && focus.movie.title });
       return api;
