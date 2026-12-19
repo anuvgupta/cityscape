@@ -36,6 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
+## Screensaver branch (`screensaver`)
+
+A projector screensaver built on v0.68. Movie-poster billboards hang on the towers, an autopilot tour flies from poster to poster, and a controller (or keyboard) takes over for free flight.
+
+- **Movies:** `JELLYFIN_URL=http://host:8096 JELLYFIN_API_KEY=... node tools/fetch-movies.mjs` writes `movies.json` and `posters/` (both git-ignored). Favorites are anything a user marked favorite; "up next" is unwatched movies rated 7.2 or higher. Without `movies.json` the page shows invented sample posters.
+- **Run:** serve the folder (`python3 -m http.server 8377`) and open it. `?screensaver=0` turns the mode off; `?boards=N`, `?hold=S`, `?idle=S` and `?quality=low|medium|high` tune it; `?report=1` logs fps to the server log.
+- **Controller:** left stick fly, right stick look, RT/LT up/down, A boost, RB/LB next/previous poster, B scenic view, Y autopilot, X info card. Keyboard: WASD, arrows, E/Q, Shift, `]`/`[`, T.
+- **Hardware:** about 35 fps on an M1 Pro. A Raspberry Pi 4B measured 1.7 fps at low quality and then lost its GPU process, so it needs a machine with a real GPU.
+
 ## Current State (v0.68)
 
 - **Season 2 wrap-up: six side branches merged** (each built by a separate agent in its own worktree, then smoke-tested together: no page errors, and screenshots compared with v0.67 at the aerial, clock tower and market cameras):

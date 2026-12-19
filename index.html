@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.68</div>
+    <div class="title">Cityscape · v0.68 · screensaver</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -21240,6 +21240,488 @@ void main(){
       window.__cityCapture = cap;
     })();
     // ========== END CAPTURE MODULE ==========
+    // ========== BEGIN MOVIE-SCREENSAVER MODULE ==========
+    // Projector screensaver (branch `screensaver`): movie-poster billboards on the towers, an
+    // autopilot tour that flies from poster to poster, and gamepad / keyboard free flight.
+    //   * Data: ./movies.json + ./posters/*.jpg, written by tools/fetch-movies.mjs from Jellyfin
+    //     ({ movies: [{ title, year, kind: 'favorite'|'watchlist', rating, genres, poster }] }).
+    //     Without it (or on file://) invented placeholder posters are drawn so the mode still runs.
+    //   * URL: ?screensaver=0 disables; ?boards=N (default 32); ?idle=S seconds of no input before
+    //     the tour resumes (default 45); ?hold=S seconds on each poster (default 16).
+    //   * Gamepad (standard mapping): left stick fly, right stick look, RT/LT up/down, A boost,
+    //     RB/LB or d-pad right/left next/previous poster, B scenic shot, Y tour on/off, X info card.
+    //   * Keyboard: WASD fly, arrows look, E/Q up/down, Shift boost, ] / [ next/previous, T tour.
+    //   * Camera: while this module drives, it writes the pose through window.__cityCam.set() from
+    //     the production-tools _pre hook, so every other module sees the final pose. A mouse / touch
+    //     drag hands control back to the built-in orbit until the idle timeout.
+    // Public handle: window.__cityScreensaver.
+    window.__citySeed.ctx('screensaver');
+    window.__cityScreensaver = (() => {
+      const Q = new URLSearchParams(location.search);
+      const qn = (k, d) => { const v = Q.get(k); return v !== null && v !== '' && isFinite(+v) ? +v : d; };
+      const api = { enabled: Q.get('screensaver') !== '0', mode: 'tour', movies: [], boards: [], pad: null, placeholder: false };
+      if (!api.enabled) return api;
+      const MAX_BOARDS = Math.max(4, Math.min(64, qn('boards', 32)));
+      const IDLE = qn('idle', 45), HOLD = qn('hold', 16);
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      const ease = (x) => { x = clamp(x, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
+      // own RNG: never draws from the seeded city streams
+      let rs = 0x5EED5A7E;
+      const rnd = () => { rs |= 0; rs = (rs + 0x6D2B79F5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      rs = (Date.now() & 0x7fffffff) | 1;   // a different tour order every launch
+      const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+      // ── overlay (inside #stage so cinema mode keeps it) ──────────────────
+      const css = document.createElement('style');
+      css.textContent = `
+        #ss-card { position: absolute; left: 4vw; bottom: 6vh; max-width: 46vw; color: #eaf6ff; font: 500 1.5vw/1.25 -apple-system, 'Helvetica Neue', Arial, sans-serif;
+          text-shadow: 0 0 1.2vw rgba(0,0,0,.9), 0 0 .3vw #000; opacity: 0; transition: opacity 1.4s ease; pointer-events: none; z-index: 5; }
+        #ss-card.on { opacity: 1; }
+        #ss-card .k { font-size: .95vw; letter-spacing: .32em; text-transform: uppercase; margin-bottom: .5vw; }
+        #ss-card .k.favorite { color: #ffc65c; } #ss-card .k.watchlist { color: #5fe3ff; }
+        #ss-card .t { font-size: 2.7vw; font-weight: 700; letter-spacing: .01em; }
+        #ss-card .m { margin-top: .4vw; font-size: 1.15vw; color: #a9c2d6; }
+        #ss-hint { position: absolute; right: 3vw; bottom: 5vh; color: #cfe6f5; font: 500 1.05vw/1.5 -apple-system, 'Helvetica Neue', Arial, sans-serif; text-align: right;
+          text-shadow: 0 0 .8vw #000, 0 0 .2vw #000; opacity: 0; transition: opacity .8s ease; pointer-events: none; z-index: 5; white-space: pre-line; }
+        #ss-hint.on { opacity: .92; }`;
+      document.head.appendChild(css);
+      const stage = document.getElementById('stage');
+      const card = document.createElement('div'); card.id = 'ss-card';
+      const hint = document.createElement('div'); hint.id = 'ss-hint';
+      stage.appendChild(card); stage.appendChild(hint);
+      let cardOn = true, hintUntil = 0;
+      const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]));
+      function showCard(m) {
+        if (!m || !cardOn) { card.classList.remove('on'); return; }
+        const meta = [m.year, m.rating ? '★ ' + m.rating : null, (m.genres || []).join(' · ') || null].filter(Boolean).join('   ·   ');
+        card.innerHTML = `<div class="k ${m.kind === 'favorite' ? 'favorite' : 'watchlist'}">${m.kind === 'favorite' ? 'One of our favorites' : 'Not watched yet'}</div><div class="t">${esc(m.title)}</div><div class="m">${esc(meta)}</div>`;
+        card.classList.add('on');
+      }
+      function showHint(text, secs) { hint.textContent = text; hint.classList.add('on'); hintUntil = performance.now() + (secs || 6) * 1000; }
+      const PAD_HELP = 'Left stick  fly     Right stick  look\nRT / LT  up / down     A  boost\nRB / LB  next / previous poster\nB  scenic view     Y  autopilot     X  info';
+
+      // ── movies ───────────────────────────────────────────────────────────
+      const texLoader = new THREE.TextureLoader();
+      const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      function prepTex(t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.needsUpdate = true; return t; }
+      function placeholderMovies() {
+        // invented titles only (shown when no Jellyfin export is present)
+        const A = ['Neon', 'Midnight', 'Glass', 'Silent', 'Electric', 'Paper', 'Last', 'Violet', 'Hollow', 'Copper', 'Distant', 'Static'];
+        const B = ['Harbor', 'Orchard', 'Signal', 'Avenue', 'Lantern', 'Engine', 'Meridian', 'Garden', 'Circuit', 'Tide', 'Parade', 'Atlas'];
+        const out = [];
+        for (let i = 0; i < 24; i++) {
+          const title = A[i % 12] + ' ' + B[(i * 5 + 3) % 12];
+          const c = document.createElement('canvas'); c.width = 400; c.height = 600;
+          const g = c.getContext('2d'), hue = (i * 47) % 360;
+          const gr = g.createLinearGradient(0, 0, 400, 600);
+          gr.addColorStop(0, `hsl(${hue},70%,42%)`); gr.addColorStop(1, `hsl(${(hue + 70) % 360},75%,12%)`);
+          g.fillStyle = gr; g.fillRect(0, 0, 400, 600);
+          g.fillStyle = `hsla(${(hue + 180) % 360},90%,70%,.85)`; g.beginPath(); g.arc(200, 230, 110, 0, 7); g.fill();
+          g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '700 46px Helvetica, Arial, sans-serif';
+          title.split(' ').forEach((w, k) => g.fillText(w.toUpperCase(), 200, 450 + k * 52));
+          g.font = '500 18px Helvetica, Arial, sans-serif'; g.fillText('SAMPLE POSTER', 200, 575);
+          out.push({ title, year: 2001 + i, kind: i % 2 ? 'watchlist' : 'favorite', rating: 7 + (i % 20) / 10, genres: [], canvas: c });
+        }
+        return out;
+      }
+      function loadPoster(m, cb) {
+        if (m.tex) { cb(m.tex); return; }
+        if (m.canvas) { m.tex = prepTex(new THREE.CanvasTexture(m.canvas)); cb(m.tex); return; }
+        texLoader.load(m.poster, (t) => { m.tex = prepTex(t); cb(m.tex); }, undefined, () => { m.failed = true; cb(null); });
+      }
+
+      // ── boards ───────────────────────────────────────────────────────────
+      const root = new THREE.Group(); root.name = 'movieScreensaver';
+      scene.add(root);
+      const unitPlane = new THREE.PlaneGeometry(1, 1), unitBox = new THREE.BoxGeometry(1, 1, 1);
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x06090d, roughness: 0.55, metalness: 0.7 });
+      const edgeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const KIND = { favorite: { col: new THREE.Color(1.9, 1.15, 0.32), label: '★  OUR FAVORITES' }, watchlist: { col: new THREE.Color(0.25, 1.35, 1.9), label: 'UP NEXT  ·  NOT WATCHED YET' } };
+      function headerTex(kind) {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+        const g = c.getContext('2d');
+        g.fillStyle = '#04070b'; g.fillRect(0, 0, 512, 64);
+        g.fillStyle = kind === 'favorite' ? '#ffc65c' : '#5fe3ff';
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 30px Helvetica, Arial, sans-serif';
+        g.fillText(KIND[kind].label, 256, 34, 480);
+        return prepTex(new THREE.CanvasTexture(c));
+      }
+      const hdrMat = { favorite: new THREE.MeshBasicMaterial({ map: headerTex('favorite') }), watchlist: new THREE.MeshBasicMaterial({ map: headerTex('watchlist') }) };
+      hdrMat.favorite.color.setScalar(1.5); hdrMat.watchlist.color.setScalar(1.5);
+      let B = [], frameMesh = null, edgeMesh = null;
+      function readBuildings() {
+        const G = window.__cityGrid, out = [];
+        if (!G || !G.lots) return out;
+        for (const l of G.lots) {
+          const m = l.mesh, p = m && m.geometry && m.geometry.parameters;
+          if (!p || !m.parent) continue;
+          const w = p.width * m.scale.x, d = p.depth * m.scale.z, h = m.position.y + p.height * m.scale.y / 2;
+          out.push({ cx: m.position.x, cz: m.position.z, w, d, h, x0: m.position.x - w / 2, x1: m.position.x + w / 2, z0: m.position.z - d / 2, z1: m.position.z + d / 2 });
+        }
+        return out;
+      }
+      function heightAt(x, z, pad, skip) {
+        let h = 0;
+        for (let i = 0; i < B.length; i++) { const b = B[i]; if (b !== skip && x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad && b.h > h) h = b.h; }
+        return h;
+      }
+      function clearBoards() {
+        for (const b of api.boards) { root.remove(b.mesh); b.mesh.material.dispose(); }
+        for (const m of [frameMesh, edgeMesh]) if (m) { root.remove(m); m.dispose(); }
+        for (const o of [...root.children]) root.remove(o);
+        api.boards = []; frameMesh = edgeMesh = null;
+      }
+      function buildBoards() {
+        clearBoards();
+        B = readBuildings();
+        if (!B.length || !api.movies.length) return;
+        const want = Math.min(MAX_BOARDS, Math.max(api.movies.length, 8));
+        const picks = [], cands = [];
+        for (const b of B) {
+          if (b.h < 20) continue;
+          // poster 2:3; may overhang a narrow tower a little, like a projecting sign
+          const faces = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([nx, nz]) => {
+            const along = nx !== 0 ? b.d : b.w;
+            const w = Math.min(along * 1.3, b.h * 0.36, 15), h = w * 1.5;
+            if (w < 6) return null;
+            const yc = Math.min(b.h - h * 0.62 - 1.2, Math.max(h / 2 + 9, b.h * (0.5 + 0.3 * rnd())));
+            if (yc - h / 2 < 7) return null;
+            const half = nx !== 0 ? b.w / 2 : b.d / 2;
+            // open air in front of the poster, measured near its lower edge
+            let clear = 0;
+            for (let s = 2; s <= 80; s += 2) { if (heightAt(b.cx + nx * (half + s), b.cz + nz * (half + s), 2.5, b) > yc - h * 0.4) break; clear = s; }
+            return { b, nx, nz, w, h, yc, half, clear, score: w * Math.min(2.4, clear / h) + rnd() * 2 };
+          }).filter((f) => f && f.clear >= f.h * 1.4).sort((u, v) => v.score - u.score);
+          if (faces.length) cands.push(faces[0]);
+        }
+        cands.sort((u, v) => v.score - u.score);
+        for (const f of cands) {
+          if (picks.length >= want) break;
+          const b = f.b, x = b.cx + f.nx * (f.half + 0.5), z = b.cz + f.nz * (f.half + 0.5);
+          // keep posters apart so each tour stop is a different part of the city
+          if (picks.some((p) => Math.hypot(p.x - x, p.z - z) < 22)) continue;
+          picks.push({ x, y: f.yc, z, nx: f.nx, nz: f.nz, w: f.w, h: f.h, clear: f.clear });
+        }
+        if (!picks.length) return;
+        frameMesh = new THREE.InstancedMesh(unitBox, frameMat, picks.length);
+        edgeMesh = new THREE.InstancedMesh(unitPlane, edgeMat, picks.length);
+        frameMesh.name = 'ssFrames'; edgeMesh.name = 'ssEdges';
+        frameMesh.frustumCulled = edgeMesh.frustumCulled = false;
+        const hdrCount = { favorite: 0, watchlist: 0 };
+        const hdrMesh = { favorite: new THREE.InstancedMesh(unitPlane, hdrMat.favorite, picks.length), watchlist: new THREE.InstancedMesh(unitPlane, hdrMat.watchlist, picks.length) };
+        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V3(0, 1, 0), s = V3(), p = V3();
+        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        picks.forEach((k, i) => {
+          const hdr = k.h * 0.085, tot = k.h + hdr;
+          q.setFromAxisAngle(up, Math.atan2(k.nx, k.nz));
+          const at = (off, dy) => p.set(k.x + k.nx * off, k.y + dy, k.z + k.nz * off);
+          frameMesh.setMatrixAt(i, m4.compose(at(-0.22, hdr / 2), q, s.set(k.w + 0.7, tot + 0.7, 0.4)));
+          edgeMesh.setMatrixAt(i, m4.compose(at(0.0, hdr / 2), q, s.set(k.w + 0.3, tot + 0.3, 1)));
+          const mat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+          const mesh = new THREE.Mesh(unitPlane, mat);
+          mesh.position.copy(at(0.04, 0)); mesh.quaternion.copy(q); mesh.scale.set(k.w, k.h, 1);
+          mesh.name = 'ssPoster';
+          root.add(mesh);
+          const board = { ...k, i, hdr, mesh, mat, movie: null, fade: 0, pending: null, shownAt: 0, hdrMesh, q: q.clone() };
+          api.boards.push(board);
+          hdrMesh.favorite.setMatrixAt(i, zero); hdrMesh.watchlist.setMatrixAt(i, zero);
+        });
+        for (const k of ['favorite', 'watchlist']) { hdrMesh[k].frustumCulled = false; hdrMesh[k].name = 'ssHeader'; root.add(hdrMesh[k]); }
+        root.add(frameMesh, edgeMesh);
+        // first assignment: alternate favorites and watchlist so both kinds are always in view
+        const order = interleave();
+        api.boards.forEach((b, i) => assign(b, order[i % order.length], true));
+        void hdrCount;
+      }
+      function interleave() {
+        const f = api.movies.filter((m) => m.kind === 'favorite'), w = api.movies.filter((m) => m.kind !== 'favorite');
+        const sh = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+        sh(f); sh(w);
+        const out = [];
+        for (let i = 0; i < Math.max(f.length, w.length); i++) { if (f[i]) out.push(f[i]); if (w[i]) out.push(w[i]); }
+        return out;
+      }
+      const _m4 = new THREE.Matrix4(), _p = V3(), _s = V3(), _zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      function dressBoard(b) {
+        const kind = b.movie.kind === 'favorite' ? 'favorite' : 'watchlist', other = kind === 'favorite' ? 'watchlist' : 'favorite';
+        _p.set(b.x + b.nx * 0.04, b.y + b.h / 2 + b.hdr / 2, b.z + b.nz * 0.04);
+        b.hdrMesh[kind].setMatrixAt(b.i, _m4.compose(_p, b.q, _s.set(b.w, b.hdr, 1)));
+        b.hdrMesh[other].setMatrixAt(b.i, _zero);
+        b.hdrMesh[kind].instanceMatrix.needsUpdate = b.hdrMesh[other].instanceMatrix.needsUpdate = true;
+        edgeMesh.setColorAt(b.i, KIND[kind].col); edgeMesh.instanceColor.needsUpdate = true;
+      }
+      function assign(b, movie, instant) {
+        if (!movie || movie.failed) return;
+        movie.onBoard = (movie.onBoard || 0) + 1;
+        loadPoster(movie, (tex) => {
+          if (!tex) { movie.onBoard--; return; }
+          if (instant || !b.movie) { setMovie(b, movie); b.fade = 0; b.dir = 1; }
+          else { b.pending = movie; b.dir = -1; }
+        });
+      }
+      function setMovie(b, movie) {
+        const old = b.movie;
+        b.movie = movie; b.mat.map = movie.tex; b.mat.needsUpdate = true; b.shownAt = performance.now();
+        movie.lastShown = performance.now();
+        dressBoard(b);
+        if (old && old !== movie) { old.onBoard--; if (old.onBoard <= 0 && old.tex && !old.canvas) { old.tex.dispose(); old.tex = null; } }
+      }
+      let swapAt = 0;
+      function updateBoards(dt, now) {
+        for (const b of api.boards) {
+          if (b.dir) {
+            b.fade = clamp(b.fade + b.dir * dt / 1.2, 0, 1);
+            b.mat.color.setScalar(b.fade * b.fade * 1.12);
+            if (b.dir < 0 && b.fade <= 0 && b.pending) { setMovie(b, b.pending); b.pending = null; b.dir = 1; }
+            else if (b.dir > 0 && b.fade >= 1) b.dir = 0;
+          }
+        }
+        // more movies than boards: every 20 s one board (not the one being looked at) changes film
+        if (api.movies.length > api.boards.length && now > swapAt) {
+          swapAt = now + 20000;
+          const free = api.boards.filter((b) => b !== focus && !b.dir && now - b.shownAt > 60000);
+          const waiting = api.movies.filter((m) => !m.onBoard && !m.failed).sort((u, v) => (u.lastShown || 0) - (v.lastShown || 0));
+          if (free.length && waiting.length) {
+            const b = free.sort((u, v) => u.shownAt - v.shownAt)[0];
+            const same = waiting.find((m) => m.kind === b.movie.kind) || waiting[0];
+            assign(b, same, false);
+          }
+        }
+      }
+
+      // ── camera ───────────────────────────────────────────────────────────
+      const cam = window.__cityCam.camera, camTarget = window.__cityCam.target;
+      const pos = cam.position.clone(), dir = V3(), sPos = pos.clone(), sDir = V3();
+      const _a = V3(), _b = V3(), _c = V3();
+      let fov = 50, sFov = cam.fov, seg = null, focus = null, lastInput = -1e9, lastT = performance.now(), yaw = 0, pitch = 0, stops = 0, lastBoard = null, shotIdx = 0;
+      const vel = V3();
+      function syncFromCamera() {
+        pos.copy(cam.position); dir.subVectors(camTarget, cam.position).normalize();
+        if (!isFinite(dir.x) || dir.lengthSq() < 0.5) dir.set(0, 0, -1);
+        sPos.copy(pos); sDir.copy(dir); sFov = cam.fov;
+      }
+      syncFromCamera();
+      // nothing in the grid stands between the point and the poster (sampled along the sight line)
+      function sees(v, b) {
+        for (let u = 0.08; u < 0.93; u += 0.07) {
+          const x = v.x + (b.x - v.x) * u, z = v.z + (b.z - v.z) * u, y = v.y + (b.y - v.y) * u;
+          if (heightAt(x, z, 1.5) > y - b.h * 0.3 * u) return false;
+        }
+        return true;
+      }
+      function boardView(b) {
+        const tx = -b.nz, tz = b.nx, side = rnd() < 0.5 ? -1 : 1;
+        const d = clamp(b.h * 1.75 + 5, 12, Math.max(12, b.clear - 2));
+        // a camera spot in open air: try the wide offset first, then tighter ones, then straight on
+        const mk = (dist, lat, dy) => {
+          for (const f of [1, 0.55, 0.2, 0, -0.3]) {
+            const v = V3(b.x + b.nx * dist + tx * lat * f, b.y + dy, b.z + b.nz * dist + tz * lat * f);
+            if (heightAt(v.x, v.z, 3) < v.y - 2 && sees(v, b)) return v;
+          }
+          const v = V3(b.x + b.nx * dist, b.y + dy, b.z + b.nz * dist);
+          v.y = Math.max(v.y, heightAt(v.x, v.z, 3) + 3);
+          return v;
+        };
+        const look = V3(b.x, b.y + b.hdr * 0.4, b.z);
+        return { p0: mk(d * 1.12, side * d * 0.34, -b.h * 0.2), p1: mk(d * 0.9, -side * d * 0.16, -b.h * 0.08), l0: look, l1: look, fov: 46, board: b };
+      }
+      function shotView() {
+        const S = window.__cityShots || [];
+        if (!S.length) return null;
+        const s = S[shotIdx++ % S.length];
+        if (s.reelGlass) return shotView();   // window-glass shots need their own overlay
+        const p0 = V3(...s.pos), l = V3(...s.look);
+        const side = _a.subVectors(l, p0).cross(V3(0, 1, 0)).normalize();
+        return { p0, p1: p0.clone().addScaledVector(side, 6).addScaledVector(_b.subVectors(l, p0).normalize(), 5), l0: l, l1: l, fov: s.fov || 52, board: null };
+      }
+      function flyTo(view) {
+        const a = sPos.clone(), la = sPos.clone().addScaledVector(sDir, 60);
+        const dist = a.distanceTo(view.p0);
+        // arc high enough to clear every roof along the way
+        let lift = 0;
+        for (let u = 0.12; u < 0.9; u += 0.06) {
+          _a.lerpVectors(a, view.p0, u);
+          const need = heightAt(_a.x, _a.z, 3) + 7 - _a.y;
+          if (need > 0) lift = Math.max(lift, need / Math.sin(Math.PI * u));
+        }
+        lift = Math.min(190, Math.max(lift, dist * 0.06));
+        seg = { type: 'fly', t: 0, dur: clamp(4.5 + dist / 26, 6, 17), a, la, view, lift, f0: sFov };
+        focus = view.board; showCard(null);
+      }
+      function nextStop(step) {
+        if (!api.boards.length) { const v = shotView(); if (v) flyTo(v); return; }
+        if (step === undefined && ++stops % 5 === 0) { const v = shotView(); if (v) { flyTo(v); return; } }
+        let b;
+        if (step && lastBoard) b = api.boards[(lastBoard.i + step + api.boards.length) % api.boards.length];
+        else {
+          // least recently visited, with a nudge toward nearby boards so flights stay short and varied
+          const now = performance.now();
+          b = api.boards.filter((x) => x !== lastBoard && x.movie).sort((u, v) => ((u.visited || 0) - (v.visited || 0)) || (u.rk - v.rk))[0];
+          void now;
+        }
+        if (!b) return;
+        b.visited = performance.now(); lastBoard = b;
+        flyTo(boardView(b));
+      }
+      function runTour(dt) {
+        if (!seg) { nextStop(); if (!seg) return; }
+        seg.t += dt;
+        const v = seg.view;
+        if (seg.type === 'fly') {
+          const u = ease(seg.t / seg.dur);
+          pos.lerpVectors(seg.a, v.p0, u); pos.y += Math.sin(Math.PI * u) * seg.lift;
+          // turn toward the destination early, settle on the poster late
+          _a.lerpVectors(seg.la, v.l0, ease(Math.min(1, seg.t / seg.dur * 1.25)));
+          dir.subVectors(_a, pos).normalize();
+          fov = seg.f0 + (v.fov - seg.f0) * u;
+          if (seg.t >= seg.dur) { seg = { type: 'hold', t: 0, dur: HOLD, view: v }; if (v.board) showCard(v.board.movie); }
+        } else {
+          const u = seg.t / seg.dur, e = u * u * (3 - 2 * u);
+          pos.lerpVectors(v.p0, v.p1, e);
+          dir.subVectors(_a.lerpVectors(v.l0, v.l1, e), pos).normalize();
+          fov = v.fov;
+          if (seg.t >= seg.dur - 1.6) showCard(null);
+          if (seg.t >= seg.dur) { seg = null; nextStop(); }
+        }
+      }
+      function collide(p) {
+        p.y = clamp(p.y, 1.6, 320);
+        const r = Math.hypot(p.x, p.z); if (r > 620) { p.x *= 620 / r; p.z *= 620 / r; }
+        for (let i = 0; i < B.length; i++) {
+          const b = B[i], m = 1.2;
+          if (p.y > b.h + m || p.x < b.x0 - m || p.x > b.x1 + m || p.z < b.z0 - m || p.z > b.z1 + m) continue;
+          // push out through the nearest face (or the roof)
+          const dx0 = p.x - (b.x0 - m), dx1 = (b.x1 + m) - p.x, dz0 = p.z - (b.z0 - m), dz1 = (b.z1 + m) - p.z, dy = (b.h + m) - p.y;
+          const mn = Math.min(dx0, dx1, dz0, dz1, dy);
+          if (mn === dy) p.y = b.h + m; else if (mn === dx0) p.x = b.x0 - m; else if (mn === dx1) p.x = b.x1 + m; else if (mn === dz0) p.z = b.z0 - m; else p.z = b.z1 + m;
+        }
+      }
+      // ── input ────────────────────────────────────────────────────────────
+      const keys = new Set();
+      const KEYSET = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+      window.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (KEYSET.has(e.code)) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); }
+        else if (e.code === 'BracketRight') action('next');
+        else if (e.code === 'BracketLeft') action('prev');
+        else if (e.code === 'KeyT') action('tour');
+      });
+      window.addEventListener('keyup', (e) => keys.delete(e.code));
+      window.addEventListener('blur', () => keys.clear());
+      // mouse / touch on the canvas: hand the camera back to the built-in orbit controls
+      canvas.addEventListener('pointerdown', () => { api.mode = 'orbit'; seg = null; focus = null; showCard(null); lastInput = performance.now(); });
+      canvas.addEventListener('pointermove', (e) => { if (api.mode === 'orbit' && e.buttons) lastInput = performance.now(); });
+      canvas.addEventListener('wheel', () => { api.mode = 'orbit'; seg = null; focus = null; showCard(null); lastInput = performance.now(); }, { passive: true });
+      window.addEventListener('gamepadconnected', (e) => { showHint('Controller connected\n' + PAD_HELP, 9); api.pad = e.gamepad.id; });
+      window.addEventListener('gamepaddisconnected', () => { api.pad = null; });
+      function startTour() { if (api.mode === 'orbit') syncFromCamera(); api.mode = 'tour'; seg = null; }
+      function startManual() {
+        if (api.mode === 'manual') return;
+        if (api.mode === 'orbit') syncFromCamera();
+        api.mode = 'manual'; seg = null; focus = null; showCard(null);
+        pos.copy(sPos); dir.copy(sDir); vel.set(0, 0, 0);
+        yaw = Math.atan2(-dir.x, -dir.z); pitch = Math.asin(clamp(dir.y, -1, 1));
+      }
+      function action(name) {
+        lastInput = performance.now();
+        if (name === 'next' || name === 'prev') { if (api.mode === 'orbit') syncFromCamera(); api.mode = 'tour'; seg = null; nextStop(name === 'next' ? 1 : -1); }
+        else if (name === 'shot') { if (api.mode === 'orbit') syncFromCamera(); api.mode = 'tour'; seg = null; const v = shotView(); if (v) flyTo(v); }
+        else if (name === 'tour') { if (api.mode === 'tour') startManual(); else startTour(); showHint(api.mode === 'tour' ? 'Autopilot on' : 'Autopilot off · free flight', 2.5); }
+        else if (name === 'info') { cardOn = !cardOn; if (!cardOn) showCard(null); else if (seg && seg.type === 'hold' && seg.view.board) showCard(seg.view.board.movie); showHint(cardOn ? 'Info cards on' : 'Info cards off', 2); }
+        else if (name === 'help') showHint(PAD_HELP, 8);
+      }
+      const prevBtn = [];
+      const dz = (v) => { const a = Math.abs(v); return a < 0.16 ? 0 : Math.sign(v) * (a - 0.16) / 0.84; };
+      const inp = { mx: 0, mz: 0, my: 0, lx: 0, ly: 0, boost: 0 };
+      function readInput() {
+        inp.mx = inp.mz = inp.my = inp.lx = inp.ly = inp.boost = 0;
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (const gp of pads) {
+          if (!gp || !gp.connected) continue;
+          const ax = gp.axes, bt = gp.buttons, val = (i) => (bt[i] ? bt[i].value : 0), down = (i) => !!(bt[i] && bt[i].pressed);
+          inp.mx += dz(ax[0] || 0); inp.mz += -dz(ax[1] || 0); inp.lx += dz(ax[2] || 0); inp.ly += -dz(ax[3] || 0);
+          inp.my += val(7) - val(6);
+          if (down(0)) inp.boost = 1;
+          const edges = { 5: 'next', 15: 'next', 4: 'prev', 14: 'prev', 1: 'shot', 3: 'tour', 2: 'info', 9: 'help' };
+          for (const i in edges) { const d = down(+i), k = gp.index * 32 + (+i); if (d && !prevBtn[k]) action(edges[i]); prevBtn[k] = d; }
+          break;
+        }
+        const k = (c) => (keys.has(c) ? 1 : 0);
+        inp.mx += k('KeyD') - k('KeyA'); inp.mz += k('KeyW') - k('KeyS'); inp.my += k('KeyE') - k('KeyQ');
+        inp.lx += k('ArrowRight') - k('ArrowLeft'); inp.ly += k('ArrowUp') - k('ArrowDown');
+        if (k('ShiftLeft') || k('ShiftRight')) inp.boost = 1;
+        return Math.abs(inp.mx) + Math.abs(inp.mz) + Math.abs(inp.my) + Math.abs(inp.lx) + Math.abs(inp.ly) > 0;
+      }
+      function runManual(dt) {
+        yaw -= inp.lx * 1.7 * dt; pitch = clamp(pitch + inp.ly * 1.2 * dt, -1.35, 1.35);
+        dir.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+        const speed = (inp.boost ? 95 : 30) * (0.5 + Math.min(1.5, pos.y / 60));   // slower near the street
+        _a.set(-dir.z, 0, dir.x).normalize();   // right
+        _b.copy(dir).multiplyScalar(inp.mz).addScaledVector(_a, inp.mx); _b.y += inp.my * 0.8;
+        _b.multiplyScalar(speed);
+        vel.lerp(_b, 1 - Math.exp(-dt / 0.35));
+        pos.addScaledVector(vel, dt);
+        collide(pos);
+        fov = 58;
+      }
+
+      // ── frame: runs before every other module reads the camera ───────────
+      const PT = window.__cityProd, _pre = PT ? PT._pre : null;
+      function frame() {
+        const now = performance.now(), dt = Math.min(0.3, Math.max(0, (now - lastT) * 0.001));
+        lastT = now;
+        if (hintUntil && now > hintUntil) { hint.classList.remove('on'); hintUntil = 0; }
+        updateBoards(dt, now);
+        const active = readInput();
+        if (active) { lastInput = now; startManual(); }
+        if (api.mode !== 'tour' && now - lastInput > IDLE * 1000) startTour();
+        if (api.mode === 'orbit') return;
+        if (api.mode === 'tour') runTour(dt); else runManual(dt);
+        const tau = api.mode === 'tour' ? 0.55 : 0.1, k = 1 - Math.exp(-dt / tau);
+        sPos.lerp(pos, k); sDir.lerp(dir, k).normalize(); sFov += (fov - sFov) * (1 - Math.exp(-dt / 0.8));
+        _c.copy(sPos).addScaledVector(sDir, 60);
+        window.__cityCam.set([sPos.x, sPos.y, sPos.z], [_c.x, _c.y, _c.z], Math.abs(cam.fov - sFov) > 0.02 ? sFov : undefined);
+      }
+      if (PT) PT._pre = () => { if (_pre) _pre(); frame(); };
+      else (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(frame);
+
+      // ── start ────────────────────────────────────────────────────────────
+      function start(list) {
+        api.movies = list.filter((m) => m && m.title && (m.poster || m.canvas));
+        api.movies.forEach((m, i) => { m.rk = rnd(); void i; });
+        buildBoards();
+        api.boards.forEach((b) => { b.rk = rnd(); });
+        seg = null;
+      }
+      fetch('movies.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((j) => {
+        const list = Array.isArray(j) ? j : j.movies;
+        if (!list || !list.length) throw new Error('empty');
+        start(list);
+      }).catch(() => { api.placeholder = true; start(placeholderMovies()); showHint('No movies.json yet · showing sample posters\nRun tools/fetch-movies.mjs', 10); });
+      const gb = document.getElementById('generate-btn');
+      if (gb) gb.addEventListener('click', () => setTimeout(() => { try { api.movies.forEach((m) => { m.onBoard = 0; }); buildBoards(); api.boards.forEach((b) => { b.rk = rnd(); }); seg = null; lastBoard = null; } catch (e) { console.warn('[screensaver]', e); } }, 120));
+      // screensaver housekeeping: hide the UI, keep the display awake
+      setTimeout(() => { try { window.__cityUI.hide(); } catch (e) { document.body.classList.add('cinema'); } }, 80);
+      const wake = () => { try { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); } catch (e) { /* unsupported */ } };
+      wake(); document.addEventListener('visibilitychange', wake);
+      // ?report=1: every 10 s send fps / quality tier / canvas size / GPU to the server log (GET /ss-report), for tuning on the Pi
+      if (Q.get('report') === '1') {
+        let n = 0, t0 = performance.now();
+        (function count() { n++; requestAnimationFrame(count); })();
+        setInterval(() => {
+          const t = performance.now(), L = window.__cityLOD || {};
+          let gl = '?'; try { const g = renderer.getContext(), e = g.getExtension('WEBGL_debug_renderer_info'); if (e) gl = g.getParameter(e.UNMASKED_RENDERER_WEBGL); } catch (e) { /* no info */ }
+          fetch(`ss-report?fps=${(n * 1000 / (t - t0)).toFixed(1)}&tier=${(L.tier && L.tier.id) || L.mode}&canvas=${canvas.width}x${canvas.height}&calls=${renderer.info.render.calls}&tris=${renderer.info.render.triangles}&boards=${api.boards.length}&mode=${api.mode}&gl=${encodeURIComponent(gl)}`).catch(() => {});
+          n = 0; t0 = t;
+        }, 10000);
+      }
+      api.next = () => action('next'); api.prev = () => action('prev'); api.tour = startTour; api.rebuild = buildBoards;
+      api.state = () => ({ mode: api.mode, seg: seg && seg.type, boards: api.boards.length, movies: api.movies.length, focus: focus && focus.movie && focus.movie.title });
+      return api;
+    })();
+    // ========== END MOVIE-SCREENSAVER MODULE ==========
   </script>
 </body>
 </html>
