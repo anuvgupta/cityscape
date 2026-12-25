@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.80</div>
+    <div class="title">Cityscape · v0.81</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -1510,7 +1510,23 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           mesh.matrixAutoUpdate = false;
           const ch = { mesh, sphere, maxSize, maxExt, on: true, lvl: 0, geos: [geo, null, null], sizes: null, n: idx.length };
           if (!ibg && pol.kind === 'prop') { ch.sizes = new Float32Array(idx.length); idx.forEach((i, k) => { ch.sizes[k] = px[i * 5 + 4]; }); }
-          if (levels) ch.plv = levels;
+          // perf audit s3: per-instance screen-size compaction (see compact()): instance centre + radius in
+          // source space and a pristine copy of the (size-sorted) matrices / colours
+          if (!ibg && pol.kind === 'prop' && idx.length >= 48) {
+            ch.pos = new Float32Array(idx.length * 4);
+            idx.forEach((i, k) => { ch.pos[k * 4] = px[i * 5]; ch.pos[k * 4 + 1] = px[i * 5 + 1]; ch.pos[k * 4 + 2] = px[i * 5 + 2]; ch.pos[k * 4 + 3] = px[i * 5 + 3]; });
+            ch.srcM = mesh.instanceMatrix.array.slice(); ch.srcC = mesh.instanceColor ? mesh.instanceColor.array.slice() : null; ch.pk = null;
+            ch.srcA = []; for (const k in geo.attributes) { const at = geo.attributes[k]; if (at.isInstancedBufferAttribute) ch.srcA.push([at, at.array.slice(), at.itemSize]); }   // per-instance attributes move with their instance
+          }
+          // perf audit s3: per-chunk level shells. The decimated levels are simplified from the SOURCE geometry, whose
+          // per-instance attributes (aSeed / aLit / aFx ...) are the unsliced source arrays: swapping a chunk to a
+          // level paired its instances with other instances' attributes. Each chunk now gets its own shell of every
+          // level that shares the level's vertex data and the chunk's own sliced per-instance attributes.
+          if (levels) ch.plv = levels.map((L) => {
+            const lg = shell(L.geo, false, []);
+            for (const k in geo.attributes) if (geo.attributes[k].isInstancedBufferAttribute) { lg.setAttribute(k, geo.attributes[k]); lg.userData.lodShared.push(k); }
+            lg.boundingSphere = geo.boundingSphere; return { px: L.px, geo: lg };
+          });
           [midBase, farBase].forEach((base, li) => {
             if (!base) return;
             const mg = shell(base, true, []);
@@ -1525,7 +1541,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       }
       function unchunk(rec) {
         if (!rec.c) return;
-        for (const ch of rec.c.chunks) { freeGeo(ch.geos[0]); freeGeo(ch.geos[1]); freeGeo(ch.geos[2]); if (ch.mesh.isInstancedMesh) ch.mesh.dispose(); }
+        for (const ch of rec.c.chunks) { if (ch.plv) for (const L of ch.plv) freeGeo(L.geo); freeGeo(ch.geos[0]); freeGeo(ch.geos[1]); freeGeo(ch.geos[2]); if (ch.mesh.isInstancedMesh) ch.mesh.dispose(); }
         freeGeo(rec.c.midBase); freeGeo(rec.c.farBase);
         if (rec.c.levels) for (const L of rec.c.levels) freeGeo(L.geo);
         lodRoot.remove(rec.c.group);
@@ -1782,7 +1798,14 @@ vec4 diffuseColor = vec4( diffuse, opacity );
             const lvl = d > (ch.lvl >= 2 ? sf * 0.92 : sf) ? 2 : d > (ch.lvl >= 1 ? sw * 0.92 : sw) ? 1 : 0;
             if (lvl !== ch.lvl) { ch.lvl = lvl; ch.mesh.geometry = ch.geos[lvl]; }
           }
-          if (on && ch.sizes) {
+          if (ch.pk && api.compactOn === false) {           // debug / A-B: restore the pristine buffer
+            ch.mesh.instanceMatrix.array.set(ch.srcM); ch.mesh.instanceMatrix.clearUpdateRanges && ch.mesh.instanceMatrix.clearUpdateRanges(); ch.mesh.instanceMatrix.needsUpdate = true;
+            if (ch.srcC) { ch.mesh.instanceColor.array.set(ch.srcC); ch.mesh.instanceColor.clearUpdateRanges && ch.mesh.instanceColor.clearUpdateRanges(); ch.mesh.instanceColor.needsUpdate = true; }
+            for (const [at, ar] of ch.srcA) { at.array.set(ar); at.clearUpdateRanges && at.clearUpdateRanges(); at.needsUpdate = true; }
+            ch.pk = null;
+          }
+          if (on && ch.pos && api.compactOn !== false) compact(ch, t.px * (pol.pxMul || 1) / K * 0.94, rec);
+          else if (on && ch.sizes) {
             // audit: per-instance screen-size cull inside the chunk (same px threshold as the chunk
             // cull, measured at the chunk's nearest point, so it only ever drops sub-threshold instances)
             const smin = d * t.px * (pol.pxMul || 1) / K * 0.94, sz = ch.sizes;
@@ -1798,6 +1821,49 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           }
           if (on) s.visible++;
         }
+      }
+      // perf audit s3: the chunk-level size cull above measures every instance at the chunk's NEAREST point,
+      // and the big prop batches (steampunk iron / pipes / elbows, rooftop steel) end up in a few city-wide
+      // chunks the camera sits inside (d = 0): nothing was ever dropped, and ~150k sub-pixel boxes were
+      // drawn at the aerial camera. compact() applies the same pixel threshold per instance, with each
+      // instance's own distance, and packs the survivors (in their size order) to the front of the
+      // chunk's instance buffer. Conservative: an instance is dropped only below 50% of the threshold,
+      // and the set is rebuilt before the camera can have moved close enough for a dropped instance to
+      // reach the threshold (or when the threshold itself changes: tier, fov, viewport).
+      const _cl = new THREE.Vector3(), _wi = new THREE.Matrix4();
+      function compact(ch, thr, rec) {
+        if (rec._camF !== frameNo) { rec._camF = frameNo; _wi.copy(rec.c.group.matrixWorld).invert(); rec._cl = (rec._cl || new THREE.Vector3()).copy(_cam).applyMatrix4(_wi); }
+        const cl = rec._cl, st = ch.pk;
+        if (st && st.thr === thr && Math.hypot(cl.x - st.x, cl.y - st.y, cl.z - st.z) < st.slack) return;
+        const F = 0.5, P = ch.pos, S = ch.sizes, n = S.length, src = ch.srcM, dst = ch.mesh.instanceMatrix.array, sc = ch.srcC;
+        const thrF = thr * F;
+        let k = 0, dCut = Infinity, h = 0;
+        for (let i = 0; i < n; i++) {
+          const dx = P[i * 4] - cl.x, dy = P[i * 4 + 1] - cl.y, dz = P[i * 4 + 2] - cl.z;
+          const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - P[i * 4 + 3]);
+          if (S[i] >= d * thrF) { h = (h * 31 + i + 1) | 0; k++; } else if (d < dCut) dCut = d;
+        }
+        const changed = !st || st.k !== k || st.h !== h;
+        ch.pk = { x: cl.x, y: cl.y, z: cl.z, thr, k, h, slack: dCut === Infinity ? 1e9 : dCut * (1 - F) * 0.9 };
+        if (!changed) return;
+        if (k === n) { dst.set(src); if (sc) ch.mesh.instanceColor.array.set(sc); for (const [at, ar] of ch.srcA) at.array.set(ar); }
+        else {
+          const ca = sc ? ch.mesh.instanceColor.array : null;
+          for (let i = 0, j = 0; i < n; i++) {
+            const dx = P[i * 4] - cl.x, dy = P[i * 4 + 1] - cl.y, dz = P[i * 4 + 2] - cl.z;
+            const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - P[i * 4 + 3]);
+            if (S[i] < d * thrF) continue;
+            dst.set(src.subarray(i * 16, i * 16 + 16), j * 16); if (ca) ca.set(sc.subarray(i * 3, i * 3 + 3), j * 3);
+            for (const [at, ar, w] of ch.srcA) at.array.set(ar.subarray(i * w, i * w + w), j * w);
+            j++;
+          }
+        }
+        const im = ch.mesh.instanceMatrix;
+        if (im.clearUpdateRanges) { im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(1, k) * 16); }
+        im.needsUpdate = true;
+        if (sc) { const ic = ch.mesh.instanceColor; if (ic.clearUpdateRanges) { ic.clearUpdateRanges(); ic.addUpdateRange(0, Math.max(1, k) * 3); } ic.needsUpdate = true; }
+        for (const [at, , w] of ch.srcA) { if (at.clearUpdateRanges) { at.clearUpdateRanges(); at.addUpdateRange(0, Math.max(1, k) * w); } at.needsUpdate = true; }
+        ch.mesh.count = k;
       }
       function heroLod(rec) {
         const o = rec.src, h = rec.h, t = api.settings, n = o.count, a = o.instanceMatrix.array;
@@ -1857,7 +1923,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           if (!hudStat.t0) hudStat.t0 = now;
           if (now - hudStat.t0 >= 0.5) { hudStat.fps = hudStat.n / (now - hudStat.t0); hudStat.n = 0; hudStat.t0 = now; drawHud(); }
           auto.sample(now, dt);
-          if (!api.enabled) return;
+          if (!api.enabled) { runGates(); return; }
           K = window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
           // r3/A: exp2 fog transmittance < ~0.15% beyond 2.55 / density: cull chunks / registered props there
           fogCap = scene.fog && scene.fog.isFogExp2 && scene.fog.density > 1e-4 ? 3.2 / scene.fog.density : Infinity;
@@ -1883,8 +1949,46 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           }
           api._visibleChunks = s.visible;
           regLod();
+          runGates();
         } finally { if (S) S.cur = prevCtx; }
       };
+
+      // ── perf audit s3: exact visibility gates ─────────────────────────
+      // Shader-placed batches (frustumCulled = false: instances are positioned in the vertex shader)
+      // were drawn at every camera even when no instance could reach the screen. gate(obj, fn): once
+      // per frame, with the final camera pose, fn(frustum, camPos) returns false only when the module
+      // can prove nothing of obj is visible (its own CPU copy of the instance paths / shader distance
+      // cut-offs, tested with margins). The object is then parked on the hidden layer for that frame
+      // (layers, not .visible, so module logic that reads / toggles .visible is untouched). Pixel-exact.
+      const gates = new Map(), _frus = new THREE.Frustum(), _pv = new THREE.Matrix4();
+      api.gate = (obj, fn) => { if (obj && fn) gates.set(obj, { fn, hid: false, mask: 0 }); return obj; };
+      api.ungate = (obj) => { const g = gates.get(obj); if (g && g.hid) obj.layers.mask = g.mask; gates.delete(obj); };
+      // standard InstancedMesh whose matrices move every frame (CPU): any instance sphere (radius r in
+      // instance-local units x its largest scale) in the frustum -> drawn.
+      const _gsp = new THREE.Sphere();
+      api.gateInstanced = (mesh, r) => api.gate(mesh, (fr) => {
+        const a = mesh.instanceMatrix.array, w = mesh.matrixWorld;
+        mesh.updateWorldMatrix(true, false);
+        for (let i = 0, n = mesh.count; i < n; i++) {
+          const o = i * 16, sc = Math.sqrt(Math.max(a[o] * a[o] + a[o + 1] * a[o + 1] + a[o + 2] * a[o + 2], a[o + 4] * a[o + 4] + a[o + 5] * a[o + 5] + a[o + 6] * a[o + 6], a[o + 8] * a[o + 8] + a[o + 9] * a[o + 9] + a[o + 10] * a[o + 10]));
+          _gsp.center.set(a[o + 12], a[o + 13], a[o + 14]).applyMatrix4(w); _gsp.radius = r * sc * w.getMaxScaleOnAxis();
+          if (fr.intersectsSphere(_gsp)) return true;
+        }
+        return false;
+      });
+      api.gateStats = () => { let hid = 0; for (const g of gates.values()) if (g.hid) hid++; return { gates: gates.size, hidden: hid }; };
+      function runGates() {
+        if (!gates.size) return;
+        camera.updateMatrixWorld(); _cam.setFromMatrixPosition(camera.matrixWorld);
+        _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pv);
+        for (const [o, g] of gates) {
+          if (!attached(o)) { if (g.hid) o.layers.mask = g.mask; gates.delete(o); continue; }
+          let show = true;
+          if (api.enabled && api.gatesOn !== false) { try { show = g.fn(_frus, _cam) !== false; } catch (e) { show = true; } }
+          if (!show && !g.hid) { g.hid = true; g.mask = o.layers.mask; o.layers.mask = 1 << HIDDEN; }
+          else if (show && g.hid) { g.hid = false; o.layers.mask = g.mask; }
+        }
+      }
 
       // ── generic registration ──────────────────────────────────────────
       // register(obj, opts): instanced (InstancedMesh / instanced actor geometry) -> chunked with
@@ -1913,6 +2017,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         return obj;
       };
       api.registerInstanced = (mesh, opts) => api.register(mesh, opts || {});
+      api.isRegistered = (o) => { for (let p = o; p; p = p.parent) if (regs.has(p) || recs.has(p)) return true; return false; };   // perf audit s3: debug / audits
       api.unregister = (obj) => { regs.delete(obj); const rec = recs.get(obj); if (rec) { dropRec(rec); obj.userData.lodSkip = true; } };
       api.simplify = simplify;
       api.__F = THREE.Frustum;
@@ -11646,7 +11751,7 @@ void main(){
         bm.instanceMatrix.needsUpdate = true; if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
         bm.computeBoundingSphere(); reg(bm, 'tmBulbs', undefined, 260);
         for (const q of ppl) if (q.pose === 1 && !q.keepRy) q.ry = 0;
-        const pm = peopleMesh(ppl, peopleMat, false); pm.frustumCulled = false; reg(pm, 'tmPeople', undefined, 88);
+        const pm = peopleMesh(ppl, peopleMat, false); pm.boundingSphere.radius += 1.5; pm.frustumCulled = true; reg(pm, 'tmPeople', undefined, 88);   // perf audit s3: frustum-culled by its walker-aware bounding sphere (+1.5 m margin): 66k tris were drawn from every camera within 88 m
         reg(halosMesh(halos), 'tmHalos', 6);
         {
           const g = new THREE.PlaneGeometry(uHalf.value.x * 2, uHalf.value.y * 2); g.rotateX(-Math.PI / 2); g.translate(0, 0.02, 1.2);
@@ -14623,6 +14728,8 @@ void main(){
         const cR = new THREE.Color(2.6, 0.25, 0.2);
         for (let i = 0; i < boats.length; i++) { boatLights.setColorAt(i * 2, i % 3 === 1 ? cB : cA); boatLights.setColorAt(i * 2 + 1, cR); }
         boatRoot.add(boatMesh, boatLights);
+        // perf audit s3: barge hull (~2.2k tris each, 9 barges, frustumCulled = false) only drawn when a barge can be on screen
+        if (window.__cityLOD && window.__cityLOD.gateInstanced) { window.__cityLOD.gateInstanced(boatMesh, 6.5); window.__cityLOD.gateInstanced(boatLights, 0.5); }
         api.stats.boats = boats.length;
         window.__cityBoatPos = (moored) => { if (!boatMesh) return null; const m = new THREE.Matrix4(); let best = null; for (let i = 0; i < boats.length; i++) { if (!!boats[i].moored !== !!moored) continue; boatMesh.getMatrixAt(i, m); const e = m.elements, d = Math.hypot(e[12], e[14]); if (!best || d < best.d) best = { x: e[12], y: e[13], z: e[14], d, i }; } return best; };   // detailer p7: framing helper (nearest barge to the centre)
         return true;
@@ -16937,6 +17044,29 @@ void main(){
       // ── build ────────────────────────────────────────────────────────────
       let builtFor = null, lightMesh = null, bodyMesh = null, hazeMesh = null, nCars = 0, nHaze = 0;
       const HERO_MAX = 28; let heroMesh = null, heroSrc = null;
+      // perf audit s3: exact frustum / distance gates (both batches are shader-placed, frustumCulled = false).
+      // Same analytic path as r4Path (s = fract(phase + t * speed / L), lane offset along sd); a car is
+      // at most ~2.6 m long / 1.6 m tall around p, so a 4.5 m sphere around p + 0.8 y is conservative.
+      const heroP = new Float32Array(HERO_MAX * 3), _gs = new THREE.Sphere();
+      function gateBody(fr, cp) {
+        if (!heroSrc || !bodyMesh) return true;
+        const { A, B, C } = heroSrc, t = uT.value, R = 180.05;     // the shader cut tests p itself
+        for (let i = 0, N = bodyMesh.count; i < N; i++) {
+          const ax = A[i * 3], ay = A[i * 3 + 1], az = A[i * 3 + 2], dx = B[i * 3] - ax, dz = B[i * 3 + 2] - az, L = Math.hypot(dx, B[i * 3 + 1] - ay, dz) || 1;
+          const u = C[i * 4 + 1] + t * C[i * 4] / L, f = u - Math.floor(u);
+          const px = ax + dx * f - dz / L * C[i * 4 + 2], py = ay + (B[i * 3 + 1] - ay) * f, pz = az + dz * f + dx / L * C[i * 4 + 2];
+          const ex = px - cp.x, ey = py - cp.y, ez = pz - cp.z;
+          if (ex * ex + ey * ey + ez * ez > R * R) continue;                 // shader: dc > 180 -> collapsed (whole car)
+          _gs.center.set(px, py + 0.8, pz); _gs.radius = 4.5;
+          if (fr.intersectsSphere(_gs)) return true;
+        }
+        return false;
+      }
+      function gateHero(fr) {
+        if (!heroMesh) return true;
+        for (let k = 0, n = heroMesh.count; k < n; k++) { _gs.center.set(heroP[k * 3], heroP[k * 3 + 1] + 0.8, heroP[k * 3 + 2]); _gs.radius = 12; if (fr.intersectsSphere(_gs)) return true; }
+        return heroMesh.count === 0;
+      }
       function pickHeroes(t) {
         if (!heroMesh || !heroSrc || !bodyMesh) return;
         const on = bodyMesh.visible && uHeroR.value > 4;
@@ -16950,6 +17080,7 @@ void main(){
           const ex = px - cp.x, ey = A[i * 3 + 1] - cp.y, ez = pz - cp.z;
           if (ex * ex + ey * ey + ez * ez > R2) continue;
           hA.array.set(A.subarray(i * 3, i * 3 + 3), n * 3); hB.array.set(B.subarray(i * 3, i * 3 + 3), n * 3); hC.array.set(C.subarray(i * 4, i * 4 + 4), n * 4);
+          heroP[n * 3] = px; heroP[n * 3 + 1] = A[i * 3 + 1]; heroP[n * 3 + 2] = pz;   // perf audit s3: frustum gate
           n++;
         }
         if (n) { hA.needsUpdate = hB.needsUpdate = hC.needsUpdate = true; }
@@ -16994,6 +17125,7 @@ void main(){
         for (const [k, w] of [['aA', 3], ['aB', 3], ['aC', 4]]) { const at = new THREE.InstancedBufferAttribute(new Float32Array(HERO_MAX * w), w); at.setUsage(THREE.DynamicDrawUsage); hg.setAttribute(k, at); }
         heroMesh = new THREE.InstancedMesh(hg, heroCarMat, HERO_MAX); heroMesh.count = 0; heroMesh.name = 'r5HeroCars';
         heroMesh.frustumCulled = false; root.add(heroMesh);
+        if (window.__cityLOD && window.__cityLOD.gate) { window.__cityLOD.gate(bodyMesh, gateBody); window.__cityLOD.gate(heroMesh, gateHero); }
         // haze: one card per run (cyan mostly, warm where the traffic is dense / near markets)
         const H0 = [], H1 = [];
         for (const [ri, r] of runs.entries()) {
@@ -22032,6 +22164,12 @@ void main() {
       function add(m, cull) {
         m.frustumCulled = false; root.add(m); meshes.push(m);
         if (window.__cityLOD) window.__cityLOD.register(m, { near: m, cull });
+        // perf audit s3: static sprawl / crown kits (plain instanceMatrix placement, no vertex displacement)
+        // are only drawn when an instance sphere is in the frustum (~100k tris at street / canyon cameras)
+        if (window.__cityLOD && window.__cityLOD.gateInstanced && m.isInstancedMesh && /^(skySprawl|skyCrown_)/.test(m.name || '')) {
+          const g = m.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+          window.__cityLOD.gateInstanced(m, g.boundingSphere.center.length() + g.boundingSphere.radius + 0.5);
+        }
       }
       const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
       // ── r3/A REEL DRESSING (owner reference reel): the signature details of its colossal towers ──

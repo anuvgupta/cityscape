@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.80)
+## Current State (v0.81)
+
+Season 3 performance / LOD audit (iPad Safari). Only invisible cost was cut; fog, bloom, emissive and detail at normal viewing distances are unchanged (same-frame A/B on Medium: 0 to 3 pixels differ by more than 32/255 per 960x540 frame).
+- `__cityLOD.gate(obj, fn)` / `gateInstanced(mesh, r)`: exact per-frame visibility gates for shader-placed or moving batches drawn with `frustumCulled = false`. Run in `__cityLOD.frame()` with the final camera pose; a gated object is parked on the hidden layer (its `.visible` is untouched). `gateStats()`, `gatesOn = false` for A/B.
+- Gated: street-glow far cars `r4bCars` (CPU copy of the r4Path plus the shader's 180 m cut; 88k tris, hidden at the aerial and skyline cameras), hero cars `r5HeroCars` (per-hero frustum test), the p7 canal barges and their lamps, and the static skyline sprawl / crown kits (`skySprawl*`, `skyCrown_*`). Terrace market people (`tmPeople`, 66k tris) are frustum-culled by their own walker-aware bounding sphere.
+- Per-instance screen-size compaction for chunked props: the chunk cull measured every instance at the chunk's nearest point, so city-wide chunks the camera sits inside (steampunk iron / pipes / elbows, rooftop steel) never dropped anything. Instances below half the tier's pixel threshold, by their own distance, are packed out of the instance buffer (per-instance attributes move with them); rebuilt only before the camera could bring a dropped instance to the threshold, or when the threshold changes. `__cityLOD.compactOn = false` for A/B.
+- Fixed: decimated prop levels used the source batch's unsliced per-instance attributes (aSeed / aLit / aFx paired with other instances); each chunk now gets its own level shells.
+- `__cityLOD.isRegistered(obj)` debug helper.
+- Medium, 960x540, calls / triangles before -> after: wide aerial 356 / 1.69M -> 358 / 1.54M; mid skyline 367 / 2.08M -> 364 / 1.92M; street 416 / 2.29M -> 420 / 2.09M; market 352 / 2.34M -> 352 / 2.17M; magenta pocket 22 / 93k (unchanged). High: aerial 381 / 1.91M -> 385 / 1.75M, street 433 / 2.43M -> 438 / 2.31M.
+
+## Previous State (v0.80)
 
 Detail pass p7 (slum and water) merged; its code landed in the v0.79 merge commit, this entry documents it:
 - Canal barges are drawn for the first time (own scene group `p7Boats`; the `streetR2` root stays LOD-culled, so the r2 canyon cars under it remain hidden). Lofted working barge (about 2,200 tris) with wheelhouse, nav lights, tarp canopy, cargo, fenders, vertex-colour albedo and baked lantern spill; gentle roll and pitch. 4 moving barges kept to the in-city reach, 5 moored at the new jetties. `window.__cityBoatPos(moored)` framing helper.
