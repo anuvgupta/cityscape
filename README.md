@@ -36,7 +36,26 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.88)
+## Current State (v0.89)
+
+Season 3 clips: ten 10-second clips of the Season 3 cameras, rendered and given a final editor review. No scene or code changes besides the version label.
+- Camera paths, the sampler and the verify script are in `docs/handoff/s3-clips/` (`s3-clips.json`, `sample.mjs`, `verify.mjs`).
+- `s3c03` uses its retake path (the push stops at z=-23.6 to avoid a one-frame haze pop).
+
+### Season 3 clips
+The clips are in `clips/s3` locally (`clips/` is git-ignored, so the MP4s are not in the repo). `clips/s3/README.md` lists each file with its place, shot type, aspect, duration, rating and note. All are 10 s, 30 fps, H.264, rendered frame by frame through `window.__cityCapture` on the High tier; `s3c*` are 1920x1080, `s3v*` are 1080x1920. Ratings are 0-10 from the editor review; nothing was re-rendered after it.
+- `s3c01.mp4`: jellyfish over the fog city; high oblique drift and descent; 16:9; 8/10
+- `s3v03.mp4`: cabin with the jellyfish through the windscreen; slow fly-in; 9:16; 7.5/10 (dark)
+- `s3v01.mp4`: rain on the round window; lateral track with a tower wipe; 9:16; 7.5/10 (bluer than the reel)
+- `s3c02.mp4`: sign canyon hero screen; slow push; 16:9; 7/10 (half the frame is dark tower faces)
+- `s3c06.mp4`: megatower canyon at eye level; long-lens truck; 16:9; 7/10 (evenly teal)
+- `s3c05.mp4`: rainy skyway deck; very slow dolly; 16:9; 7/10 (empty lower deck)
+- `s3c03.mp4`: terrace market aisle; slow push; 16:9; 6.5/10 (flat silhouettes, planter blocks the foreground early)
+- `s3v04.mp4`: magenta balcony; rise then drift; 9:16; 6.5/10 (near-pause mid-move, flat towers)
+- `s3v02.mp4`: megatower canyon look-down; slow descent; 9:16; 5.5/10 (murky)
+- `s3c04.mp4`: apartment window over the avenue; slow drift; 16:9; 5.5/10 (dark surround, sign flicker)
+
+## Previous State (v0.88)
 
 Season 3 stills: the cinematographer's 12 best cameras, re-rendered at 4K and listed first in the Shots menu.
 - `window.__cityShots` now starts with 12 `S3-NN` presets (also on `window.__cityShotsS3`). They are added after every module has built and carry `s3: true`, and the generators that keep shot sightlines open skip them, so the city layout is unchanged.
