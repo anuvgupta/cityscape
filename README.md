@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.68)
+## Current State (v0.69)
+
+Model detail pass (facades):
+- New FACADE-RELIEF module (`window.__cityFacadeRelief = { stats, rebuild(), root }`): real instanced geometry over the painted facades with one shared near-black shader (blue rim on upward faces, cyan street bounce, fog-ceiling dissolve, follows the sunset sky). Rebuilds with the reel towers.
+- Megatowers: louvred mechanical floors with projecting ledges (465), corner piers on masonry towers, mullion fins; lit windows now sit in pockets per type (apartment clusters, office runs, curtain-wall stacks) instead of a uniform dim sprinkle; faint piers, slab edges and lit/shadow sides.
+- Reel towers (29): four skins per seed, weathering streaks, halved window module, ledges, crown parapets, plant penthouses, condensers and masts.
+- Low/mid-rise: roof parapets, cornices, shop canopies, downpipes, AC condensers, balcony stacks, fins, and roof clutter on 336 bare roofs.
+
+## Previous State (v0.68)
 
 - **Season 2 wrap-up: six side branches merged** (each built by a separate agent in its own worktree, then smoke-tested together: no page errors, and screenshots compared with v0.67 at the aerial, clock tower and market cameras):
   - **Amber traffic river** (TRAFFIC-RIVER module, `window.__cityTrafficRiver`): 35 arterial street runs, 3,909 light dots in 2 draw calls, amber / warm-white one way and red the other, plus a warmed street mist. From the air the street grid now reads as glowing warm lines under the blue fog, the warm-against-cool contrast of the reel
