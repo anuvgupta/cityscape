@@ -7001,6 +7001,124 @@ float adLED(vec2 uv, float asp, float n){
       return api;
     })();
     // ========== END ENTITIES MODULE ==========
+    // ========== BEGIN STREET-KIT MODULE (model detailer pass 6: street furniture) ==========
+    // Shared street-furniture geometry (non-indexed position + normal + uv), built once and reused by the
+    // life-districts lamps, the park and the platform decks. No meshes or materials of its own: every part
+    // is merged into the batches of the module that places it, so this adds zero draw calls.
+    // API: window.__cityStreetKit = { lamp(), trunk(), crown(i), lantern(), bench(), stats }
+    window.__cityStreetKit = (() => {
+      const cache = {};
+      const memo = (k, f) => cache[k] || (cache[k] = f());
+      const merge = (list) => {
+        const pos = [], nor = [], uv = [];
+        for (const g0 of list) {
+          const g = g0.index ? g0.toNonIndexed() : g0;
+          pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
+          if (g.attributes.uv) uv.push(...g.attributes.uv.array); else for (let i = 0; i < g.attributes.position.count; i++) uv.push(0, 0);
+        }
+        const out = new THREE.BufferGeometry();
+        out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        return out;
+      };
+      const Bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+      const h3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+      const vn = (x, y, z) => {                                   // value noise, 0..1
+        const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = x - xi, fy = y - yi, fz = z - zi;
+        const s = (t) => t * t * (3 - 2 * t), ux = s(fx), uy = s(fy), uz = s(fz);
+        const L = (a, b, t) => a + (b - a) * t;
+        return L(L(L(h3(xi, yi, zi), h3(xi + 1, yi, zi), ux), L(h3(xi, yi + 1, zi), h3(xi + 1, yi + 1, zi), ux), uy),
+                 L(L(h3(xi, yi, zi + 1), h3(xi + 1, yi, zi + 1), ux), L(h3(xi, yi + 1, zi + 1), h3(xi + 1, yi + 1, zi + 1), ux), uy), uz);
+      };
+      // Street lamp, post at the origin, arm over the road (+x), luminaire lens centred near x = 0.62, y = 2.47.
+      // Cast plinth, tapered post, swept tubular arm with a tie strut, lofted cobra-head housing over a lens
+      // tray. Kept to ~95 triangles (same as the stick-and-box lamp it replaces): there are ~1000 of them.
+      const lamp = () => memo('lamp', () => {
+        const parts = [];
+        parts.push(new THREE.CylinderGeometry(0.085, 0.105, 0.2, 6, 1, true).translate(0, 0.1, 0));    // plinth
+                parts.push(new THREE.CylinderGeometry(0.03, 0.056, 2.19, 5, 1, true).translate(0, 1.295, 0));    // tapered post
+                const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 2.36, 0), new THREE.Vector3(0.015, 2.5, 0), new THREE.Vector3(0.1, 2.6, 0),
+          new THREE.Vector3(0.26, 2.625, 0), new THREE.Vector3(0.44, 2.585, 0)]);
+        parts.push(new THREE.TubeGeometry(curve, 5, 0.026, 3, false));                                  // swept arm
+        parts.push(new THREE.CylinderGeometry(0.009, 0.009, 0.34, 3, 1, true).rotateZ(-0.86).translate(0.135, 2.44, 0));  // tie strut
+        {                                                                                              // cobra head: lofted shell along +x
+          const xs = [0.4, 0.56, 0.84], hw = [0.03, 0.09, 0.035], top = [2.6, 2.625, 2.54], bot = [2.56, 2.488, 2.5];
+          const P = [], ring = (i) => [[xs[i], top[i], -hw[i] * 0.55], [xs[i], top[i], hw[i] * 0.55], [xs[i], (top[i] + bot[i]) / 2 - 0.004, hw[i]], [xs[i], bot[i], hw[i] * 0.85], [xs[i], bot[i], -hw[i] * 0.85], [xs[i], (top[i] + bot[i]) / 2 - 0.004, -hw[i]]];
+          for (let i = 0; i < xs.length - 1; i++) {
+            const a = ring(i), b = ring(i + 1);
+            for (let k = 0; k < 6; k++) { const k1 = (k + 1) % 6; P.push(...a[k], ...b[k], ...b[k1], ...a[k], ...b[k1], ...a[k1]); }
+          }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+          parts.push(g);
+        }
+        parts.push(Bx(0.27, 0.014, 0.135, 0.62, 2.481, 0));                                             // lens tray rim
+        const g = merge(parts); g.computeBoundingSphere(); g.computeBoundingBox();
+        api.stats.lampTris = g.attributes.position.count / 3;
+        return g;
+      });
+      // Park tree trunk: unit height (y 0..1), flared root collar, three forking limbs that reach into the crown.
+      const trunk = () => memo('trunk', () => {
+        const parts = [new THREE.CylinderGeometry(0.034, 0.05, 0.74, 6, 2, true).translate(0, 0.37, 0),
+                       new THREE.CylinderGeometry(0.05, 0.085, 0.1, 6, 1, true).translate(0, 0.05, 0)];
+        const p = parts[0].attributes.position;                    // slight S-bend so trunks aren't ruler-straight
+        for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) + 0.02 * Math.sin(y * 5.0)); }
+        for (const [a, tilt, len, r] of [[0.4, 0.55, 0.5, 0.024], [2.5, 0.7, 0.44, 0.021], [4.4, 0.42, 0.52, 0.022], [5.6, 0.95, 0.3, 0.015]]) {
+          parts.push(new THREE.CylinderGeometry(r * 0.45, r, len, 5, 1, true).translate(0, len / 2, 0).rotateZ(-tilt).rotateY(a).translate(0.012, 0.7, 0));
+        }
+        const g = merge(parts); g.computeVertexNormals(); return g;
+      });
+      // Foliage clump: icosphere pushed in and out by two octaves of noise, flat-shaded so the facets catch
+      // the lamp light like leaf masses and the outline is ragged instead of a clean ball. Unit diameter.
+      const crown = (i, lo) => memo('crown' + (i % 3) + (lo ? 'L' : ''), () => {
+        const g = new THREE.IcosahedronGeometry(0.5, lo ? 1 : 2), p = g.attributes.position, s = (i % 3) * 7.3 + 1.7;
+        for (let k = 0; k < p.count; k++) {
+          const x = p.getX(k), y = p.getY(k), z = p.getZ(k);
+          const n = vn(x * 3.1 + s, y * 3.1 + s, z * 3.1) * 0.62 + vn(x * 8.3 + s, y * 8.3, z * 8.3 + s) * 0.38;
+          const f = (0.66 + 0.62 * n) * (y < 0 ? 1.0 - 0.3 * Math.min(1, -y * 2.4) : 1.0);     // flatter, tucked-in underside
+          p.setXYZ(k, x * f, y * f * (y < 0 ? 0.8 : 1.0), z * f);
+        }
+        g.computeVertexNormals();
+        // half-smoothed normals (weld by position, blend with the facet normal): lumpy leaf masses with soft
+        // shading breaks instead of either a clean ball or hard low-poly facets
+        const n = g.attributes.normal, acc = new Map(), key = (k) => Math.round(p.getX(k) * 500) + '_' + Math.round(p.getY(k) * 500) + '_' + Math.round(p.getZ(k) * 500);
+        for (let k = 0; k < p.count; k++) { const q = key(k), a = acc.get(q) || [0, 0, 0]; a[0] += n.getX(k); a[1] += n.getY(k); a[2] += n.getZ(k); acc.set(q, a); }
+        for (let k = 0; k < p.count; k++) { const a = acc.get(key(k)), l = Math.hypot(a[0], a[1], a[2]) || 1; const x = n.getX(k) * 0.3 + a[0] / l * 0.7, y = n.getY(k) * 0.3 + a[1] / l * 0.7, z = n.getZ(k) * 0.3 + a[2] / l * 0.7, m = Math.hypot(x, y, z) || 1; n.setXYZ(k, x / m, y / m, z / m); }
+        return g;
+      });
+      // Post-top park lantern, unit scale = 1 m wide housing; y = 0 is the glass centre. Hood with finial,
+      // four cage bars, drip ring and a necked collar under the glass.
+      const lantern = () => memo('lantern', () => {
+        const prof = [[0.0, 0.62], [0.035, 0.6], [0.03, 0.5], [0.12, 0.44], [0.4, 0.3], [0.54, 0.25], [0.54, 0.2], [0.44, 0.2]].map(([r, y]) => new THREE.Vector2(r, y));
+        const parts = [new THREE.LatheGeometry(prof, 8)];
+        for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; parts.push(Bx(0.035, 0.44, 0.035, Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4)); }
+        const neck = [[0.42, -0.22], [0.46, -0.26], [0.3, -0.34], [0.16, -0.5], [0.22, -0.56], [0.14, -0.62]].map(([r, y]) => new THREE.Vector2(r, y));
+        parts.push(new THREE.LatheGeometry(neck, 8));
+        const g = merge(parts); g.computeVertexNormals(); return g;
+      });
+      // Park bench, real units: 1.0 long (x), seat top at y = 0.27, backrest to 0.56, facing +z.
+      // Five seat slats, three back slats on a raked frame, two cast side frames with armrests, a stretcher.
+      const bench = () => memo('bench', () => {
+        const parts = [];
+        for (let k = 0; k < 4; k++) parts.push(Bx(1.0, 0.018, 0.058, 0, 0.262, -0.09 + k * 0.072));      // seat slats
+        parts.push(Bx(1.0, 0.018, 0.05, 0, 0.25, 0.185).rotateX(0.0));                                     // rolled front slat
+        for (let k = 0; k < 3; k++) parts.push(new THREE.BoxGeometry(1.0, 0.062, 0.016).rotateX(-0.2).translate(0, 0.36 + k * 0.082, -0.158 - k * 0.017));   // back slats
+        for (const e of [-0.44, 0.44]) {
+          parts.push(Bx(0.035, 0.25, 0.035, e, 0.125, 0.16));                                              // front leg
+          parts.push(new THREE.BoxGeometry(0.035, 0.6, 0.035).rotateX(-0.2).translate(e, 0.29, -0.14));    // back leg + back stile
+          parts.push(Bx(0.03, 0.03, 0.3, e, 0.235, 0.02));                                                 // seat rail
+          parts.push(Bx(0.045, 0.022, 0.34, e, 0.42, 0.01));                                               // armrest
+          parts.push(Bx(0.03, 0.17, 0.03, e, 0.335, 0.16));                                                // arm post
+          parts.push(Bx(0.07, 0.012, 0.07, e, 0.006, 0.16)); parts.push(Bx(0.07, 0.012, 0.07, e, 0.006, -0.2));   // feet
+        }
+        parts.push(Bx(0.88, 0.022, 0.022, 0, 0.1, 0.0));                                                   // stretcher
+        const g = merge(parts); return g;
+      });
+      const api = { lamp, trunk, crown, lantern, bench, stats: {} };
+      return api;
+    })();
+    // ========== END STREET-KIT MODULE ==========
     window.__citySeed.ctx('steampunk-platforms'); // production-tools: seeded RNG context
     // ========== BEGIN STEAMPUNK-PLATFORMS MODULE ==========
     // Steampunk layer + raised city + landmarks. After every Generate it picks a site in the
@@ -9118,7 +9236,7 @@ void main() {
 
         // Batches -----------------------------------------------------------
         const B = {};
-        for (const k of ['wheel', 'disc', 'iron', 'ironCyl', 'brass', 'brassCyl', 'sph', 'cone', 'pyr', 'neon', 'deck', 'fac', 'halo', 'gear', 'clock', 'sign', 'rib', 'glass', 'people', 'leaf']) B[k] = newBatch();
+        for (const k of ['wheel', 'disc', 'iron', 'ironCyl', 'brass', 'brassCyl', 'sph', 'cone', 'pyr', 'neon', 'deck', 'fac', 'halo', 'gear', 'clock', 'sign', 'rib', 'glass', 'people', 'leaf', 'bench']) B[k] = newBatch();
         const sprites = [];     // x,y,z, color, size
         const steam = [];       // x,y,z, dx,dy,dz, size, height
         const cables = [];
@@ -9648,10 +9766,9 @@ void main() {
             if (!deckFree(x, z, 0.9, p) || isTaken(x, z, 1.0) || Math.abs(x) < 8.6) continue;
             reserve(x, z, 1.0); n++; benches++;
             const ry = chance(0.5) ? 0 : Math.PI / 2;
-            lbox(B.iron, x, p.y + 0.24, z, 1.3, 0.05, 0.36, ry, COL.stoneLt);
-            chance(0.5);   // r1/B: no glowing underside (benches looked like they hover); cast-iron legs + backrest
-            for (const lg of [-0.5, 0.5]) { const ox = ry ? 0 : lg, oz = ry ? lg : 0; lbox(B.iron, x + ox, p.y + 0.11, z + oz, 0.06, 0.22, 0.34, ry, COL.soot); }
-            lbox(B.iron, x + (ry ? 0.17 : 0), p.y + 0.42, z + (ry ? 0 : 0.17), 1.3, 0.3, 0.04, ry, COL.soot);
+            chance(0.5);   // r1/B: no glowing underside (benches looked like they hover)
+            // detailer p6 (street-kit): slatted bench with cast side frames, armrests and a raked back, one instanced draw (was 4 boxes)
+            lbox(B.bench, x, p.y, z, 1.3, 1.3, 1.3, ry + Math.PI, 0x4a4640);
           }
           // planters: stone tubs with brass lip, a gnarled trunk and layered dark foliage, uplit
           for (let t = 0, n = 0; t < 200 && n < area / 420; t++) {
@@ -10153,6 +10270,7 @@ void main() {
         const fx2 = { name: 'aFx', size: 2 };
         flush(built, B.iron, GEO.box, ironMat, 'spIron');
         flush(built, B.ironCyl, GEO.cyl, ironMat, 'spIronCyl');
+        { const bm = flush(built, B.bench, window.__cityStreetKit.bench(), ironMat, 'spBenches'); if (bm) bm.userData.lodPolicy = { kind: 'prop', pxMul: 1, cell: 56, base: 1 }; }   // detailer p6 (street-kit)
         flush(built, B.brass, GEO.box, brassMat, 'spBrass');
         flush(built, B.brassCyl, GEO.pipe, pipeMat, 'spPipes');
         flush(built, B.leaf, GEO.leaf, leafMat, 'spFoliage');
@@ -12376,16 +12494,7 @@ void main(){
       }
       const Bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
       // street lamp: tapered post, curved-ish arm over the road (+x), shade
-      GEO.lamp = merge([
-        new THREE.CylinderGeometry(0.028, 0.05, 2.5, 4, 1, true).translate(0, 1.25, 0),
-        new THREE.CylinderGeometry(0.075, 0.09, 0.22, 4, 1, true).translate(0, 0.11, 0),
-        Bx(0.62, 0.035, 0.035, 0.27, 2.52, 0),
-        // r3/B: cobra-head luminaire: tapered housing, cap fin, recessed lens (was a pink cone)
-        new THREE.CylinderGeometry(0.05, 0.085, 0.07, 8, 1, false).rotateZ(Math.PI / 2).scale(1, 1, 1.6).translate(0.5, 2.535, 0),
-        Bx(0.30, 0.02, 0.12, 0.6, 2.565, 0),
-        Bx(0.26, 0.012, 0.10, 0.6, 2.49, 0),
-        new THREE.CylinderGeometry(0.03, 0.03, 0.06, 6, 1, true).translate(0.75, 2.53, 0),
-      ]);
+      GEO.lamp = window.__cityStreetKit.lamp();   // detailer p6 (street-kit): plinth, hexagonal tapered post, swept arm, lofted cobra head (was a 4-sided stick with a box arm)
       // draped tarp: sagging 4x4 sheet, unit footprint
       GEO.tarp = (() => {
         const g = new THREE.PlaneGeometry(1, 1, 5, 5).rotateX(-Math.PI / 2);
@@ -23092,7 +23201,7 @@ void main(){
         const tm = window.__cityTerraceMarket, kit = tm && tm.kit, tr = window.__cityTrafficRiver;
         if (!kit || !tr || !tr.runs || !tr.runs.length) return false;
         const B = buildings(); if (B.length < 20) return false;
-        const { G, newB, add, toGeo, bakeLit, signUV, SIGN_ROWS } = kit, mt = mats(kit);
+        const { G, newB, add, toGeo, bakeLit, signUV, SIGN_ROWS } = kit, mt = mats(kit), SK = window.__cityStreetKit;
         let seed = (Math.floor(tr.runs[0].c * 31.7 + B.length * 7.1) ^ 0x2545f491) >>> 0;
         const rnd = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
         const rr = (a, b) => a + rnd() * (b - a), pick = (a) => a[Math.floor(rnd() * a.length)];
@@ -23145,8 +23254,12 @@ void main(){
           }
           lamps.forEach(([al, la, hue], i) => {
             const [x, z] = P(al, la), hex = hue ? 0xffa030 : 0xf0e820, hgt = hue ? 2.1 : 2.7;
-            add(S, G.cyl, x, Y + hgt / 2, z, 0.07, hgt, 0.07, 0x1a1c22);
-            add(S, G.box, x, Y + hgt + 0.06, z, 0.34, 0.05, 0.34, 0x1a1c22);
+            // detailer p6 (street-kit): cast plinth, slim post with a collar, caged post-top lantern (was a stick with a square cap)
+            add(S, G.tapI, x, Y + 0.14, z, 0.2, 0.28, 0.2, 0x1a1c22);
+            add(S, G.cyl, x, Y + 0.3, z, 0.15, 0.04, 0.15, 0x24262c);
+            add(S, G.tapI, x, Y + (hgt - 0.2) / 2, z, 0.085, hgt - 0.2, 0.085, 0x1a1c22);
+            add(S, G.cyl, x, Y + hgt * 0.42, z, 0.1, 0.05, 0.1, 0x24262c);
+            add(S, SK.lantern(), x, Y + hgt - 0.08, z, 0.46, 0.46, 0.46, 0x1c1e24, { ry: i * 0.7 });
             add(E, G.cyl, x, Y + hgt - 0.08, z, 0.2, 0.2, 0.2, hex, { g: 1.5 });
             halo(x, Y + hgt - 0.08, z, hex, 0.8, 3.2);
             lights.push([x, Y + hgt - 0.3, z, 1.1, hue]);
@@ -23160,11 +23273,12 @@ void main(){
             if (pathD(al, la) < 1.3 || trees.some((q) => Math.hypot(q[0] - al, q[1] - la) < 3.6) || lamps.some((q) => Math.hypot(q[0] - al, q[1] - la) < 1.4)) continue;
             trees.push([al, la]);
             const [x, z] = P(al, la), th = rr(1.6, 3.2), cr = rr(1.5, 2.5);
-            add(S, G.cyl, x, Y + th / 2, z, 0.2, th, 0.2, 0x17120e, { seed: 8 });
+            // detailer p6 (street-kit): flared, forking trunk and noise-displaced faceted leaf masses (were a cylinder and smooth spheres)
+            add(S, SK.trunk(), x, Y, z, th * 0.95, th + cr * 0.75, th * 0.95, 0x1c1610, { seed: 8, ry: (al * 3.1 + la * 1.7) % 6.28 });
             const nb = 4 + Math.floor(rnd() * 3);
             for (let k = 0; k < nb; k++) {
               const a = rr(0, 6.28), r = k ? rr(0.4, 0.9) * cr * 0.6 : 0, s = cr * rr(0.75, 1.15) * (k ? 0.8 : 1);
-              add(S, G.sphH, x + Math.cos(a) * r, Y + th + cr * 0.45 + rr(-0.3, 0.5) * (k ? 1 : 0), z + Math.sin(a) * r, s * 2, s * rr(1.3, 1.7), s * 2, pick([0x10301a, 0x0c2614, 0x163a1c, 0x0a2010]), { seed: 8, ry: rr(0, 3), rx: rr(-0.3, 0.3), g: 1.2 });
+              add(S, SK.crown(k + trees.length, k > 0), x + Math.cos(a) * r, Y + th + cr * 0.45 + rr(-0.3, 0.5) * (k ? 1 : 0), z + Math.sin(a) * r, s * 2, s * rr(1.3, 1.7), s * 2, pick([0x10301a, 0x0c2614, 0x163a1c, 0x0a2010]), { seed: 8, ry: rr(0, 3), rx: rr(-0.3, 0.3), g: 6.0 });   // p6: leaf masses pick up the lamp light (were unlit black blobs)
             }
           }
           for (let t = 0; t < 70; t++) {
@@ -23178,7 +23292,7 @@ void main(){
             const al = rr(-HL + 2, HL - 2), la = rr(-HW + 2, HW - 2), d = pathD(al, la);
             if (d < 0.25 || d > 0.7 || lamps.some((q) => Math.hypot(q[0] - al, q[1] - la) < 1.2)) continue;
             const [x, z] = P(al, la), ry = rr(0, 3.1);
-            add(S, G.box, x, Y + 0.25, z, 1.0, 0.04, 0.3, 0x2a2420, { ry, seed: 8 }); add(S, G.box, x, Y + 0.12, z, 0.9, 0.24, 0.06, 0x14161c, { ry, seed: 8 });
+            add(S, SK.bench(), x, Y, z, 1.0, 1.0, 1.0, 0x2c2620, { ry, seed: 8 });   // detailer p6 (street-kit): slatted bench with cast side frames, armrests and a raked back (was two boxes)
             nb++;
           }
           for (let k = -1; k <= 1; k++) {
@@ -23260,6 +23374,9 @@ void main(){
                   box(ac, 0.07, 0.05, w, 0.14, 0.1, 0x1a1c22); box(ac, 1.24, 0.05, w, 0.12, 0.1, 0x1a1c22);
                   for (const e of [-1, 0, 1]) box(ac + e * (w / 2 - 0.04), 0.66, 0.05, 0.07, 1.2, 0.1, 0x15161c);
                   box(ac, 1.42, 0.42, w + 0.2, 0.03, 0.82, tarp, { rx: 0.32 }); box(ac, 1.24, 0.8, w + 0.2, 0.12, 0.02, tarp, { g: 0.8 });
+                  // detailer p6 (street-kit): awning hardware: front rail, two ribs under the tarp, two stay rods back to the wall
+                  box(ac, 1.305, 0.8, w + 0.22, 0.028, 0.028, 0x0e1014);
+                  for (const e of [-1, 1]) { box(ac + e * (w / 2 + 0.06), 1.53, 0.42, 0.02, 0.02, 0.9, 0x0e1014, { rx: 0.56 }); box(ac + e * w / 6, 1.395, 0.42, 0.022, 0.022, 0.82, 0x0e1014, { rx: 0.32 }); }
                   if (rnd() < 0.7) { const red = rnd() < 0.5, sw = Math.min(w, 2.2); box(ac, 1.86, 0.07, sw + 0.06, 0.5, 0.12, 0x15161c); glow(ac, 1.86, 0.135, sw, 0.44, red ? 0xff6a4a : 0xffd49a, { kind: 1, seed: sd, uvr: signUV(signRow++ % SIGN_ROWS, red), g: red ? 0.95 : 0.85 }); const [hx2, hz2] = Wp(ac, 0.2); halo(hx2, YS + 1.86, hz2, red ? 0xff4a22 : 0xffb060, 0.04, 2.2); }
                   for (let k = 0; k < 3; k++) if (rnd() < 0.6) box(a + rr(0.2, w - 0.2), 0.11, rr(0.25, 0.5), 0.3, 0.22, 0.26, pick([0x5a4630, 0x2a4a6a, 0x3a3c46]), { ry: th + rr(-0.3, 0.3) });
                   const [lx, lz] = Wp(ac, 0.7); lights.push([lx, YS + 0.9, lz, 1.0]);
@@ -23276,19 +23393,29 @@ void main(){
                   for (let k = 0; k < n && a < len / 2 - 0.7; k++) {
                     const col = pick([0xa8d8ff, 0xa8d8ff, 0xff5a40, 0xd8f0ff]);
                     box(a + 0.26, 0.52, 0.2, 0.5, 1.04, 0.38, 0x1c2028); glow(a + 0.26, 0.62, 0.395, 0.4, 0.66, col, { kind: 2, seed: 300 + nFaces + k * 3.3, g: 0.7 }); glow(a + 0.26, 0.2, 0.395, 0.4, 0.1, col, { g: 0.35 });
+                    {   // detailer p6 (street-kit): cabinet detail: cap, proud side bezels, payment column with a lit slot, tray recess, kick plate
+                      const c = a + 0.26;
+                      box(c, 1.055, 0.205, 0.53, 0.035, 0.42, 0x262b36);
+                      for (const e of [-1, 1]) box(c + e * 0.228, 0.56, 0.4, 0.035, 0.96, 0.03, 0x2a3040);
+                      box(c + 0.15, 0.62, 0.4, 0.085, 0.66, 0.014, 0x12151b); glow(c + 0.15, 0.74, 0.409, 0.04, 0.06, col, { g: 0.5 }); glow(c + 0.15, 0.6, 0.409, 0.05, 0.016, 0xff5a40, { g: 0.6 });
+                      box(c - 0.045, 0.325, 0.4, 0.3, 0.08, 0.016, 0x08090c);
+                      box(c, 0.04, 0.4, 0.5, 0.08, 0.02, 0x0c0d10);
+                      if (k === 0 && (stats.vendAt = stats.vendAt || []).length < 8) { const [vx, vz] = Wp(c, 0.4); stats.vendAt.push([+vx.toFixed(2), +vz.toFixed(2), nx, nz]); }   // close-up camera anchors
+                    }
                     const [h1, h2] = Wp(a + 0.26, 0.45); halo(h1, YS + 0.6, h2, col, 0.035, 1.8);
                     stats.vending++; a += 0.56;
                   }
                   a += rr(0.3, 1.0);
                 } else {                                                                       // blank bay: bins, a doorway light
-                  if (rnd() < 0.5) box(a + 0.3, 0.3, 0.22, 0.42, 0.6, 0.36, 0x20242c);
+                  if (rnd() < 0.5) { box(a + 0.3, 0.3, 0.22, 0.42, 0.6, 0.36, 0x20242c); box(a + 0.3, 0.615, 0.235, 0.46, 0.04, 0.42, 0x2c323c, { rx: 0.06 }); box(a + 0.3, 0.5, 0.405, 0.2, 0.03, 0.02, 0x0c0d10); }   // p6: wheelie-bin lid + grab bar
                   if (rnd() < 0.4) { box(a + 1.0, 1.36, 0.08, 0.3, 0.06, 0.16, 0x1a1c22); glow(a + 1.0, 1.32, 0.09, 0.26, 0.03, 0xffb060, { g: 1.2 }); const [lx, lz] = Wp(a + 1.0, 0.5); lights.push([lx, YS + 1.2, lz, 0.5]); }
                   a += rr(1.4, 2.6);
                 }
               }
               // above the shops: condensers, blade sign boxes, a sagging cable run, downpipes
               const nAC = Math.min(7, Math.floor(len / 2.2));
-              for (let k = 0; k < nAC; k++) if (rnd() < 0.75) { const aa = rr(-len / 2 + 0.5, len / 2 - 0.5), y = 2.1 + Math.floor(rnd() * 4) * 0.95 + rr(-0.1, 0.1); box(aa, y, 0.17, 0.5, 0.34, 0.3, 0x2c3038); box(aa, y - 0.2, 0.15, 0.56, 0.04, 0.3, 0x15161c); box(aa + 0.16, y - 0.8, 0.03, 0.025, 1.3, 0.025, 0x101216); stats.condensers++; }
+              for (let k = 0; k < nAC; k++) if (rnd() < 0.75) { const aa = rr(-len / 2 + 0.5, len / 2 - 0.5), y = 2.1 + Math.floor(rnd() * 4) * 0.95 + rr(-0.1, 0.1); box(aa, y, 0.17, 0.5, 0.34, 0.3, 0x2c3038); box(aa, y - 0.2, 0.15, 0.56, 0.04, 0.3, 0x15161c); box(aa + 0.16, y - 0.8, 0.03, 0.025, 1.3, 0.025, 0x101216); stats.condensers++;
+                { const [fx, fz] = Wp(aa - 0.07, 0.322); add(S, G.cyl, fx, YS + y, fz, 0.27, 0.012, 0.27, 0x0b0c0f, { ry: th, rx: Math.PI / 2 }); box(aa + 0.185, y, 0.322, 0.07, 0.26, 0.012, 0x16181d); } }   // p6: fan grille + louvre panel
               const nBl = len > 7 ? 1 + Math.floor(rnd() * 2) : rnd() < 0.5 ? 1 : 0;
               for (let k = 0; k < nBl; k++) {
                 const aa = rr(-len / 2 + 0.6, len / 2 - 0.6), y = rr(2.3, 4.6), red = rnd() < 0.45, bw = 1.5, [x, z] = Wp(aa, 0.12 + bw / 2);
@@ -23311,7 +23438,7 @@ void main(){
                 }
                 stats.cables++;
               }
-              for (const e of [-1, 1]) if (rnd() < 0.6) { const [x, z] = Wp(e * (len / 2 - 0.15), 0.06); add(S, G.cyl, x, YS + 3.2, z, 0.08, 6.4, 0.08, 0x181a20); }
+              for (const e of [-1, 1]) if (rnd() < 0.6) { const [x, z] = Wp(e * (len / 2 - 0.15), 0.06); add(S, G.cyl, x, YS + 3.2, z, 0.08, 6.4, 0.08, 0x181a20); for (const by of [0.5, 2.6, 4.7]) box(e * (len / 2 - 0.15), by, 0.06, 0.13, 0.035, 0.14, 0x0e1014); box(e * (len / 2 - 0.15), 0.09, 0.11, 0.1, 0.1, 0.16, 0x181a20); }   // p6: pipe brackets + shoe
               // a pair or trio strolling past this face
               if (rnd() < 0.6 && ppl.length < 36 && len > 6) {
                 const d0 = rr(1.1, 1.7), [x, z] = Wp(0, d0); if (!inB(x, z, 0.3)) {
