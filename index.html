@@ -2944,6 +2944,69 @@ float bldFog() {
       const pyrMat    = new THREE.MeshStandardMaterial({ color: 0x343040, metalness: 0.25, roughness: 0.5, flatShading: true });
       const brassMat  = new THREE.MeshStandardMaterial({ color: 0x7a5426, metalness: 0.9, roughness: 0.3, emissive: 0x0e0500 });
       const steelMat  = new THREE.MeshStandardMaterial({ color: 0x2c2a36, metalness: 0.8, roughness: 0.4 });
+      // ── detailer p1 (roof kits): the rooftop plant boxes and tanks were flat-shaded primitives. Plant
+      // boxes get a framed top with a fan well, louvred sides over a plinth, panel seams and rust at the
+      // foot; tanks get hoop bands, stave seams and streaking. Shader-only, per instance scale aware.
+      const roofKitPatch = (mat, cyl) => {
+        mat.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vRkL; varying vec3 vRkS; varying vec3 vRkN;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vRkS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+#else
+vRkS = vec3(1.0);
+#endif
+vRkL = position * vRkS; vRkN = normal;`);
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', `#include <common>
+varying vec3 vRkL; varying vec3 vRkS; varying vec3 vRkN;
+float rkH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float rkN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+            .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
+{ vec3 an = abs(vRkN); float rkNear = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition));
+  float rkK = 1.0;
+  ${cyl ? `
+  float ang = atan(vRkN.z, vRkN.x);
+  if (an.y < 0.5 && vRkS.x > 0.5) {
+    float hf = fwidth(vRkL.y) + 1e-4;
+    float hoop = 1.0 - smoothstep(0.035, 0.035 + hf, abs(fract(vRkL.y / 0.62 + 0.5) - 0.5) * 0.62);
+    float stave = 1.0 - smoothstep(0.02, 0.06, abs(fract(ang * 14.0 / 6.2832) - 0.5));
+    rkK *= 1.0 - 0.4 * stave * rkNear;
+    rkK = mix(rkK, 1.35, hoop * rkNear);
+    rkK *= 0.72 + 0.5 * rkN(vec2(ang * 3.0, vRkL.y * 0.7));
+    rkK *= 1.0 - 0.4 * smoothstep(0.55, 0.9, rkN(vec2(ang * 11.0, vRkL.y * 0.25)));
+  }
+  rkK *= 0.7;` : `
+  vec3 hs = 0.5 * vRkS;
+  if (an.y > 0.5) {
+    vec2 q = vRkL.xz; vec2 e = hs.xz - abs(q);
+    float m = max(min(hs.x, hs.z), 1e-3);
+    vec2 c = hs.x > hs.z ? vec2(fract(q.x / (2.0 * m) + 0.5) - 0.5, q.y / (2.0 * m)) : vec2(q.x / (2.0 * m), fract(q.y / (2.0 * m) + 0.5) - 0.5);
+    float r = length(c);
+    float well = 1.0 - smoothstep(0.34, 0.37, r), hub = 1.0 - smoothstep(0.07, 0.09, r);
+    float blade = smoothstep(0.35, 0.5, abs(fract(atan(c.y, c.x) * 5.0 / 6.2832 + r * 0.8) - 0.5) * 2.0);
+    rkK *= mix(1.0, mix(0.22 + 0.3 * blade, 0.8, hub), well * rkNear * step(0.5, m));
+    rkK *= mix(0.6, 1.0, smoothstep(0.03, 0.07, min(e.x, e.y)));
+    rkK *= 0.6 + 0.35 * rkN(q * 2.3);
+  } else {
+    float y01 = vRkL.y / max(vRkS.y, 1e-3) + 0.5;
+    float u = an.x > 0.5 ? vRkL.z : vRkL.x;
+    float lf = fwidth(vRkL.y * 9.0);
+    float lou = mix(0.7, 0.4 + 0.6 * smoothstep(0.5 - lf, 0.5 + lf, fract(vRkL.y * 9.0)), rkNear * (1.0 - smoothstep(0.3, 0.8, lf)));
+    if (y01 > 0.22 && y01 < 0.9) rkK *= lou;
+    rkK *= 1.0 - 0.5 * rkNear * (1.0 - smoothstep(0.0, 0.035, abs(fract(u / 1.1) - 0.5) * 1.1));
+    rkK *= 0.75 + 0.4 * rkN(vec2(u * 1.7, vRkL.y * 0.6));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.055, 0.03), rkNear * 0.55 * smoothstep(0.3, 0.0, y01) * rkN(vec2(u * 5.0, 3.0)));
+  }
+  rkK *= 0.62;`}
+  diffuseColor.rgb *= rkK;
+}`);
+        };
+        mat.customProgramCacheKey = () => 'roofKit' + (cyl ? 'C' : 'B');
+      };
+      roofKitPatch(darkMat, false); roofKitPatch(steelMat, true);
       const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x2a2833, metalness: 0.45, roughness: 0.5, emissive: 0x05040a });
 
       // Skyway deck (r1/B): dark wet composite deck, plank joints, standing-water puddles that
@@ -13863,9 +13926,9 @@ void main(){
       const root = new THREE.Group(); root.name = 'facadeRelief'; scene.add(root);
       const uT = { value: 0 };
       const mat = new THREE.ShaderMaterial({
-        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT }), fog: true,
+        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uSkyC: FACADE.uniforms.uSky }), fog: true,
         vertexShader: `
-attribute vec4 aRC;           // albedo rgb, kind (0 plain, 1 louvred plant, 2 ribbed metal, 3 glossy top)
+attribute vec4 aRC;           // albedo rgb, kind (0 plain, 1 louvred plant, 2 ribbed metal, 3 glossy top, 4 balcony)
 varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec3 vL; varying vec3 vS;
 #include <fog_pars_vertex>
 void main(){
@@ -13878,7 +13941,7 @@ void main(){
   #include <fog_vertex>
 }`,
         fragmentShader: `
-uniform float uTime;
+uniform float uTime; uniform vec3 uSkyC;
 varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec3 vL; varying vec3 vS;
 #include <fog_pars_fragment>
 float rh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -13906,6 +13969,13 @@ void main(){
       vec2 c = (abs(n.x) > 0.5 ? vL.zy : vL.xy); float rr = length(c * vec2(vS.x > vS.z ? vS.x : vS.z, vS.y)) / max(vS.y, 1e-3);
       alb *= 1.0 - 0.6 * near * (1.0 - smoothstep(0.30, 0.36, rr)) * (0.5 + 0.5 * step(0.5, fract(rr * 14.0))); }
     alb = mix(alb, vec3(0.11, 0.05, 0.025), near * 0.5 * smoothstep(0.45, 0.05, ly / max(vS.y, 1e-3)) * vn(sp * 6.0));
+  } else if (kind > 3.5) {                                          // balcony: slab edge, slatted balustrade, top rail
+    if (abs(n.y) < 0.5) { float band = step(0.08, ly) * step(ly, vS.y - 0.07);
+      float sw = fwidth(sp.x * 8.0);
+      float slat = smoothstep(0.3 + sw, 0.3 - sw, abs(fract(sp.x * 8.0) - 0.5));
+      alb *= mix(1.0, mix(0.62, mix(0.1, 1.0, slat), near), band);
+      alb *= 1.0 - 0.3 * (1.0 - band) * step(ly, 0.08) * vn(vec2(sp.x * 5.0, 1.0)); }
+    else if (n.y > 0.5) alb *= 0.35;                                // looking down into the balcony well
   }
   float bounce = exp(-max(vW.y, 0.0) / 16.0);
   float sideK = smoothstep(-0.15, 1.0, dot(n, vec3(-0.6, 0.0, 0.8)));
@@ -13913,9 +13983,12 @@ void main(){
           + vec3(0.050, 0.120, 0.215) * up * (0.5 + 0.5 * exp(-max(vW.y, 0.0) / 140.0))   // wet tops catch the blue rim
           + vec3(0.055, 0.135, 0.250) * bounce * (1.0 - 0.6 * up);         // cyan street bounce
   if (n.y < -0.5) Lg = vec3(0.012, 0.03, 0.055) * bounce + vec3(0.004, 0.006, 0.01);
+  // sunset preset: the sky is no longer near-black, so the relief takes the sky colour like the walls do
+  { float day = smoothstep(0.02, 0.12, dot(uSkyC, vec3(0.3, 0.55, 0.15)));
+    Lg = mix(Lg, uSkyC * (0.45 + 0.5 * sideK + 0.8 * up) * (n.y < -0.5 ? 0.4 : 1.0), day); }
   vec3 col = alb * Lg;
   float F = pow(1.0 - max(dot(n, V), 0.0), 4.0);
-  col += vec3(0.005, 0.012, 0.022) * F * (0.25 + up + (kind > 2.5 ? 1.5 : 0.0)) * (0.4 + 0.6 * exp(-max(vW.y, 0.0) / 120.0));
+  col += vec3(0.005, 0.012, 0.022) * F * (0.25 + up + (kind > 2.5 && kind < 3.5 ? 1.5 : 0.0)) * (0.4 + 0.6 * exp(-max(vW.y, 0.0) / 120.0));
   // the towers' drifting fog ceiling (same function as the tower skin, so ledges dissolve with their tower)
   { vec2 fq = vW.xz * 0.012 + vec2(uTime * 0.02, -uTime * 0.008) + vW.y * 0.01;
     vec2 fi = floor(fq), ff = fract(fq); ff = ff * ff * (3.0 - 2.0 * ff);
@@ -14100,6 +14173,24 @@ void main(){
               st.pipes++;
             }
           }
+          // low / mid-rise ribbon and curtain-wall blocks: projecting mullion fins on every other bay line
+          if ((type === 1 || type === 4) && H > 7.5 && r2 < 0.65) {
+            const hB = fcH(f32(seed * 517.3), 3.7);
+            const fh = type === 1 ? 1.9 : 1.85, bay = type === 1 ? 0.95 + 0.3 * hB : 0.75 + 0.2 * hB, cm = type === 1 ? 0.32 : 0.28, gH = 2.3;
+            const avail = H - gH - top, nF = Math.max(Math.floor(avail / fh), 0);
+            if (nF >= 2) { const yT = gH + nF * Math.min(avail / nF, fh * 1.3);
+              for (let face = 0; face < 4; face++) {
+                const xf = face < 2, fw = xf ? d : w, sgn = face & 1 ? -1 : 1;
+                const nB = Math.max(Math.floor((fw - 2 * cm) / bay), 0); if (nB < 2) continue;
+                const bw = (fw - 2 * cm) / nB;
+                for (let c = 0; c <= nB; c += 2) {
+                  const u = cm + c * bw - fw / 2;
+                  if (xf) put(B, x + sgn * (w / 2 + 0.05), (yT + 2.4) / 2, z - sgn * u, 0.13, yT - 2.4, 0.05, C.steel, 0);
+                  else put(B, x + sgn * u, (yT + 2.4) / 2, z + sgn * (d / 2 + 0.05), 0.05, yT - 2.4, 0.13, C.steel, 0);
+                  st.fins = (st.fins || 0) + 1;
+                }
+              } }
+          }
           // AC condensers under apartment windows, on FACADE's own bay / floor grid (type 0, non-tower)
           if (type === 0) {
             const hB = fcH(f32(seed * 517.3), 3.7);
@@ -14110,8 +14201,17 @@ void main(){
               const xf = face < 2, fw = xf ? d : w, sgn = face & 1 ? -1 : 1;
               const nB = Math.max(Math.floor((fw - 2 * cm) / bay), 0); if (nB < 1) continue;
               const bw = (fw - 2 * cm) / nB;
+              // one stack of solid-fronted balconies on some faces (same bay, every floor)
+              const bc = hh(x + face * 3.7, z - face * 1.9, 47) < 0.42 ? Math.floor(hh(x - face * 2.1, z + face * 4.3, 48) * nB * 0.999) : -1;
+              if (bc >= 0) { const bu = cm + (bc + 0.5) * bw - fw / 2, bl = Math.min(bw - 0.08, ww + 0.34), SL = sm(x, z);
+                for (let fl = 1; fl < Math.min(nF, 10); fl++) {
+                  const y = gH + fl * fhh + 0.27;
+                  if (xf) { put(SL, x + sgn * (w / 2 + 0.19), y, z - sgn * bu, 0.38, 0.6, bl, C.conc, 4); put(SL, x + sgn * (w / 2 + 0.2), y + 0.31, z - sgn * bu, 0.42, 0.035, bl + 0.04, C.steel, 3); }
+                  else { put(SL, x + sgn * bu, y, z + sgn * (d / 2 + 0.19), bl, 0.6, 0.38, C.conc, 4); put(SL, x + sgn * bu, y + 0.31, z + sgn * (d / 2 + 0.2), bl + 0.04, 0.035, 0.42, C.steel, 3); }
+                  st.balconies = (st.balconies || 0) + 1;
+                } }
               for (let fl = 0; fl < Math.min(nF, 12); fl++) for (let col = 0; col < nB; col++) {
-                if (hh(x + col * 1.7 + face * 9.1, z + fl * 2.3, 45) > 0.13) continue;
+                if (col === bc || hh(x + col * 1.7 + face * 9.1, z + fl * 2.3, 45) > 0.13) continue;
                 const u = cm + (col + 0.5) * bw + (hh(col, fl, 46) > 0.5 ? 1 : -1) * (ww * 0.5 - 0.2) - fw / 2;
                 const y = gH + fl * fhh + 0.27;
                 // FACADE: u runs along -z*sign on x faces, +x*sign on z faces
