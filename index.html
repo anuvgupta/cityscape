@@ -22451,7 +22451,8 @@ void main() {
             if (py <= 12) { if (dd < rad + 3.5) cut = true; continue; }
             if (dd > rad + 13) continue;
             if (t < 16) { cut = true; continue; }                                  // never right at the lens
-            top = Math.min(top, py + Math.min(sl, 0) * t - 9 - 0.12 * t * 0 + 0.0);
+            if (t > L * 0.6) continue;                                             // what the camera looks AT may rise; only the way there stays open
+            top = Math.min(top, py + Math.min(sl, 0) * t - 9);
           }
           if (cut) { blocked++; api.stats.blockedView = (api.stats.blockedView || 0) + 1; continue; }
           const inset = Math.min(0.5 + 0.7 * r2, Math.min(w, d) * 0.14);
