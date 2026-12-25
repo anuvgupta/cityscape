@@ -5966,6 +5966,17 @@ void main() {
         add(new THREE.BoxGeometry(1.0, 0.028, 0.22).translate(0, 0.53, -2.1), 7);          // spoiler
         add(new THREE.BoxGeometry(0.86, 0.034, 0.06).translate(0, 0.18, -2.335), 5);       // full-width tail bar
         add(new THREE.BoxGeometry(0.5, 0.012, 0.05).translate(0, 0.125, 2.35), 2);         // thin running-light strip
+        // detailer p6 (hero cars): shared small hardware + variant-only parts. Codes 8 police light bar, 9 taxi roof
+        // sign, 10 cargo marker lamps: vkShape() in the vertex shader collapses the ones that are not this
+        // instance's variant (0 civil, 1 taxi, 2 police, 3 cargo van, 4 sports), so all variants share one buffer.
+        for (const sx of [-1, 1]) {
+          add(new THREE.BoxGeometry(0.11, 0.045, 0.085).translate(sx * 0.83, 0.235, 0.72), 7);                                         // mirror / camera pod
+          add(new THREE.BoxGeometry(0.02, 0.1, 0.34).translate(sx * 0.3, -0.24, -2.12), 7);                                           // diffuser strakes
+          add(new THREE.BoxGeometry(0.3, 0.06, 0.11).translate(sx * 0.155, 0.775, -0.12), 8);                                         // police light bar (two lenses)
+          add(new THREE.BoxGeometry(0.022, 0.022, 1.5).translate(sx * 0.56, 0.742, -0.95), 10);                                       // cargo roof marker strips
+        }
+        add(new THREE.BoxGeometry(0.66, 0.02, 0.17).translate(0, 0.737, -0.12), 7);         // roof plinth (light bar / sign foot; a roof seam on the others)
+        add(new THREE.BoxGeometry(0.3, 0.1, 0.1).translate(0, 0.795, -0.08), 9);            // taxi roof sign
         const n = parts.reduce((a, [g]) => a + g.attributes.position.count, 0);
         const P = new Float32Array(n * 3), N = new Float32Array(n * 3), G = new Float32Array(n); let o = 0;
         for (const [g, code] of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); G.fill(code, o, o + g.attributes.position.count); o += g.attributes.position.count; }
@@ -5975,8 +5986,61 @@ void main() {
       };
       // p = kit-local position, nL = kit-local normal, g = part code.
       // out z.x glass, z.y seam darkening, z.z flank accent line, z.w under-glow panel
+      // detailer p6: variants. vkVarOf(seed) picks one (40 % civil, 20 % taxi, 10 % police, 16 % cargo, 14 % sports);
+      // kit.GLSL_VS has vkShape(p, g, variant): hull proportions per variant + hides foreign variant parts.
+      // The fragment code reads the globals vkVariant / vkTime (set them at the top of main()).
+      kit.uTime = { value: 0 };
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { kit.uTime.value = t; });
+      kit.varOf = (h) => (h < 0.4 ? 0 : h < 0.6 ? 1 : h < 0.7 ? 2 : h < 0.86 ? 3 : 4);
+      kit.GLSL_VS = `
+float vkVarOf(float seed){ float h = fract(seed * 91.37 + 0.123); return h < 0.4 ? 0.0 : h < 0.6 ? 1.0 : h < 0.7 ? 2.0 : h < 0.86 ? 3.0 : 4.0; }
+vec3 vkShape(vec3 p, float g, float var){
+  if (g > 7.5) {
+    float keep = g < 8.5 ? step(1.5, var) * step(var, 2.5) : g < 9.5 ? step(0.5, var) * step(var, 1.5) : step(2.5, var) * step(var, 3.5);
+    if (keep < 0.5) return vec3(0.0, 0.3, 0.0);
+  }
+  float b = 0.15 - 0.03 * p.z;
+  if (var > 3.5) {                                   // sports: chopped roof, long nose, wide and low
+    if (p.y > b + 0.04) p.y = b + 0.04 + (p.y - b - 0.04) * 0.76;
+    p.z *= 1.0 + 0.09 * smoothstep(0.6, 2.3, p.z); p.x *= 1.05; p.y *= 0.94;
+  } else if (var > 2.5) {                            // cargo van: roof carried to a boxed tail, 18 % bigger
+    float rear = smoothstep(0.1, -0.5, p.z);
+    if (g < 0.5) {
+      if (p.y > b + 0.05) { float h = 0.07 + 0.5 * smoothstep(-1.75, -0.45, p.z); p.y = b + (p.y - b) * mix(1.0, 0.62 / h, rear); }
+      p.x *= mix(1.0, 0.97 / (0.60 + 0.40 * smoothstep(-2.32, -0.6, p.z)), smoothstep(-0.5, -1.0, p.z));
+      if (p.y < 0.0) p.y = mix(p.y, max(p.y, -0.3) - 0.2 * (1.0 - smoothstep(-2.3, -1.5, p.z)) * smoothstep(-0.05, -0.2, p.y), smoothstep(-1.2, -1.6, p.z));
+    } else if (g > 4.5 && p.z < -1.5 && p.y > 0.25) p.y += 0.27;   // fins, spoiler and beacons ride on the box roof
+    else if (g > 4.5 && g < 5.5) p.x *= 1.25;                      // tail lamps out to the box corners
+    p *= 1.18;
+  } else if (var > 0.5 && var < 1.5) { p *= 1.04; }
+  return p;
+}`;
       kit.GLSL = `
+float vkVariant = 0.0, vkTime = 0.0;
+float vkVarOf(float seed){ float h = fract(seed * 91.37 + 0.123); return h < 0.4 ? 0.0 : h < 0.6 ? 1.0 : h < 0.7 ? 2.0 : h < 0.86 ? 3.0 : 4.0; }
 float vkLine(float d, float w){ float fw = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w, w + fw, abs(d)); }
+// livery per variant: paint in, paint out (taxi ochre with a checker belt, police dark with pale doors, cargo
+// primer grey with a hazard stripe, sports keeps its paint but gets twin bonnet stripes)
+vec3 vkLivery(vec3 paint, vec3 p, vec3 nL, float g){
+  if (g > 0.5) return paint;
+  float b = 0.15 - 0.03 * p.z, side = step(0.45, abs(nL.x));
+  if (vkVariant > 3.5) { float st = (1.0 - smoothstep(0.02, 0.035, abs(abs(p.x) - 0.11))) * step(0.5, nL.y); return mix(paint * 1.25, paint * 3.0 + vec3(0.02), st); }
+  if (vkVariant > 2.5) { float hz = side * step(p.z, -0.55) * step(-2.1, p.z) * step(abs(p.y - 0.02), 0.045) * step(0.5, fract((p.z + p.y) * 4.0)); return mix(vec3(0.02, 0.022, 0.025), vec3(0.30, 0.17, 0.02), hz); }
+  if (vkVariant > 1.5) { float door = side * step(p.z, 0.74) * step(-0.6, p.z) * step(-0.17, p.y) * step(p.y, b - 0.06); return mix(vec3(0.012, 0.014, 0.022), vec3(0.20, 0.22, 0.25), door); }
+  if (vkVariant > 0.5) { float chk = side * step(abs(p.y - (b - 0.1)), 0.035) * step(-1.5, p.z) * step(p.z, 1.6) * step(0.5, fract(p.z * 6.0 + step(p.y, b - 0.1) * 0.5)); return mix(vec3(0.085, 0.055, 0.008), vec3(0.008), chk); }
+  return paint;
+}
+vec3 vkAccent(vec3 acc){ return vkVariant > 3.5 ? acc : vkVariant > 2.5 ? vec3(0.9, 0.42, 0.06) : vkVariant > 1.5 ? vec3(0.12, 0.3, 1.0) : vkVariant > 0.5 ? vec3(1.0, 0.6, 0.1) : acc; }
+// neon seen in the canopy: vertical sign bars at fixed azimuths that slide over the glass as the car moves
+vec3 vkNeon(vec3 R, vec3 wp){
+  float az = atan(R.z, R.x) * 2.2 + dot(wp.xz, vec2(0.021, 0.017));
+  float el = smoothstep(-0.08, 0.06, R.y) * smoothstep(0.8, 0.3, R.y);
+  float id = floor(az), f = fract(az), h = fract(sin(id * 127.1) * 43758.5453);
+  float bar = 1.0 - smoothstep(0.02 + 0.04 * h, 0.05 + 0.06 * h, abs(f - 0.5));
+  float brk = 0.35 + 0.65 * step(0.4, fract(R.y * 13.0 + h * 7.0));
+  vec3 c = h < 0.68 ? vec3(0.08, 0.5, 1.0) : h < 0.8 ? vec3(1.0, 0.07, 0.13) : vec3(0.6, 0.8, 1.0);
+  return c * bar * brk * el * step(0.3, h);
+}
 vec4 vkZones(vec3 p, vec3 nL, float g){
   float body = 1.0 - step(0.5, g);
   float b = 0.15 - 0.03 * p.z;
@@ -5987,7 +6051,11 @@ vec4 vkZones(vec3 p, vec3 nL, float g){
   float pillar = side * (1.0 - smoothstep(0.03, 0.045, abs(p.z + 0.1)));
   float split = (1.0 - side) * (1.0 - smoothstep(0.012, 0.02, abs(p.x))) * step(p.z, -0.62);
   glass *= (1.0 - roofP) * (1.0 - pillar) * (1.0 - split);
+  float van = step(2.5, vkVariant) * step(vkVariant, 3.5);
+  glass *= 1.0 - van * step(p.z, -0.16);                      // cargo: panelled rear, glass only on the cab
   float seam = 0.0;
+  seam += van * side * step(p.z, -0.3) * step(b + 0.1, p.y) * (vkLine(fract(p.z * 4.0) - 0.5, 0.03) + vkLine(p.y - (b + 0.12), 0.008));   // box ribs
+  seam += van * step(p.z, -2.2) * (vkLine(p.x, 0.01) + vkLine(abs(p.x) - 0.5, 0.008));                                                    // rear doors
   seam += side * vkLine(p.z - 0.74, 0.008) * step(-0.2, p.y) * step(p.y, b + 0.06);
   seam += side * vkLine(p.z + 0.60, 0.008) * step(-0.2, p.y) * step(p.y, b + 0.06);
   seam += side * vkLine(p.y + 0.17, 0.006) * step(-1.3, p.z) * step(p.z, 1.5);
@@ -6005,23 +6073,42 @@ vec3 vkLamps(float g, vec3 p){
   vec2 q = vec2(abs(p.x) - 0.72, p.y + 0.05) / 0.19; float r = length(q);
   float vane = 0.65 + 0.35 * step(0.5, fract(atan(q.y, q.x) * 1.9099));
   vec3 burn = vec3(3.0, 0.42, 0.14) * (0.22 + 0.5 * smoothstep(0.45, 0.95, r) * vane) + vec3(2.6, 1.6, 1.0) * exp(-r * r * 9.0);
-  return burn * step(0.5, g) * step(g, 1.5) + vec3(2.6, 2.4, 2.0) * step(1.5, g) * step(g, 2.5) + vec3(3.0, 0.1, 0.12) * step(4.5, g) * step(g, 5.5);
+  vec3 c = burn * step(0.5, g) * step(g, 1.5) + vec3(2.6, 2.4, 2.0) * step(1.5, g) * step(g, 2.5) + vec3(3.0, 0.1, 0.12) * step(4.5, g) * step(g, 5.5) * (0.12 + 0.88 * step(0.28, fract(p.x * 8.0 + 0.14)));   // detailer p6: segmented tail bar (the reel's craft carry rows of red dashes)
+  if (g > 7.5) {
+    if (g < 8.5) { float ph = fract(vkTime * 1.7), L = step(p.x, 0.0);                        // police bar: red / blue double flash, alternating sides
+      float fl = L > 0.5 ? step(ph, 0.5) * step(0.4, fract(ph * 6.0)) : step(0.5, ph) * step(0.4, fract(ph * 6.0));
+      c += mix(vec3(0.1, 0.3, 3.4), vec3(3.4, 0.08, 0.1), L) * (0.05 + fl); }
+    else if (g < 9.5) c += vec3(2.2, 1.25, 0.3) * (0.75 + 0.25 * step(abs(p.x), 0.1));       // taxi sign
+    else c += vec3(1.5, 0.55, 0.06) * step(0.45, fract(p.z * 3.0));                           // cargo roof markers (dashed)
+  }
+  return c;
 }
 // what a wet clear-coat sees of the city: blue haze band at the horizon, cold sky sheen, street glow below
 vec3 vkEnv(vec3 R){
   return vec3(0.07, 0.17, 0.32) * exp(-abs(R.y - 0.05) * 6.0) + vec3(0.02, 0.06, 0.11) * smoothstep(0.2, 1.0, R.y) + vec3(0.10, 0.07, 0.035) * smoothstep(-0.2, -1.0, R.y);
 }`;
+      // per-instance variant attribute for InstancedMesh users (instance i -> variant), 64 slots
+      kit.addVariants = (geo, salt) => {
+        const a = new Float32Array(64);
+        const SEQ = [0, 4, 1, 3, 0, 2, 4, 0, 1, 3, 0, 4, 2, 0, 3, 1];   // every variant shows up in any run of 6 cars
+        for (let i = 0; i < 64; i++) a[i] = SEQ[(i + (salt || 0) * 5) % SEQ.length];
+        geo.setAttribute('aVar', new THREE.InstancedBufferAttribute(a, 1));
+        return geo;
+      };
       kit.patch = (mat, opts) => {
         opts = opts || {};
         mat.onBeforeCompile = (sh) => {
           sh.vertexShader = sh.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVg = aGlow; vVp = position; vVn = normal; vVc = vec3(0.1, 0.7, 1.0);\n#ifdef USE_INSTANCING_COLOR\nvVc = instanceColor;\n#endif');
+            .replace('#include <common>', '#include <common>\nattribute float aGlow; attribute float aVar; varying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc; varying float vVv; varying vec3 vVw;\n' + kit.GLSL_VS)
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVg = aGlow; vVp = position; vVn = normal; vVc = vec3(0.1, 0.7, 1.0); vVv = aVar; transformed = vkShape(transformed, aGlow, aVar);\n#ifdef USE_INSTANCING_COLOR\nvVc = instanceColor;\n#endif\n#ifdef USE_INSTANCING\nvVw = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvVw = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+          sh.uniforms.uVkTime = kit.uTime;
           sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc;\n' + kit.GLSL)
+            .replace('#include <common>', '#include <common>\nuniform float uVkTime; varying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc; varying float vVv; varying vec3 vVw;\n' + kit.GLSL)
             .replace('#include <color_fragment>', `#include <color_fragment>
+vkVariant = floor(vVv + 0.5); vkTime = uVkTime;
+vec3 vkAcc = vkAccent(vVc);
 vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
-{ vec3 vkPaint = mix(vec3(0.030, 0.033, 0.042), vVc * 0.07, 0.35);
+{ vec3 vkPaint = vkLivery(mix(vec3(0.030, 0.033, 0.042), vVc * 0.07, 0.35), vVp, normalize(vVn), vVg);
   if (vVg > 6.5) vkPaint = vec3(0.022, 0.024, 0.03);
   diffuseColor.rgb = mix(vkPaint * (1.0 - 0.85 * vkZ.y), vec3(0.05, 0.085, 0.13), vkZ.x); }`)
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + 0.3 * vkZ.y, 0.05, vkZ.x);')
@@ -6030,14 +6117,18 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
 { vec3 vkV = normalize(vViewPosition); float vkF = pow(1.0 - clamp(dot(normal, vkV), 0.0, 1.0), 3.0);
   vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
   float vkLit = step(vVg, 0.5) + step(6.5, vVg);
-  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.10 + 0.5 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
+  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.15 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
+  totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x);
   totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.35;
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
-  totalEmissiveRadiance += vVc * (1.7 * vkZ.z + 1.2 * vkZ.w); }`);
+  { float vkB = 0.15 - 0.03 * vVp.z;   // cabin seen through the glass: warm instrument glow under the windscreen, a cold screen between the seats
+    totalEmissiveRadiance += vkZ.x * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
+      + vec3(0.2, 0.6, 1.0) * 0.05 * exp(-(pow(vVp.z - 0.2, 2.0) * 30.0 + vVp.x * vVp.x * 30.0 + pow(vVp.y - vkB - 0.2, 2.0) * 60.0))); }
+  totalEmissiveRadiance += vkAcc * (0.95 * vkZ.z + 1.0 * vkZ.w); }`);   // detailer p6: flank line was 1.7 (read as a toy light tube)
           if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 { float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
         };
-        mat.customProgramCacheKey = () => 'vehKit2' + (opts.nearFade || '');
+        mat.customProgramCacheKey = () => 'vehKit5' + (opts.nearFade || '');
         return mat;
       };
       return kit;
@@ -6505,8 +6596,55 @@ float adLED(vec2 uv, float asp, float n){
       }
       // spinner: wedge body + cabin + side pods (all boxes, ~4.6 long)
       // detailer p4: the 4-box spinner is replaced by the shared lofted flying car (VEHICLE-KIT module)
-      const carGeo = window.__cityVehKit.spinner();
+      const carGeo = window.__cityVehKit.addVariants(window.__cityVehKit.spinner(), 1);
       const carMat = window.__cityVehKit.patch(new THREE.MeshStandardMaterial({ color: 0x1c1a26, metalness: 0.8, roughness: 0.3 }));
+      // detailer p6 (hero cars): thruster flames and headlight beams. One additive instanced draw that shares the
+      // spinners' instance matrices; soft cones (bright through the middle, gone at the silhouette, so no hard
+      // edge), fading out by ~260 m where the lamp sprites take over. aF: x 0 flame / 1 beam, y 0..1 along.
+      const fxGeo = (() => {
+        const pos = [], nor = [], af = [];
+        const put = (g, kind, z0, len, sgn) => { g = g.toNonIndexed(); const P = g.attributes.position.array, N = g.attributes.normal.array;
+          for (let i = 0; i < P.length; i += 3) { pos.push(P[i], P[i + 1], P[i + 2]); nor.push(N[i], N[i + 1], N[i + 2]); af.push(kind, Math.min(1, Math.max(0, sgn * (P[i + 2] - z0) / len))); } };
+        for (const sx of [-1, 1]) {
+          put(new THREE.ConeGeometry(0.17, 1.7, 10, 5, true).rotateX(-Math.PI / 2).translate(sx * 0.72, -0.05, -1.62 - 0.85), 0, -1.62, 1.7, -1);
+          put(new THREE.ConeGeometry(1.25, 9, 12, 5, true).rotateX(-Math.PI / 2).scale(1, 0.55, 1).translate(sx * 0.2, 0.08, 2.36 + 4.5), 1, 2.36, 9, 1);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(af, 2));
+        g.setAttribute('aVar', carGeo.attributes.aVar);
+        return g;
+      })();
+      const fxMat = shaderMat({
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec2 aF; attribute float aVar;
+          varying vec2 vF; varying vec3 vN; varying vec3 vV; varying float vD;
+          #include <fog_pars_vertex>
+          ${window.__cityVehKit.GLSL_VS}
+          void main(){ vF = aF;
+            vec3 p = vkShape(position, 7.0, aVar);
+            vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+            vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = cameraPosition - wp.xyz; vD = length(vV);
+            vec4 mvPosition = viewMatrix * wp;
+            gl_Position = projectionMatrix * mvPosition;
+            if (vD > 280.0) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
+            #include <fog_vertex>
+          }`,
+        fragmentShader: `
+          uniform float uTime;
+          varying vec2 vF; varying vec3 vN; varying vec3 vV; varying float vD;
+          ${GLSL_FOG}
+          void main(){
+            float face = abs(dot(normalize(vN), normalize(vV)));
+            float soft = face * face;
+            float t = vF.y; vec3 c;
+            if (vF.x < 0.5) { float fl = 0.8 + 0.2 * sin(uTime * 43.0 + t * 20.0) * sin(uTime * 17.0);
+              c = mix(vec3(1.0, 0.32, 0.08), vec3(1.0, 0.75, 0.5), pow(1.0 - t, 4.0)) * pow(1.0 - t, 2.2) * (0.1 + 0.9 * soft * soft) * fl * 0.9 * smoothstep(0.0, 0.08, t); }
+            else c = vec3(0.62, 0.78, 1.0) * pow(1.0 - t, 2.0) * smoothstep(0.0, 0.05, t) * soft * 0.10;
+            c *= (1.0 - smoothstep(170.0, 270.0, vD)) * smoothstep(2.0, 7.0, vD) * mix(1.0, 0.3, entFog());
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      });
       const underGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const underMat = shaderMat({
         side: THREE.DoubleSide,
@@ -6524,7 +6662,7 @@ float adLED(vec2 uv, float asp, float n){
           void main(){
             vec2 d = (vUv - 0.5) * 2.0;
             float r = length(d * vec2(1.0, 1.0));
-            float a = exp(-r * r * 3.5) * 1.1;
+            float a = exp(-r * r * 3.5) * 0.32;   // detailer p6: was 1.1; the pad read as a glowing slab under the hull
             gl_FragColor = vec4(vCol * a * mix(1.0, 0.3, entFog()), 1.0);
           }`,
       });
@@ -6605,6 +6743,7 @@ float adLED(vec2 uv, float asp, float n){
 
       // ── State rebuilt per city ──────────────────────────────────────
       let cars = [], bikes = [];
+      let fxMesh = null;
       let bikeLights, carMesh, underMesh, carLights, ribbon, bikeMesh, wallMesh, spillMesh, bbMesh, mastMesh, beacons;
       const TRAIL_N = 46, TRAIL_DT = 0.02;   // s2-r3/B: short light streaks, not 3 s neon tubes that curl
       let seedState = 1;
@@ -6629,7 +6768,7 @@ float adLED(vec2 uv, float asp, float n){
       function clearRoot() {
         root.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
         for (const o of [...root.children]) {
-          if (o.geometry && ![carGeo, underGeo, bikeGeo, wallGeo, spillGeo, bbGeo, mastGeo].includes(o.geometry)) o.geometry.dispose();
+          if (o.geometry && ![carGeo, fxGeo, underGeo, bikeGeo, wallGeo, spillGeo, bbGeo, mastGeo].includes(o.geometry)) o.geometry.dispose();
           root.remove(o);
         }
       }
@@ -6710,6 +6849,10 @@ float adLED(vec2 uv, float asp, float n){
         carMesh = new THREE.InstancedMesh(carGeo, carMat, cars.length); carMesh.name = 'entSpinners';
         cars.forEach((c, i) => carMesh.setColorAt(i, c.col));   // detailer p4: flank line + under-glow panel take the car's colour
         underMesh = new THREE.InstancedMesh(underGeo, underMat, cars.length);
+        carMesh.frustumCulled = false; underMesh.frustumCulled = false;   // detailer p6: the bounds were those of the first frame, so a car on the far side of its loop vanished (lamps and trails flew on without a hull)
+        fxMesh = new THREE.InstancedMesh(fxGeo, fxMat, cars.length); fxMesh.name = 'entSpinnerFx'; fxMesh.instanceMatrix = carMesh.instanceMatrix; fxMesh.frustumCulled = false; fxMesh.renderOrder = 6;
+        { const V = carGeo.attributes.aVar.array, AC = [null, PAL.amber, PAL.cool, PAL.amber, null];   // under-glow pad matches the variant's accent
+          cars.forEach((c, i) => { const a = AC[V[i % 64]]; if (a) c.col = a.clone(); carMesh.setColorAt(i, c.col); }); }
         cars.forEach((c, i) => underMesh.setColorAt(i, c.col));
         underMesh.renderOrder = 5;
         carLights = makePoints(cars.length * 7, 'entCarLights');
@@ -6880,6 +7023,7 @@ float adLED(vec2 uv, float asp, float n){
         mastMesh.count = ant.length;
         beacons.geometry.setDrawRange(0, ant.length * 2);
 
+        root.add(fxMesh);
         root.add(carMesh, underMesh, ribbon, carLights, bikeLights, bikeMesh, wallMesh, spillMesh, bbMesh, mastMesh, beacons);
         api._boards = boards; api._bikes = bikes; api._cars = cars;
         api.stats = { cars: cars.length, bikes: bikes.length, lanes: lanes.length, billboards: boards.length, slumSigns: slumSigns.length, antennas: ant.length, slum };
@@ -6928,11 +7072,11 @@ float adLED(vec2 uv, float asp, float n){
           underMesh.setMatrixAt(i, _m);
           // lights: 2 head, 2 tail, under-halo, nav blink, roof strobe
           let v;
-          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 1.25, null);   // detailer p4: lamps sit on the new nose / tail bar
-          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 1.25, null);
+          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 0.85, null);   // detailer p4: lamps sit on the new nose / tail bar
+          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 0.85, null);
           v = loc(0.4, 0.17, -2.4); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.1, null);
           v = loc(-0.4, 0.17, -2.4); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.1, null);
-          v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 7.0, null);
+          v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 3.0, null);   // detailer p6: was 7.0, the halo turned a distant car into a ball
           v = loc(0.47, 0.56, -2.1); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, blk(0.9, c.navPhase, 0.25));
           v = loc(-0.47, 0.56, -2.1); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
           // twin trail ribbons from the tail lights, sampled back along the analytic path
@@ -6943,8 +7087,8 @@ float adLED(vec2 uv, float asp, float n){
             _f.subVectors(_p2, _p).normalize();
             const rx = _f.z, rz = -_f.x;                         // horizontal right vector
             const fade = 1 - k / (TRAIL_N - 1);
-            const wdt = 0.06 + 0.08 * (1 - fade);
-            const a = Math.pow(fade, 1.4) * 1.3;
+            const wdt = 0.03 + 0.07 * (1 - fade);                // detailer p6: thinner at the lamp, quicker fall-off (they read as laser beams)
+            const a = Math.pow(fade, 2.4) * 0.85 * Math.min(1, k / 2);
             const mix = (1 - fade) * 0.25;                      // s2-r3/B: stays tail-light red
             const cr = PAL.red.r * (1 - mix) + c.col.r * mix, cg = PAL.red.g * (1 - mix) + c.col.g * mix, cb = PAL.red.b * (1 - mix) + c.col.b * mix;
             for (let side = 0; side < 2; side++) {
@@ -14066,7 +14210,7 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const root = new THREE.Group(); root.name = 'streetR2'; scene.add(root);
       // detailer p4: the ellipsoid spinner is replaced by the shared lofted flying car (VEHICLE-KIT module);
       // instances are scaled 0.9 so the engine trails still leave the nozzles
-      const carGeo = window.__cityVehKit.spinner();
+      const carGeo = window.__cityVehKit.addVariants(window.__cityVehKit.spinner(), 2);
       const carMat = window.__cityVehKit.patch(new THREE.MeshStandardMaterial({ color: 0x15151c, metalness: 0.85, roughness: 0.3 }), { nearFade: 6 });
       // engine trail: a camera-facing ribbon (billboarded around its long axis), hot orange core fading
       // along its length and across its width; aT.x = along 0..1, aT.y = across -1..1
@@ -15307,6 +15451,7 @@ attribute vec3 aA; attribute vec3 aB; attribute vec4 aC; attribute float aBp;
 uniform float uTime;
 varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_vertex>
+${window.__cityVehKit.GLSL_VS}
 void main(){
   vec3 D = aB - aA; float L = length(D); vec3 dir = D / L;
   float s = fract(aC.y + uTime * aC.x / L);
@@ -15319,7 +15464,7 @@ void main(){
   vec3 sd = normalize(cross(dir, up0));
   vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
   sd = normalize(cross(dir, up));
-  vec3 lp = position * fade * 1.08;   // detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
+  vec3 lp = vkShape(vec3(-position.z, position.y, position.x), aBp, vkVarOf(aC.y)); lp = vec3(lp.z, lp.y, -lp.x) * fade * 1.08;   // detailer p6: variant shape in the kit frame; detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
   vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
   vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
   vW = wp; vLp = position; vLn = normal; vBp = aBp; vSeed = aC.y;
@@ -15337,16 +15482,18 @@ void main(){
   float F = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
   float up = n.y * 0.5 + 0.5;
   vec3 kp = vec3(-vLp.z, vLp.y, vLp.x), kn = normalize(vec3(-vLn.z, vLn.y, vLn.x));   // back to the kit frame
+  vkVariant = vkVarOf(vSeed); vkTime = uTime + vSeed * 9.0;
   vec4 Z = vkZones(kp, kn, vBp);
-  vec3 acc = fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16);
-  vec3 paint = fract(vSeed * 13.7) < 0.7 ? vec3(0.014, 0.017, 0.023) : vec3(0.034, 0.009, 0.011);
+  vec3 acc = vkAccent(fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16));
+  vec3 paint = vkLivery(fract(vSeed * 13.7) < 0.7 ? vec3(0.014, 0.017, 0.023) : vec3(0.034, 0.009, 0.011), kp, kn, vBp) ;
+  if (vkVariant > 0.5 && vkVariant < 3.5 && vBp < 0.5) paint *= 0.55;
   if (vBp > 6.5) paint = vec3(0.009, 0.01, 0.013);
-  vec3 env = vkEnv(reflect(-V, n));
+  vec3 env = vkEnv(reflect(-V, n)) + vkNeon(reflect(-V, n), vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.22 + 0.75 * F) * (1.0 - 0.7 * Z.y);
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
   col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
-  col += acc * (1.5 * Z.z + 1.1 * Z.w);
+  col += acc * (0.9 * Z.z + 1.0 * Z.w);
   col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -16636,6 +16783,7 @@ uniform float uTime;
 attribute vec4 aLane; attribute vec4 aMove; attribute vec4 aLook; attribute float aBp;
 varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_vertex>
+${window.__cityVehKit.GLSL_VS}
 void main(){
   vec3 dir = normalize(vec3(aMove.x, 0.0, aMove.y));
   float L = aLane.w, s = mod(aMove.w + uTime * aMove.z, L), seed = aLook.w;
@@ -16646,7 +16794,7 @@ void main(){
   float bank = cos(s * 0.021 + seed * 17.0) * 0.22;
   float fade = smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));
   float sc = (0.9 + 0.35 * fract(seed * 7.13)) * step(0.01, aLook.y) * step(aLook.z, 0.5) * fade;
-  vec3 lp = position * sc * 1.22;   // detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
+  vec3 lp = (vkShape(position - vec3(0.0, 0.3, 2.3), aBp, vkVarOf(seed)) + vec3(0.0, 0.3, 2.3)) * sc * 1.22;   // detailer p6: variant shape; detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
   float cb = cos(bank), sb = sin(bank);
   lp.xy = vec2(cb * lp.x - sb * lp.y, sb * lp.x + cb * lp.y);
   vec3 up = vec3(0.0, 1.0, 0.0);
@@ -16670,17 +16818,19 @@ void main(){
   float F = pow(1.0 - NdV, 3.0);
   float up = n.y * 0.5 + 0.5;
   vec3 kp = vLp - vec3(0.0, 0.3, 2.3);
+  vkVariant = vkVarOf(vSeed); vkTime = uTime + vSeed * 9.0;
   vec4 Z = vkZones(kp, normalize(vLn), vBp);
-  vec3 acc = fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16);
-  vec3 paint = fract(vSeed * 13.7) < 0.7 ? vec3(0.012, 0.014, 0.019) : vec3(0.034, 0.009, 0.011);
+  vec3 acc = vkAccent(fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16));
+  vec3 paint = vkLivery(fract(vSeed * 13.7) < 0.7 ? vec3(0.012, 0.014, 0.019) : vec3(0.034, 0.009, 0.011), kp, normalize(vLn), vBp);
+  if (vkVariant > 0.5 && vkVariant < 3.5 && vBp < 0.5) paint *= 0.55;
   if (vBp > 6.5) paint = vec3(0.008, 0.009, 0.012);
   vec3 R = reflect(-V, n);
-  vec3 env = vkEnv(R);
+  vec3 env = vkEnv(R) + vkNeon(R, vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.25 + 0.75 * F) * (1.0 - 0.7 * Z.y);
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
   vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
-  em += acc * (1.5 * Z.z + 1.1 * Z.w);
+  em += acc * (0.9 * Z.z + 1.0 * Z.w);
   em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   vec3 c = col + em;
   ${FOGF}
@@ -21692,9 +21842,9 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
           const a = Math.min(1, t / 0.9) * Math.PI * 0.5;
           const lip = Math.exp(-Math.pow((t - 0.86) / 0.07, 2)) * 0.07;                       // rolled lip just above the margin
           const r = (t < 0.9 ? Math.pow(Math.sin(a), 0.78) : 1.0 - 0.09 * Math.pow((t - 0.9) / 0.1, 1.5)) + lip;
-          const y = t < 0.9 ? 0.76 * Math.pow(Math.cos(a), 1.2) : -0.15 * (t - 0.9) / 0.1;
+          const y = t < 0.9 ? 0.92 * Math.pow(Math.cos(a), 1.2) : -0.15 * (t - 0.9) / 0.1;   // detailer p6: taller dome (0.76), the reel's bell is a high mushroom cap
           bellP.push([r, y]); }
-        lathe(bellP, 64, 0, 0.022);
+        lathe(bellP, 96, 0, 0.022);   // detailer p6: 96 segments (6 per scallop; 4 showed as facets on the margin at close range)
         const ribbon = (cx, cz, ang, len, wid, seg, part, ph, ruffle) => {
           for (let pl = 0; pl < 2; pl++) {
             const ox = pl ? -Math.sin(ang) : Math.cos(ang), oz = pl ? Math.cos(ang) : Math.sin(ang);
@@ -21708,10 +21858,10 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
             }
           }
         };
-        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, ang, 2.5 + 0.6 * (k % 2), 0.3, 40, 3, k * 2.37, 0.45); }
+        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, ang, 2.7 + 0.7 * (k % 2), 0.34, 56, 3, k * 2.37, 0.45); }   // detailer p6: 56 segments (the vertex shader twists them into helical frills)
         for (let k = 0; k < 44; k++) {
-          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 0.93 + 0.03 * Math.sin(k * 3.1), len = 1.6 + 2.6 * (((k * 37) % 11) / 11);
-          ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.009 + 0.005 * ((k * 13) % 3), 20, 1, k * 1.731, 0);
+          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 0.93 + 0.03 * Math.sin(k * 3.1), len = 1.0 + 3.2 * Math.pow(((k * 37) % 11) / 11, 1.6);   // detailer p6: a few long trailers, many short ones
+          ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.009 + 0.005 * ((k * 13) % 3), 24, 1, k * 1.731, 0);
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -21741,8 +21891,18 @@ void main() {
   } else {                                        // tentacles / oral arms: trailing sway, slower deeper
     float t = aJ.y, k = t * t;
     float arm = step(2.5, aJ.x);
-    p.x += sin(uTime * 0.9 - t * 4.0 + aJ.z) * (0.55 - 0.25 * arm) * k + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
-    p.z += cos(uTime * 0.75 - t * 3.3 + aJ.z * 1.3) * (0.55 - 0.25 * arm) * k + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    // detailer p6: the sway phase comes from the rim angle (the two crossed planes of a tentacle used different
+    // phases and drifted apart into 88 parallel lines); a slow drift + a faster travelling wiggle, noise-like
+    float sp = mix(aJ.w * 7.0, aJ.z, arm);
+    if (arm > 0.5) {                               // oral arms: helical frill, splaying apart as they trail
+      vec2 c0 = vec2(cos(aJ.w), sin(aJ.w)) * 0.16, o = p.xz - c0;
+      float th = t * 5.5 + aJ.z * 2.0 + 0.7 * sin(uTime * 0.45 + t * 3.0 + aJ.z);
+      float cs = cos(th), sn = sin(th);
+      p.xz = c0 * (1.0 + 1.3 * t) + vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y);
+    }
+    p.x += sin(uTime * 0.9 - t * 4.0 + sp) * (0.5 - 0.22 * arm) * k + sin(uTime * 0.31 + sp * 1.7) * 0.3 * t * (1.0 - arm) + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.z += cos(uTime * 0.75 - t * 3.3 + sp * 1.3) * (0.5 - 0.22 * arm) * k + cos(uTime * 0.27 + sp * 2.3) * 0.3 * t * (1.0 - arm) + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.xz += vec2(sin(t * 13.0 - uTime * 1.7 + sp * 3.1), cos(t * 11.0 - uTime * 1.4 + sp * 4.3)) * 0.05 * t * (1.0 - arm);
     p.y += 0.22 * pulse * t;
     float sdv = (aJ.x - floor(aJ.x + 0.5)) * 5.0;
     p.xz += vec2(-sin(aJ.w), cos(aJ.w)) * sdv * arm * 0.07 * sin(t * 24.0 - uTime * 1.6 + aJ.z * 3.0) * smoothstep(0.0, 0.2, t);
@@ -21792,13 +21952,27 @@ void main() {
     float rim = smoothstep(0.25, 0.95, fr);
     float topK = smoothstep(0.45, 0.95, vV.y);                      // seen from above: a softly lit crown, no hard margin ring
     margin *= 1.0 - 0.65 * topK;
-    a = (0.02 + rim * 0.2 + margin * 0.5 + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
-      + (rib * (0.55 + 0.45 * d) + fine * 0.36 * mott + lat * 0.3) * apex * wave;
-    tint = mix(vCol, vec3(0.32, 0.78, 1.5), clamp(rib * apex * 0.5 + margin * 0.4 + glitch, 0.0, 1.0));
+    // detailer p6 (hero jellyfish): a living bell. Ribs get a soft glow skirt and are dimmer than the margin (they
+    // read as a wire cage); four horseshoe gonads glow through the membrane; the margin carries 16 bright lappet
+    // beads; a second, wider fresnel term gathers light at the silhouette (thickness cue).
+    float ribGlow = exp(-r1 * r1 * 9.0) * (1.0 - smoothstep(0.3, 0.9, px));
+    float beads = pow(max(cos(ang * 16.0), 0.0), 6.0);
+    vec2 gq = vec2((fract((ang - 0.4) / 1.5708 + 0.5) - 0.5) * 1.5708 * max(length(vP.xz), 0.05), d - 0.47) / vec2(0.2, 0.17);
+    float gr = length(gq);
+    float gonad = (exp(-pow((gr - 0.78) * 4.5, 2.0)) * smoothstep(-0.9, 0.2, gq.y) + 0.25 * exp(-gr * gr * 1.6)) * (0.7 + 0.3 * sin(uTime * 1.25 - 1.2));
+    float edge = pow(fr, 3.0);
+    a = (0.05 + rim * 0.2 + edge * 0.22 + margin * (0.36 + 0.5 * beads) + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
+      + (rib * (0.34 + 0.3 * d) + ribGlow * 0.12 + fine * 0.42 * mott + lat * 0.36) * apex * wave
+      + gonad * 0.34 * (1.0 - 0.5 * topK);
+    tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
+    tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
+    a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
+    a *= 1.0 - 0.4 * topK;                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
     float run = 0.5 + 0.7 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
-    a = pow(1.0 - vJ.y, 1.5) * 0.6 * fib * run * smoothstep(0.0, 0.06, vJ.y);
+    float knot = 0.7 + 0.6 * pow(max(sin(vJ.y * 70.0 + vJ.w * 11.0), 0.0), 8.0);                  // nematocyst beads
+    a = pow(1.0 - vJ.y, 1.3) * 0.62 * fib * run * knot * smoothstep(0.0, 0.04, vJ.y);
   } else {
     float t = vJ.y, u = abs(side);
     float edgeN = jn(vec2(t * 26.0 - uTime * 0.5, vJ.z * 3.0 + sign(side) * 5.0));
@@ -21807,12 +21981,16 @@ void main() {
     float frill = smoothstep(cut - 0.32, cut - 0.1, u) * body;      // bright rolled edge
     float vein = 1.0 - smoothstep(0.0, 0.14, u);
     float folds = 0.5 + 0.5 * sin(u * 16.0 + t * 30.0 + edgeN * 6.0 - uTime * 1.2);
-    a = pow(1.0 - t, 0.8) * smoothstep(0.0, 0.05, t) * (body * (0.045 + 0.07 * folds) + frill * 0.27 + vein * 0.1);
-    tint = mix(vCol, vec3(0.14, 0.5, 1.5), frill * 0.5 + vein * 0.2);
+    // detailer p6: the four arms stacked into a white smear; the membrane is now thin (it only shows where the
+    // helix turns edge-on, via fresnel), the ragged edge and the mid vein carry the light
+    float thin = 0.35 + 0.65 * fr;
+    a = 1.5 * mix(1.0, 0.4, max(smoothstep(0.002, 0.008, fwidth(t)), smoothstep(0.5, 0.95, abs(vV.y)))) * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.06 + 0.11 * folds) * thin + frill * 0.36 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
+    tint = mix(vCol, vec3(0.2, 0.62, 1.5), frill * 0.6 + vein * 0.3);
+    tint = mix(tint, vec3(0.85, 0.45, 1.3), clamp(vein * 0.5 + frill * 0.12, 0.0, 1.0) * (1.0 - t));
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
   vec3 jc = tint * a * flick * vFog * 0.95;   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
-  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 0.8), 1.0);   // soft knee: overlapping layers saturate, never clip
+  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
 }`,
       });
       // r4/A: medusa glow volume: soft camera-facing sprite that fades out when the camera comes close
