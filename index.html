@@ -6025,7 +6025,7 @@ vec3 vkLivery(vec3 paint, vec3 p, vec3 nL, float g){
   if (g > 0.5) return paint;
   float b = 0.15 - 0.03 * p.z, side = step(0.45, abs(nL.x));
   if (vkVariant > 3.5) { float st = (1.0 - smoothstep(0.02, 0.035, abs(abs(p.x) - 0.11))) * step(0.5, nL.y); return mix(paint * 1.25, paint * 3.0 + vec3(0.02), st); }
-  if (vkVariant > 2.5) { float hz = side * step(p.z, -0.55) * step(-2.1, p.z) * step(abs(p.y - 0.02), 0.045) * step(0.5, fract((p.z + p.y) * 4.0)); return mix(vec3(0.034, 0.037, 0.04), vec3(0.30, 0.17, 0.02), hz); }
+  if (vkVariant > 2.5) { float hz = side * step(p.z, -0.55) * step(-2.1, p.z) * step(abs(p.y - 0.02), 0.045) * step(0.5, fract((p.z + p.y) * 4.0)); return mix(vec3(0.02, 0.022, 0.025), vec3(0.30, 0.17, 0.02), hz); }
   if (vkVariant > 1.5) { float door = side * step(p.z, 0.74) * step(-0.6, p.z) * step(-0.17, p.y) * step(p.y, b - 0.06); return mix(vec3(0.012, 0.014, 0.022), vec3(0.20, 0.22, 0.25), door); }
   if (vkVariant > 0.5) { float chk = side * step(abs(p.y - (b - 0.1)), 0.035) * step(-1.5, p.z) * step(p.z, 1.6) * step(0.5, fract(p.z * 6.0 + step(p.y, b - 0.1) * 0.5)); return mix(vec3(0.085, 0.055, 0.008), vec3(0.008), chk); }
   return paint;
@@ -6036,9 +6036,9 @@ vec3 vkNeon(vec3 R, vec3 wp){
   float az = atan(R.z, R.x) * 2.2 + dot(wp.xz, vec2(0.021, 0.017));
   float el = smoothstep(-0.08, 0.06, R.y) * smoothstep(0.8, 0.3, R.y);
   float id = floor(az), f = fract(az), h = fract(sin(id * 127.1) * 43758.5453);
-  float bar = 1.0 - smoothstep(0.03 + 0.07 * h, 0.07 + 0.1 * h, abs(f - 0.5));
-  float brk = 0.55 + 0.45 * step(0.3, fract(R.y * 9.0 + h * 7.0));
-  vec3 c = h < 0.55 ? vec3(0.08, 0.5, 1.0) : h < 0.8 ? vec3(1.0, 0.07, 0.13) : vec3(0.6, 0.8, 1.0);
+  float bar = 1.0 - smoothstep(0.02 + 0.04 * h, 0.05 + 0.06 * h, abs(f - 0.5));
+  float brk = 0.35 + 0.65 * step(0.4, fract(R.y * 13.0 + h * 7.0));
+  vec3 c = h < 0.68 ? vec3(0.08, 0.5, 1.0) : h < 0.8 ? vec3(1.0, 0.07, 0.13) : vec3(0.6, 0.8, 1.0);
   return c * bar * brk * el * step(0.3, h);
 }
 vec4 vkZones(vec3 p, vec3 nL, float g){
@@ -6118,14 +6118,17 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
   vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
   float vkLit = step(vVg, 0.5) + step(6.5, vVg);
   totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.15 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
-  totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.05 + 0.25 * vkF, 0.3 + 0.5 * vkF, vkZ.x);
+  totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x);
   totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.35;
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
+  { float vkB = 0.15 - 0.03 * vVp.z;   // cabin seen through the glass: warm instrument glow under the windscreen, a cold screen between the seats
+    totalEmissiveRadiance += vkZ.x * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
+      + vec3(0.2, 0.6, 1.0) * 0.05 * exp(-(pow(vVp.z - 0.2, 2.0) * 30.0 + vVp.x * vVp.x * 30.0 + pow(vVp.y - vkB - 0.2, 2.0) * 60.0))); }
   totalEmissiveRadiance += vkAcc * (0.95 * vkZ.z + 1.0 * vkZ.w); }`);   // detailer p6: flank line was 1.7 (read as a toy light tube)
           if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 { float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
         };
-        mat.customProgramCacheKey = () => 'vehKit3' + (opts.nearFade || '');
+        mat.customProgramCacheKey = () => 'vehKit5' + (opts.nearFade || '');
         return mat;
       };
       return kit;
@@ -15373,7 +15376,7 @@ void main(){
   vec3 paint = vkLivery(fract(vSeed * 13.7) < 0.7 ? vec3(0.014, 0.017, 0.023) : vec3(0.034, 0.009, 0.011), kp, kn, vBp) ;
   if (vkVariant > 0.5 && vkVariant < 3.5 && vBp < 0.5) paint *= 0.55;
   if (vBp > 6.5) paint = vec3(0.009, 0.01, 0.013);
-  vec3 env = vkEnv(reflect(-V, n)) + vkNeon(reflect(-V, n), vW) * (Z.x > 0.5 ? 0.45 : 0.12);
+  vec3 env = vkEnv(reflect(-V, n)) + vkNeon(reflect(-V, n), vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.22 + 0.75 * F) * (1.0 - 0.7 * Z.y);
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
@@ -16710,7 +16713,7 @@ void main(){
   if (vkVariant > 0.5 && vkVariant < 3.5 && vBp < 0.5) paint *= 0.55;
   if (vBp > 6.5) paint = vec3(0.008, 0.009, 0.012);
   vec3 R = reflect(-V, n);
-  vec3 env = vkEnv(R) + vkNeon(R, vW) * (Z.x > 0.5 ? 0.45 : 0.12);
+  vec3 env = vkEnv(R) + vkNeon(R, vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.25 + 0.75 * F) * (1.0 - 0.7 * Z.y);
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
@@ -21875,7 +21878,7 @@ void main() {
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
   vec3 jc = tint * a * flick * vFog * 0.95;   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
-  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 0.8), 1.0);   // soft knee: overlapping layers saturate, never clip
+  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
 }`,
       });
       // r4/A: medusa glow volume: soft camera-facing sprite that fades out when the camera comes close
