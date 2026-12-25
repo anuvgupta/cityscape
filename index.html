@@ -4435,6 +4435,18 @@ void main() {
       const cableMat  = new THREE.LineBasicMaterial({ color: 0x07060a, fog: true, transparent: true, opacity: 0.85 });
       const glowMat   = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: true });
       const barrelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.5 });
+      barrelMat.onBeforeCompile = (sh) => {   // detailer p7: swaged hoops, a grimy foot and a dark lid, shaded from the local height
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP7d;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vP7d = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP7d;').replace('#include <color_fragment>', `#include <color_fragment>
+  { float sy = vP7d.y - sign(vP7d.y) * 0.166, hoop = smoothstep(0.034, 0.008, abs(sy)), side = step(length(vP7d.xz), 0.43) * step(abs(vP7d.y), 0.5);
+    float ang = atan(vP7d.z, vP7d.x), streak = 0.5 + 0.5 * sin(ang * 7.0 + sin(ang * 3.0) * 2.0);
+    diffuseColor.rgb *= 1.0 + hoop * clamp(sy * 70.0, -1.0, 1.0) * 0.55;
+    diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(-0.52, -0.25, vP7d.y)) * (0.8 + 0.3 * streak);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.07, 0.035), (1.0 - smoothstep(0.0, 0.5, streak)) * 0.55 * smoothstep(0.5, -0.3, vP7d.y));
+    float lr = length(vP7d.xz), lid = step(0.52, vP7d.y);
+    diffuseColor.rgb *= mix(1.0, 0.5 + 0.35 * smoothstep(0.36, 0.41, lr), lid) * (1.0 - lid * 0.6 * smoothstep(0.05, 0.035, length(vP7d.xz - vec2(0.26, 0.05)))); }`);
+      };
+      barrelMat.customProgramCacheKey = () => 'p7Drum';
       const poleMat   = new THREE.MeshStandardMaterial({ color: 0x15131c, roughness: 0.8, metalness: 0.6 });
       const kerbMat   = new THREE.MeshStandardMaterial({ color: 0x14121c, roughness: 0.9, metalness: 0.2, side: THREE.DoubleSide });
       const deckMat   = new THREE.MeshStandardMaterial({ color: 0x1a1724, roughness: 0.7, metalness: 0.5 });
@@ -4595,7 +4607,14 @@ void main() {
         quartz(0.32, -1, -0.35, 0.32, -0.45, -0.35, -0.5, 3.7),
       ]));
       const boxGeo    = new THREE.BoxGeometry(1, 1, 1);
-      const barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 14);
+      // detailer p7 (slum-water): a real 200 l steel drum. Lathe profile with rolled chimes, two
+      // chimes (was a plain cylinder); the two swaged hoops, the lid and the rust are shaded in barrelMat
+      // rather than modelled, to keep 1200 drums cheap.
+      const barrelGeo = (() => {
+        const pr = [[0, -0.525], [0.438, -0.525], [0.42, -0.49], [0.42, 0.49], [0.438, 0.525], [0, 0.525]];
+        const g = new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 10);
+        return g;
+      })();
       const bandGeo   = new THREE.CylinderGeometry(0.43, 0.43, 0.14, 14, 1, true);
       const poolGeo   = new THREE.CircleGeometry(1, 28);
       const ringGeo   = new THREE.TorusGeometry(0.9, 0.11, 6, 24);
@@ -4841,7 +4860,7 @@ void main() {
         drawRiverMask(river);
 
         // Bridges where the river crosses the city
-        const deckList = [], railList = [], halos = [];
+        const deckList = [], railList = [], halos = [], bridges = [], p7Pipes = [], p7Jetties = [];
         const pushHalo = (x, y, z, c, s = 1) => halos.push({ x, y, z, c, s });
         {
           const P = river.pts; let lastI = -999;
@@ -4852,23 +4871,56 @@ void main() {
             lastI = i;
             const [tx, tz] = frame(P, i);
             const ry = Math.atan2(tx, tz);                 // local +z along flow → rotate so the deck spans across
-            const L = river.halfW[i] * 2 + 9;
-            deckList.push({ x: p.x, y: 1.7, z: p.y, sx: L, sy: 0.7, sz: 5.5, ry });
-            // stone piers down into the canal + a girder under the deck
+            const L = river.halfW[i] * 2 + 9, hw = river.halfW[i];
+            // detailer p7 (slum-water): a built footbridge instead of a floating slab. Thin deck on edge
+            // girders and cross beams, twin parabolic arch ribs with spandrel posts springing from the
+            // piers, post-and-rail parapets with an LED under the handrail, corner lamp standards and
+            // stair flights down to the quay at both ends. All boxes in the existing deck / glow draws.
+            const BX = (u, v) => [p.x + tz * u + tx * v, p.y - tx * u + tz * v];   // u across the canal, v along the flow
+            const DK = (u, y, v, sx, sy, sz, rz) => { const q = BX(u, v); deckList.push({ x: q[0], y, z: q[1], sx, sy, sz, ry, rz: rz || 0 }); };
+            const TOP = 1.97;
+            bridges.push({ x: p.x, z: p.y, tx, tz, L, hw });
+            DK(0, TOP - 0.11, 0, L, 0.22, 4.6);
+            for (const v of [-2.36, 2.36]) DK(0, 1.66, v, L, 0.62, 0.2);
+            for (let u = -L / 2 + 1.2; u < L / 2 - 0.6; u += 2.6) DK(u, 1.62, 0, 0.18, 0.3, 4.5);
+            // stone piers down into the canal + caps
             const wy = river.waterY[i];
             for (const q of [-0.45, 0, 0.45]) {
-              const ox = tz * q * river.halfW[i] * 2, oz = -tx * q * river.halfW[i] * 2;
-              if (q === 0 && river.halfW[i] < 14) continue;
-              deckList.push({ x: p.x + ox, y: (wy - 0.5 + 1.4) / 2, z: p.y + oz, sx: 1.1, sy: 1.4 - (wy - 0.5), sz: 4.2, ry });
+              if (q === 0 && hw < 14) continue;
+              DK(q * hw * 2, (wy - 0.5 + 1.2) / 2, 0, 1.1, 1.2 - (wy - 0.5), 4.2);
+              DK(q * hw * 2, 1.24, 0, 1.5, 0.22, 4.9);
+              DK(q * hw * 2, wy + 0.25, 0, 1.6, 0.6, 5.2);                          // cutwater footing at the waterline
             }
-            deckList.push({ x: p.x, y: 1.15, z: p.y, sx: L - 1, sy: 0.5, sz: 0.5, ry });
+            {
+              const U = hw * 0.9, N = 10, yC = 1.3, rise = Math.min(2.7, 1.1 - wy - 0.6);
+              const ay = (u) => yC - rise * (u / U) * (u / U);
+              for (const v of [-2.1, 2.1]) for (let k = 0; k < N; k++) {
+                const u0 = -U + (2 * U * k) / N, u1 = -U + (2 * U * (k + 1)) / N, y0 = ay(u0), y1 = ay(u1);
+                DK((u0 + u1) / 2, (y0 + y1) / 2, v, Math.hypot(u1 - u0, y1 - y0) + 0.06, 0.3, 0.3, Math.atan2(y1 - y0, u1 - u0));
+                if (k > 0 && Math.abs(u0) > U * 0.15) DK(u0, (y0 + 1.5) / 2, v, 0.13, 1.5 - y0, 0.13);
+              }
+              for (let k = 1; k < N; k += 3) { const u = -U + (2 * U * k) / N; DK(u, ay(u), 0, 0.14, 0.14, 4.2); }      // arch cross ties
+            }
             for (const s of [-1, 1]) {
-              const ox = tx * 2.7 * s, oz = tz * 2.7 * s;
-              const c = s > 0 ? PAL.neonWarm : PAL.neonCool;
-              railList.push({ x: p.x + ox, y: 2.2, z: p.y + oz, sx: L, sy: 0.16, sz: 0.16, ry, c });
-              for (let q = -2; q <= 2; q++) pushHalo(p.x + ox + tz * q * L * 0.22, 2.3, p.y + oz - tx * q * L * 0.22, c, 1.5);
+              const v = 2.22 * s, c = s > 0 ? PAL.neonWarm : PAL.neonCool;
+              const nP = Math.max(4, Math.round(L / 1.9));
+              for (let k = 0; k <= nP; k++) DK(-L / 2 + (L * k) / nP, TOP + 0.55, v, 0.07, 1.1, 0.07);
+              DK(0, TOP + 1.1, v, L + 0.1, 0.07, 0.14);
+              DK(0, TOP + 0.62, v, L, 0.04, 0.04); DK(0, TOP + 0.22, v, L, 0.04, 0.04);
+              { const q = BX(0, v); railList.push({ x: q[0], y: TOP + 1.04, z: q[1], sx: L - 0.3, sy: 0.035, sz: 0.06, ry, c }); }
+              for (let q = -2; q <= 2; q++) { const h = BX(q * L * 0.22, v); pushHalo(h[0], TOP + 1.0, h[1], c, 0.8); }
+              for (const e of [-1, 1]) {                                            // lamp standards + stair flights
+                const u = e * (L / 2 - 0.25);
+                DK(u, TOP + 1.75, v, 0.13, 3.5, 0.13); DK(u - e * 0.35, TOP + 3.45, v, 0.8, 0.07, 0.07); DK(u, TOP + 0.2, v, 0.26, 0.4, 0.26);
+                { const q = BX(u - e * 0.72, v); railList.push({ x: q[0], y: TOP + 3.36, z: q[1], sx: 0.3, sy: 0.1, sz: 0.22, ry, c: PAL.amber }); pushHalo(q[0], TOP + 3.3, q[1], PAL.amber, 1.3); }
+                const sl = Math.atan2(-TOP * e, 2.1);
+                DK(e * (L / 2 + 1.15), TOP * 0.5 + 1.05, v, 2.6, 0.07, 0.1, sl);
+                for (const k of [0, 3, 6]) DK(e * (L / 2 + 0.18 + k * 0.32), (TOP - (k + 1) * 0.28) + 0.55, v, 0.06, 1.1, 0.06);
+              }
             }
+            for (const e of [-1, 1]) for (let k = 0; k < 7; k++) { const ty = TOP - (k + 1) * 0.275; if (ty > 0.05) DK(e * (L / 2 + 0.17 + k * 0.32), ty / 2, 0, 0.34, ty, 4.6); }
           }
+          api.bridges = bridges;
         }
         {                                      // sodium promenade lamps along both banks
           const P = river.pts;
@@ -4880,6 +4932,49 @@ void main() {
               pushHalo(x, 1.4, z, rand() < 0.85 ? PAL.amber : PAL.neonCool, 1.0);
             }
           }
+        }
+        {   // detailer p7 (slum-water): quay furniture on the sunken canal. Post-and-rail guard along both
+            // parapets, mooring bollards, access ladders down the wall, outfall pipes and floating pontoon
+            // jetties on piles. Position-hashed (no RNG draws), all in the existing deck draw.
+          const P = river.pts, hh = (i, k) => { const q = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return q - Math.floor(q); };
+          const at = (i, s, r) => { const [tx, tz] = frame(P, i); return [P[i].x - tz * r * s, P[i].y + tx * r * s, tx, tz]; };
+          const nearBridge = (i) => bridges.some((b) => Math.hypot(P[i].x - b.x, P[i].y - b.z) < 5);
+          for (const s of [-1, 1]) {
+            let prev = null;
+            for (let i = 4; i < P.length - 4; i += 2) {
+              if (river.depth[i] < 2.6 || Math.abs(P[i].x - ccx) > halfX * 1.12 || Math.abs(P[i].y - ccz) > halfZ * 1.12) { prev = null; continue; }
+              const hw = river.halfW[i], q = at(i, s, hw + 0.95), ryT = Math.atan2(-q[3], q[2]);
+              deckList.push({ x: q[0], y: 1.12, z: q[1], sx: 0.08, sy: 1.05, sz: 0.08, ry: ryT });
+              if (prev) {
+                const dx = q[0] - prev[0], dz = q[1] - prev[1], len = Math.hypot(dx, dz), ryS = Math.atan2(-dz, dx);
+                deckList.push({ x: (q[0] + prev[0]) / 2, y: 1.64, z: (q[1] + prev[1]) / 2, sx: len + 0.06, sy: 0.06, sz: 0.1, ry: ryS });
+                deckList.push({ x: (q[0] + prev[0]) / 2, y: 1.15, z: (q[1] + prev[1]) / 2, sx: len, sy: 0.035, sz: 0.035, ry: ryS });
+              }
+              prev = q;
+              if (hh(i, 1 + s) < 0.3) { const b = at(i, s, hw + 0.72); deckList.push({ x: b[0], y: 0.8, z: b[1], sx: 0.26, sy: 0.4, sz: 0.26, ry: ryT }); deckList.push({ x: b[0], y: 1.02, z: b[1], sx: 0.36, sy: 0.08, sz: 0.36, ry: ryT }); }
+              if (nearBridge(i)) continue;
+              const wy = river.waterY[i], ryN = Math.atan2(-q[3] * s, q[2] * s), jetty = hh(i, 7 + s) < 0.07;
+              if (jetty || hh(i, 3 + s) < 0.09) {          // access ladder down the wall
+                const top = 1.05, bot = wy - 0.3;
+                for (const e of [-0.22, 0.22]) { const l = at(i, s, hw + 0.4); deckList.push({ x: l[0] + q[2] * e, y: (top + bot) / 2, z: l[1] + q[3] * e, sx: 0.05, sy: top - bot, sz: 0.05, ry: ryT }); }
+                for (let y = bot + 0.3; y < top - 0.1; y += 0.34) { const l = at(i, s, hw + 0.4); deckList.push({ x: l[0], y, z: l[1], sx: 0.44, sy: 0.035, sz: 0.035, ry: ryT }); }
+              }
+              if (jetty) {                                 // floating pontoon on two piles
+                const c = at(i, s, hw - 1.05);
+                deckList.push({ x: c[0], y: wy + 0.1, z: c[1], sx: 5.2, sy: 0.3, sz: 1.7, ry: ryT });
+                deckList.push({ x: c[0], y: wy + 0.27, z: c[1], sx: 5.0, sy: 0.05, sz: 1.5, ry: ryT });
+                for (const e of [-2.3, 2.3]) { const l = at(i, s, hw - 0.12); deckList.push({ x: l[0] + q[2] * e, y: wy + 0.9, z: l[1] + q[3] * e, sx: 0.2, sy: 2.6, sz: 0.2, ry: ryT }); }
+                for (const e of [-1.6, 0, 1.6]) { const l = at(i, s, hw - 1.75); deckList.push({ x: l[0] + q[2] * e, y: wy + 0.42, z: l[1] + q[3] * e, sx: 0.14, sy: 0.3, sz: 0.14, ry: ryT }); }
+                p7Jetties.push({ i, s, x: c[0], z: c[1], y: wy });
+                pushHalo(c[0], wy + 1.5, c[1], PAL.amber, 0.9);
+              } else if (hh(i, 11 + s) < 0.07) {           // outfall pipe through the wall
+                const o = at(i, s, hw + 0.2);
+                p7Pipes.push({ x: o[0], y: wy + 0.95 + hh(i, 13) * 0.9, z: o[1], sx: 1.15, sy: 1.0, sz: 1.15, rx: Math.PI / 2, ry: ryN, c: C('#241812') });
+                deckList.push({ x: o[0], y: wy + 0.6, z: o[1], sx: 1.3, sy: 0.12, sz: 0.5, ry: ryT });
+              }
+            }
+          }
+          api.jetties = p7Jetties;
         }
         instanced(boxGeo, deckMat, deckList, built);
         instanced(boxGeo, glowMat, railList, built);
@@ -4938,7 +5033,10 @@ void main() {
           if (Math.max(b.hx, b.hz) > 4.5) { b.hidden = true; b.mesh.userData.r2SlumHidden = true; }
         });
         const huts = [], roofs = [], wins = [], barrels = [], bands = [], pools = [], poles = [], signsA = [], signsB = [], signsC = [];
+        const p7Huts = [], p7Roofs = [], p7Poles = [], p7Barrels = [];   // detailer p7: appended after the RNG-driven passes
+        const p7h = (x, z, k) => { const q = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return q - Math.floor(q); };
         const HUT_COLS = [C('#2a2622'), C('#302820'), C('#22262a'), C('#2c2a26'), C('#3a2a1e'), C('#262a22'), C('#1e2a26')];
+        const pick0 = (arr, u) => arr[Math.min(arr.length - 1, Math.floor(u * arr.length))];
         const TARP_COLS = [C('#1a3a4a'), C('#3a2a22'), C('#22303a'), C('#2a4c8e'), C('#4a1a22'), C('#2e2c28'), C('#3a3a3a')].map((c) => c.multiplyScalar(0.55));   // s2-r3/B: navy / charcoal tarps
         const WIN_COLS = [PAL.amber, PAL.amber, C('#9ad0ff'), C('#ff8a3d'), PAL.accent];
         const SIGN_COLS = [PAL.neonCool, PAL.neonCool, PAL.accent, PAL.neonWarm, C('#2f7bff'), C('#2f7bff')];
@@ -5007,6 +5105,48 @@ void main() {
             } else {
               roofs.push({ x, y: top + 0.12, z, sx: w * 1.2, sy: 0.08, sz: d * 1.2, ry, rx: rr(-0.15, 0.15), rz: rr(-0.15, 0.15), c: pick(TARP_COLS) });
             }
+            {   // detailer p7 (slum-water): what makes a box a dwelling. A door in a frame with a step, a
+                // sheet awning on two props, a downpipe, an access ladder, a roof mast, a header tank and
+                // planks weighing the tarp down. Position-hashed, so the RNG layout is untouched.
+              const H = (k) => p7h(x, z, k), cs = Math.cos(ry), sn = Math.sin(ry);
+              const fd = Math.floor(H(11) * 4), fa = ry + fd * Math.PI / 2, off = (fd % 2 ? w : d) / 2, nx = Math.sin(fa), nz = Math.cos(fa), lx = Math.cos(fa), lz = -Math.sin(fa);
+              const lat = (H(12) - 0.5) * ((fd % 2 ? d : w) - 1.3), dx0 = x + nx * off + lx * lat, dz0 = z + nz * off + lz * lat, dh = Math.min(1.75, h - 0.12);
+              p7Huts.push({ x: dx0 + nx * 0.035, y: dh / 2, z: dz0 + nz * 0.035, sx: 0.78, sy: dh, sz: 0.07, ry: fa, c: C('#0d0e11').multiplyScalar(0.6 + H(13)) });
+              p7Poles.push({ x: dx0 + nx * 0.06, y: dh + 0.04, z: dz0 + nz * 0.06, sx: 1.0, sy: 0.09, sz: 0.11, ry: fa });
+              if (H(14) < 0.6 && h > 1.9) {
+                const ay = Math.min(2.1, h - 0.1), aw = 1.3 + H(15) * 0.6;
+                p7Roofs.push({ x: dx0 + nx * 0.52, y: ay - 0.14, z: dz0 + nz * 0.52, sx: aw, sy: 0.04, sz: 1.08, ry: fa, rx: 0.27, c: pick0(TARP_COLS, H(16)) });
+                for (const e of [-1, 1]) p7Poles.push({ x: dx0 + nx * 0.98 + lx * e * (aw / 2 - 0.08), y: (ay - 0.3) / 2, z: dz0 + nz * 0.98 + lz * e * (aw / 2 - 0.08), sx: 0.05, sy: ay - 0.3, sz: 0.05, ry: fa });
+                if (H(17) < 0.45) pushHalo(dx0 + nx * 0.6, ay - 0.45, dz0 + nz * 0.6, PAL.amber, 0.7);
+              }
+              if (H(18) < 0.55) {                          // downpipe at a corner, with an elbow at the foot
+                const ex = (H(19) < 0.5 ? -1 : 1) * (w / 2 + 0.06), ez = (H(20) < 0.5 ? -1 : 1) * (d / 2 + 0.06);
+                p7Poles.push({ x: x + cs * ex + sn * ez, y: h / 2 + 0.1, z: z - sn * ex + cs * ez, sx: 0.09, sy: h - 0.2, sz: 0.09, ry });
+              }
+              if (H(22) < 0.15 && top > 2.2) {              // ladder on another face
+                const f2 = (fd + 1 + Math.floor(H(23) * 3)) % 4, fb = ry + f2 * Math.PI / 2, o2 = (f2 % 2 ? w : d) / 2 + 0.09, n2x = Math.sin(fb), n2z = Math.cos(fb), l2x = Math.cos(fb), l2z = -Math.sin(fb), lh = Math.min(top, h) + 0.5;
+                for (const e of [-0.2, 0.2]) p7Poles.push({ x: x + n2x * o2 + l2x * e, y: lh / 2, z: z + n2z * o2 + l2z * e, sx: 0.045, sy: lh, sz: 0.045, ry: fb });
+                for (let yy = 0.3; yy < lh - 0.05; yy += 0.4) p7Poles.push({ x: x + n2x * o2, y: yy, z: z + n2z * o2, sx: 0.4, sy: 0.03, sz: 0.03, ry: fb });
+              }
+              if (top === h) {
+                const pitchedRoof = p7h(x, z, 1) < 0.52, ph = pitchedRoof ? 0.3 + 0.5 * p7h(x, z, 2) : 0;
+                if (H(24) < 0.34) {                        // TV mast with two yagi bars and a stay
+                  const mh = 1.8 + H(25) * 1.4, mx = x + (H(26) - 0.5) * w * 0.5, mz = z + (H(27) - 0.5) * d * 0.5;
+                  p7Poles.push({ x: mx, y: top + mh / 2, z: mz, sx: 0.045, sy: mh, sz: 0.045, ry });
+                  p7Poles.push({ x: mx, y: top + mh - 0.15, z: mz, sx: 0.9, sy: 0.025, sz: 0.025, ry: ry + H(28) * 3 });
+                  p7Poles.push({ x: mx, y: top + mh - 0.5, z: mz, sx: 0.6, sy: 0.025, sz: 0.025, ry: ry + H(28) * 3 });
+                  if (H(29) < 0.22) pushHalo(mx, top + mh + 0.05, mz, C('#ff2030'), 0.16);
+                }
+                if (!pitchedRoof && H(30) < 0.3) {         // header tank on a cradle
+                  const tx0 = x + cs * (w * 0.22), tz0 = z - sn * (w * 0.22);
+                  p7Huts.push({ x: tx0, y: top + 0.3, z: tz0, sx: 1.0, sy: 0.14, sz: 1.0, ry, c: C('#1c1a18') });
+                  p7Barrels.push({ x: tx0, y: top + 0.37 + 0.6, z: tz0, sx: 1.05, sy: 1.1, sz: 1.05, ry: H(31) * 6, c: pick0([C('#16303a'), C('#2a2f33'), C('#3a2414')], H(32)) });
+                }
+                if (!pitchedRoof) for (let k = 0; k < 3; k++) if (H(33 + k) < 0.6) {
+                  p7Huts.push({ x: x + (H(40 + k) - 0.5) * w * 0.7, y: top + 0.21, z: z + (H(44 + k) - 0.5) * d * 0.7, sx: 0.9 + H(48 + k) * 0.9, sy: 0.05, sz: 0.14, ry: ry + H(52 + k) * 3, c: C('#231c15') });
+                }
+              }
+            }
             // r1/B: clutter that breaks the box silhouettes (same draw call as the huts):
             // wall AC units, a rooftop water drum / junk crate, plank lean-tos
             if (rand() < 0.45) {
@@ -5054,6 +5194,7 @@ void main() {
             built.add(new THREE.LineSegments(g, cableMat));
           }
         }
+        for (const it of p7Huts) huts.push(it);
         instanced(boxGeo, hutMat, huts, built);
         // S3R2/B gap 13: slum roofs get a silhouette. About half the flat tarp slabs become pitched
         // corrugated sheet roofs (one extra instanced draw, position-hashed: no RNG draws), a few carry a
@@ -5075,6 +5216,7 @@ void main() {
           pg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); pg.computeVertexNormals();
           const pim = instanced(pg, roofMat, pitched, built); if (pim) pim.name = 'slumPitchedRoofs';
           roofs.length = 0; for (const r of flat) roofs.push(r); }
+        for (const it of p7Roofs) roofs.push(it);
         instanced(boxGeo, roofMat, roofs, built);
         // s2-r3/B: shack windows were flat glowing panels; now a dark frame, mullion and a curtain gradient
         const hutWinMat = glowMat.clone();
@@ -5088,11 +5230,15 @@ void main() {
         };
         hutWinMat.customProgramCacheKey = () => 'hutWinS2';
         instanced(boxGeo, hutWinMat, wins, built);
+        for (const it of p7Barrels) barrels.push(it);
+        for (const it of p7Pipes) barrels.push(it);
         instanced(barrelGeo, barrelMat, barrels, built);
         instanced(bandGeo, glowMat, bands, built);
         instanced(poolGeo, poolMat, pools, built);
         pools.forEach((p) => pushHalo(p.x, 0.6, p.z, PAL.accent, 3));
         instanced(boxGeo, poleMat, poles, built);
+        { const im = instanced(boxGeo, poleMat, p7Poles, built);   // detailer p7: near-range shack hardware, dropped beyond ~170 m
+          if (im) { im.name = 'p7SlumKit'; if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(im, { kind: 'prop', cull: 170 }); } }
         const imA = instanced(ringGeo, glowMat, signsA, built);
         const imB = instanced(boxGeo, signMat, signsB, built);
         const imC = instanced(triGeo, glowMat, signsC, built);
@@ -14153,17 +14299,94 @@ void main(){
 
       // ── canal boats ──
       let boats = [], boatMesh = null, boatLights = null, boatsFor = null;
+      const _rq = new THREE.Quaternion(), _xAx = new THREE.Vector3(1, 0, 0);
+      // detailer p7: the barges live in their own group. The module root is registered with the LOD as a cull-only
+      // Group, and the r3/A fog cull hides any such object that has no bounding sphere, so the boats never drew.
+      const boatRoot = new THREE.Group(); boatRoot.name = 'p7Boats'; scene.add(boatRoot);
+      // detailer p7 (slum-water): a lofted working canal barge (was a stretched lathe bowl with a box on
+      // it). Ten hull stations with sheer, chine and a raked bow, gunwale cap and inner deck; an aft
+      // wheelhouse with lit panes, roof overhang, nav lights, mast and stack; a sagging tarp canopy on
+      // props over crates, drums and sacks, a lantern string under the ridge; tyre fenders, winch, bow
+      // post, rudder. Albedo rides in vertex colours, lantern spill is baked into aEm (emissive).
       const boatGeo = (() => {
-        const hull = new THREE.LatheGeometry([[0.0, -0.35], [0.55, -0.3], [0.75, 0.0], [0.78, 0.18]].map(([r, y]) => new THREE.Vector2(r, y)), 12).scale(1, 1, 3.4);
-        const cab = new THREE.BoxGeometry(0.9, 0.55, 1.4).translate(0, 0.45, -0.6);
-        const roof = new THREE.BoxGeometry(1.05, 0.08, 1.6).translate(0, 0.76, -0.6);
-        const pole = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 5).translate(0, 0.78, 1.9);
-        const pos = [], nor = [];
-        for (const g0 of [hull, cab, roof, pole]) { const g = g0.index ? g0.toNonIndexed() : g0; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+        const pos = [], col = [], em = [];
+        const tri = (a, b, c, k, e) => { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); for (let i = 0; i < 3; i++) { col.push(k[0], k[1], k[2]); em.push(e ? e[0] : -1, e ? e[1] : 0, e ? e[2] : 0); } };
+        const quad = (a, b, c, d, k, e) => { tri(a, b, c, k, e); tri(a, c, d, k, e); };
+        const add = (g0, k, e) => { const g = g0.index ? g0.toNonIndexed() : g0, p = g.attributes.position.array; for (let i = 0; i < p.length; i += 9) tri([p[i], p[i + 1], p[i + 2]], [p[i + 3], p[i + 4], p[i + 5]], [p[i + 6], p[i + 7], p[i + 8]], k, e); g0.dispose(); if (g !== g0) g.dispose(); };
+        const box = (x, y, z, sx, sy, sz, k, e, ry, rx) => { const g = new THREE.BoxGeometry(sx, sy, sz); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); add(g.translate(x, y, z), k, e); };
+        const cyl = (x, y, z, r, h, k, n, e) => add(new THREE.CylinderGeometry(r, r, h, n || 8).translate(x, y, z), k, e);
+        const STEEL = [0.05, 0.065, 0.085], BOTTOM = [0.02, 0.02, 0.024], CAP = [0.13, 0.095, 0.06], DECK = [0.1, 0.075, 0.05], DARK = [0.03, 0.033, 0.04], RUST = [0.11, 0.045, 0.025];
+        const ZS = [-4.4, -4.05, -3.0, -1.5, 0, 1.5, 2.8, 3.7, 4.3, 4.72], BM = [0.78, 1.02, 1.16, 1.2, 1.2, 1.18, 1.0, 0.7, 0.36, 0.05];
+        const SH = [0.44, 0.39, 0.34, 0.32, 0.32, 0.34, 0.4, 0.5, 0.63, 0.76], KL = [-0.16, -0.32, -0.36, -0.36, -0.36, -0.36, -0.33, -0.24, -0.08, 0.32];
+        const sec = (j, sx) => { const b = BM[j], z = ZS[j], bi = Math.max(b - 0.11, 0.01);
+          return [[0, KL[j], z], [sx * b * 0.82, KL[j] + 0.07, z], [sx * b, SH[j] - 0.12, z], [sx * (b + 0.035), SH[j] - 0.08, z], [sx * (b + 0.035), SH[j], z], [sx * bi, SH[j], z], [sx * bi, SH[j] - 0.2, z], [0, SH[j] - 0.2, z]]; };
+        const SC = [BOTTOM, STEEL, RUST, CAP, CAP, DARK, DECK];
+        for (let j = 0; j < ZS.length - 1; j++) for (const sx of [1, -1]) {
+          const A = sec(j, sx), Bq = sec(j + 1, sx);
+          for (let m = 0; m < 7; m++) { if (sx > 0) quad(A[m], A[m + 1], Bq[m + 1], Bq[m], SC[m]); else quad(A[m], Bq[m], Bq[m + 1], A[m + 1], SC[m]); }
+        }
+        { const R = sec(0, 1), Lq = sec(0, -1); for (let m = 0; m < 7; m++) quad(R[m], Lq[m], Lq[m + 1], R[m + 1], m < 2 ? BOTTOM : STEEL); }
+        const D0 = 0.12;                                                     // working deck level
+        // wheelhouse
+        const WARM = [2.1, 1.2, 0.48], WARM2 = [1.5, 0.72, 0.28], CAB = [0.07, 0.085, 0.1];
+        box(0, D0 + 0.64, -2.7, 1.5, 1.28, 2.0, CAB);
+        box(0, D0 + 1.31, -2.62, 1.86, 0.07, 2.5, DARK); box(0, D0 + 1.36, -2.62, 1.5, 0.05, 2.0, DARK);
+        box(0, D0 + 0.06, -2.7, 1.62, 0.12, 2.12, DARK);
+        for (const sx of [-1, 1]) for (const z of [-3.2, -2.25]) { box(sx * 0.752, D0 + 0.88, z, 0.02, 0.4, 0.34, WARM, WARM); box(sx * 0.752, D0 + 0.88, z + 0.36, 0.02, 0.4, 0.3, WARM2, WARM2); box(sx * 0.76, D0 + 0.65, z + 0.17, 0.03, 0.05, 0.76, DARK); }
+        for (const x of [-0.4, 0.0, 0.4]) box(x, D0 + 0.9, -1.698, 0.34, 0.42, 0.02, x === 0 ? WARM2 : WARM, x === 0 ? WARM2 : WARM);
+        box(0, D0 + 0.66, -1.69, 1.3, 0.05, 0.04, DARK);
+        box(0.3, D0 + 0.56, -3.702, 0.5, 1.05, 0.02, [0.02, 0.022, 0.026]); box(-0.36, D0 + 0.92, -3.702, 0.3, 0.3, 0.02, WARM2, WARM2);
+        box(0.88, D0 + 1.4, -1.8, 0.07, 0.07, 0.1, [0.2, 3.0, 0.8], [0.2, 3.0, 0.8]); box(-0.88, D0 + 1.4, -1.8, 0.07, 0.07, 0.1, [3.2, 0.25, 0.2], [3.2, 0.25, 0.2]);
+        box(0, D0 + 1.47, -1.75, 0.3, 0.16, 0.2, DARK); box(0, D0 + 1.47, -1.64, 0.2, 0.1, 0.02, [1.6, 2.4, 3.0], [1.6, 2.4, 3.0]);
+        cyl(-0.3, D0 + 2.0, -3.3, 0.018, 1.3, DARK, 5); box(-0.3, D0 + 2.3, -3.3, 0.5, 0.02, 0.02, DARK); box(-0.3, D0 + 2.66, -3.3, 0.05, 0.05, 0.05, [3.2, 0.25, 0.2], [3.2, 0.25, 0.2]);
+        cyl(0.48, D0 + 1.72, -3.35, 0.075, 0.75, RUST, 8); cyl(0.48, D0 + 2.11, -3.35, 0.1, 0.06, DARK, 8);
+        box(0, D0 + 1.42, -3.0, 0.9, 0.12, 0.5, [0.05, 0.05, 0.045]);                                   // roof locker
+        // canopy: props, ridge, sagging tarp
+        const TARP = [0.035, 0.075, 0.14], TARP2 = [0.028, 0.06, 0.115];
+        for (const sx of [-1, 1]) for (const z of [-1.15, 0.25, 1.65]) cyl(sx * 0.98, D0 + 0.62, z, 0.03, 1.25, DARK, 5);
+        box(0, D0 + 1.6, 0.25, 0.05, 0.05, 3.0, DARK); for (const z of [-1.15, 1.65]) box(0, D0 + 1.42, z, 0.04, 0.36, 0.04, DARK);
+        { const zs = [-1.35, -0.45, 0.25, 0.95, 1.85], sag = [0, 0.07, 0.1, 0.07, 0];
+          for (let k = 0; k < 4; k++) for (const sx of [-1, 1]) {
+            const r0 = [0, D0 + 1.64 - sag[k] * 0.3, zs[k]], r1 = [0, D0 + 1.64 - sag[k + 1] * 0.3, zs[k + 1]], e0 = [sx * 1.14, D0 + 1.24 - sag[k], zs[k]], e1 = [sx * 1.14, D0 + 1.24 - sag[k + 1], zs[k + 1]];
+            const f0 = [sx * 1.17, D0 + 1.1 - sag[k], zs[k]], f1 = [sx * 1.17, D0 + 1.1 - sag[k + 1], zs[k + 1]], tc = (k + (sx > 0 ? 1 : 0)) % 2 ? TARP : TARP2;
+            if (sx > 0) { quad(r0, r1, e1, e0, tc); quad(e0, e1, f1, f0, tc); } else { quad(r0, e0, e1, r1, tc); quad(e0, f0, f1, e1, tc); }
+          } }
+        const LANT = [[0, D0 + 1.4, -0.7, WARM], [0, D0 + 1.38, 0.25, [3.0, 0.5, 0.3]], [0, D0 + 1.4, 1.2, WARM]];
+        for (const [x, y, z, c] of LANT) { box(x, y, z, 0.1, 0.14, 0.1, c, c); box(x, y + 0.11, z, 0.012, 0.1, 0.012, DARK); }
+        // cargo
+        const W1 = [0.16, 0.11, 0.06], W2 = [0.11, 0.08, 0.05], W3 = [0.2, 0.15, 0.09];
+        box(-0.5, D0 + 0.3, -0.75, 0.62, 0.6, 0.62, W1, null, 0.12); box(-0.46, D0 + 0.84, -0.72, 0.5, 0.46, 0.5, W3, null, -0.2); box(0.38, D0 + 0.26, -0.6, 0.56, 0.52, 0.8, W2, null, 0.05);
+        box(0.42, D0 + 0.71, -0.72, 0.5, 0.36, 0.5, W1, null, 0.3); box(-0.42, D0 + 0.22, 1.25, 0.7, 0.44, 0.5, W2, null, -0.1);
+        for (const [x, y, z] of [[-0.52, D0 + 0.3, -0.75], [0.38, D0 + 0.26, -0.6]]) { box(x, y, z + 0.0, 0.66, 0.05, 0.66, DARK, null, 0.1); }
+        cyl(0.5, D0 + 0.33, 0.45, 0.24, 0.66, [0.04, 0.1, 0.11], 10); cyl(0.5, D0 + 0.34, 0.45, 0.25, 0.05, [0.5, 0.42, 0.06], 10); cyl(0.06, D0 + 0.33, 0.78, 0.24, 0.66, [0.12, 0.05, 0.03], 10); cyl(0.56, D0 + 0.33, 1.0, 0.24, 0.66, [0.05, 0.06, 0.07], 10);
+        for (const [x, y, z, ry] of [[-0.5, D0 + 0.14, 0.3, 0.3], [-0.42, D0 + 0.36, 0.36, -0.4], [-0.6, D0 + 0.13, 0.75, 1.2]]) add(new THREE.SphereGeometry(0.3, 7, 5).scale(1.25, 0.48, 0.8).rotateY(ry).translate(x, y, z), [0.14, 0.12, 0.09]);
+        // foredeck: hatch, winch, bitts, bow post with a bracket
+        box(0, D0 + 0.06, 2.55, 1.1, 0.12, 0.9, DARK); box(0, D0 + 0.14, 2.55, 0.95, 0.05, 0.75, W2);
+        box(0, D0 + 0.25, 3.35, 0.36, 0.26, 0.3, RUST); add(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 8).rotateZ(Math.PI / 2).translate(0, D0 + 0.36, 3.35), DARK);
+        for (const sx of [-1, 1]) { cyl(sx * 0.42, 0.62, 3.75, 0.04, 0.3, DARK, 6); cyl(sx * 0.95, 0.5, -3.9, 0.04, 0.3, DARK, 6); }
+        cyl(0, 1.15, 4.1, 0.035, 1.3, DARK, 6); box(0, 1.74, 4.0, 0.03, 0.03, 0.28, DARK);
+        // stern: rudder head, tiller, engine box; tyre fenders along both sides
+        box(0, 0.36, -4.5, 0.08, 0.9, 0.3, DARK); box(0, 0.82, -4.2, 0.05, 0.05, 0.8, CAP); box(0, D0 + 0.25, -3.95, 0.7, 0.3, 0.3, RUST);
+        for (const sx of [-1, 1]) for (const z of [-2.4, -0.2, 2.0]) { add(new THREE.TorusGeometry(0.2, 0.075, 5, 9).rotateY(Math.PI / 2).translate(sx * 1.31, 0.14, z), [0.012, 0.012, 0.014]); box(sx * 1.27, 0.3, z, 0.015, 0.22, 0.015, [0.1, 0.09, 0.07]); }
+        // bake the lantern / window spill into the emissive attribute (albedo x falloff)
+        const SRC = LANT.map(([x, y, z, c]) => [x, y, z, c, 0.03]).concat([[0, 1.9, 4.0, WARM, 0.035], [1.1, 0.95, -2.7, WARM, 0.012], [-1.1, 0.95, -2.7, WARM, 0.012], [0, 0.9, -1.4, WARM, 0.014]]);
+        for (let i = 0; i < em.length; i += 3) {
+          if (em[i] >= 0) continue;
+          let r = 0, g = 0, b = 0;
+          for (const [x, y, z, c, w] of SRC) { const d2 = (pos[i] - x) ** 2 + (pos[i + 1] - y) ** 2 + (pos[i + 2] - z) ** 2, f = w / (0.12 + d2); r += c[0] * f; g += c[1] * f; b += c[2] * f; }
+          em[i] = col[i] * r * 2.4; em[i + 1] = col[i + 1] * g * 2.4; em[i + 2] = col[i + 2] * b * 2.4;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aEm', new THREE.Float32BufferAttribute(em, 3));
+        g.computeVertexNormals();
         return g;
       })();
-      const boatMat = new THREE.MeshStandardMaterial({ color: 0x1a1612, roughness: 0.7, metalness: 0.2 });
+      const boatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.15, vertexColors: true, side: THREE.DoubleSide });
+      boatMat.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aEm; varying vec3 vBoatEm;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBoatEm = aEm;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBoatEm;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vBoatEm;');
+      };
+      boatMat.customProgramCacheKey = () => 'p7Barge';
       const lampGeo = new THREE.SphereGeometry(0.16, 8, 6);
       const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: true });
       function buildBoats() {
@@ -14171,38 +14394,43 @@ void main(){
         if (!R || !R.pts || !R.waterY) return false;
         if (boatsFor === R) return true;
         boatsFor = R;
-        if (boatMesh) root.remove(boatMesh, boatLights);
+        if (boatMesh) boatRoot.remove(boatMesh, boatLights);
         // keep to the sunken in-city stretch (deep water), walking points by index
-        const idx = []; for (let i = 2; i < R.pts.length - 2; i++) if (R.waterY[i] < -2.5) idx.push(i);
+        const idx = []; for (let i = 2; i < R.pts.length - 2; i++) if (R.waterY[i] < -2.5 && Math.hypot(R.pts[i].x, R.pts[i].y) < 300) idx.push(i);   // p7: keep the barges inside the city reach
         if (idx.length < 40) return true;
         boats = [];
-        for (let k = 0; k < 4; k++) boats.push({ f: idx[0] + (idx[idx.length - 1] - idx[0]) * (k + 0.3) / 4, i0: idx[0], i1: idx[idx.length - 1], v: (k % 2 ? -1 : 1) * (0.9 + k * 0.17), side: (k % 2 ? 1 : -1) * 0.25 });
+        for (let k = 0; k < 4; k++) boats.push({ f: idx[0] + (idx[idx.length - 1] - idx[0]) * (k + 0.3) / 4, i0: idx[0], i1: idx[idx.length - 1], v: (k % 2 ? -1 : 1) * (0.9 + k * 0.17), side: (k % 2 ? 1 : -1) * 0.25, sc: 0.92 + 0.07 * k });
+        // detailer p7: barges tied up at the pontoon jetties the environment module laid out
+        for (const j of (env.jetties || []).slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, 5)) { const hw = R.halfW ? R.halfW[j.i] : 9; boats.push({ f: j.i + 0.01, i0: j.i, i1: j.i + 1, v: 0, moored: (j.i % 2 ? 1 : -1), side: j.s * (1 - 3.35 / hw), sc: 0.8 + (j.i % 5) * 0.05 }); }
         boatMesh = new THREE.InstancedMesh(boatGeo, boatMat, boats.length); boatMesh.name = 'r2Boats'; boatMesh.frustumCulled = false;
         boatLights = new THREE.InstancedMesh(lampGeo, lampMat, boats.length * 2); boatLights.name = 'r2BoatLamps'; boatLights.frustumCulled = false;
         const cA = new THREE.Color(2.6, 1.3, 0.45), cB = new THREE.Color(0.4, 1.8, 2.4);
-        for (let i = 0; i < boats.length; i++) { boatLights.setColorAt(i * 2, cA); boatLights.setColorAt(i * 2 + 1, i % 2 ? cB : cA); }
-        root.add(boatMesh, boatLights);
+        const cR = new THREE.Color(2.6, 0.25, 0.2);
+        for (let i = 0; i < boats.length; i++) { boatLights.setColorAt(i * 2, i % 3 === 1 ? cB : cA); boatLights.setColorAt(i * 2 + 1, cR); }
+        boatRoot.add(boatMesh, boatLights);
         api.stats.boats = boats.length;
+        window.__cityBoatPos = (moored) => { if (!boatMesh) return null; window.__cityBoatMesh = boatMesh; const m = new THREE.Matrix4(); let best = null; for (let i = 0; i < boats.length; i++) { if (!!boats[i].moored !== !!moored) continue; boatMesh.getMatrixAt(i, m); const e = m.elements, d = Math.hypot(e[12], e[14]); if (!best || d < best.d) best = { x: e[12], y: e[13], z: e[14], d, i }; } return best; };   // detailer p7: framing helper (nearest barge to the centre)
         return true;
       }
       function sail(t, dt) {
         if (!buildBoats() || !boatMesh) return;
         const R = boatsFor, P = R.pts, frozen = window.__cityProd && window.__cityProd.state && window.__cityProd.state.frozen;
         boats.forEach((b, i) => {
-          if (!frozen) { b.f += b.v * dt * 0.35; if (b.f > b.i1) b.f = b.i0; if (b.f < b.i0) b.f = b.i1; }
+          if (!frozen && !b.moored) { b.f += b.v * dt * 0.35; if (b.f > b.i1) b.f = b.i0; if (b.f < b.i0) b.f = b.i1; }
           const k = Math.floor(b.f), u = b.f - k, a = P[k], c = P[Math.min(P.length - 1, k + 1)];
           const x = a.x + (c.x - a.x) * u, z = a.y + (c.y - a.y) * u;
           let tx = c.x - a.x, tz = c.y - a.y; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
           const hw = R.halfW ? R.halfW[k] : 6, off = b.side * hw;
-          const y = R.waterY[k] + 0.12 + Math.sin(t * 1.3 + i) * 0.04;
-          const dir = b.v > 0 ? 1 : -1;
+          const y = R.waterY[k] + 0.03 + Math.sin(t * 1.3 + i) * 0.03;
+          const dir = b.moored || (b.v > 0 ? 1 : -1), bs = b.sc || 1;
           _q.setFromUnitVectors(_z, _d.set(tx * dir, 0, tz * dir));
           _p.set(x - tz * off, y, z + tx * off);
-          _m.compose(_p, _q, _s.setScalar(1.15)); boatMesh.setMatrixAt(i, _m);
-          _o.set(0, 1.61, 2.185).applyQuaternion(_q).add(_p);
-          _o2.set(0, 0.575, -0.46).applyQuaternion(_q).add(_p);
-          _m.compose(_o, _q, _s.setScalar(1)); boatLights.setMatrixAt(i * 2, _m);
-          _m.compose(_o2, _q, _s.set(2.9, 0.9, 4.6)); boatLights.setMatrixAt(i * 2 + 1, _m);
+          _q.multiply(_rq.setFromAxisAngle(_z, Math.sin(t * 0.9 + i * 2.1) * 0.022)).multiply(_rq.setFromAxisAngle(_xAx, Math.sin(t * 0.7 + i) * 0.008));   // p7: roll + a little pitch
+          _m.compose(_p, _q, _s.setScalar(bs)); boatMesh.setMatrixAt(i, _m);
+          _o.set(0, 1.9 * bs, 3.88 * bs).applyQuaternion(_q).add(_p);
+          _o2.set(0, 1.06 * bs, -4.52 * bs).applyQuaternion(_q).add(_p);
+          _m.compose(_o, _q, _s.setScalar(0.55)); boatLights.setMatrixAt(i * 2, _m);
+          _m.compose(_o2, _q, _s.setScalar(0.45)); boatLights.setMatrixAt(i * 2 + 1, _m);
         });
         boatMesh.instanceMatrix.needsUpdate = true; boatLights.instanceMatrix.needsUpdate = true;
         if (boatLights.instanceColor) boatLights.instanceColor.needsUpdate = false;
