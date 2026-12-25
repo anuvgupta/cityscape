@@ -6745,7 +6745,7 @@ float adLED(vec2 uv, float asp, float n){
       let cars = [], bikes = [];
       let fxMesh = null;
       let bikeLights, carMesh, underMesh, carLights, ribbon, bikeMesh, wallMesh, spillMesh, bbMesh, mastMesh, beacons;
-      const TRAIL_N = 46, TRAIL_DT = 0.02;   // s2-r3/B: short light streaks, not 3 s neon tubes that curl
+      const TRAIL_N = 46, TRAIL_DT = 0.011;   // S3R4/A: ~15 m fading tail-light trail (was a 30 m hard line)   // s2-r3/B: short light streaks, not 3 s neon tubes that curl
       let seedState = 1;
       const rnd = () => { seedState = (seedState * 16807) % 2147483647; return (seedState - 1) / 2147483646; };
       const rr = (a, b) => a + (b - a) * rnd();
@@ -7087,8 +7087,8 @@ float adLED(vec2 uv, float asp, float n){
             _f.subVectors(_p2, _p).normalize();
             const rx = _f.z, rz = -_f.x;                         // horizontal right vector
             const fade = 1 - k / (TRAIL_N - 1);
-            const wdt = 0.03 + 0.07 * (1 - fade);                // detailer p6: thinner at the lamp, quicker fall-off (they read as laser beams)
-            const a = Math.pow(fade, 2.4) * 0.85 * Math.min(1, k / 2);
+            const wdt = 0.05 + 0.16 * (1 - fade);                // merge: detailer p6 thin at the lamp + S3R4/A wider, much fainter tail
+            const a = Math.pow(fade, 2.6) * 0.8 * Math.min(1, k / 2);
             const mix = (1 - fade) * 0.25;                      // s2-r3/B: stays tail-light red
             const cr = PAL.red.r * (1 - mix) + c.col.r * mix, cg = PAL.red.g * (1 - mix) + c.col.g * mix, cb = PAL.red.b * (1 - mix) + c.col.b * mix;
             for (let side = 0; side < 2; side++) {
@@ -7532,7 +7532,7 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
       };
       hullMat.customProgramCacheKey = () => 'spHull3';
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
-      const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.38, envMapIntensity: 1.6 });
+      const gearMat = new THREE.MeshStandardMaterial({ color: 0x3c424a, metalness: 1.0, roughness: 0.42, envMapIntensity: 0.7 });   // S3R4/A: dark cool steel silhouettes (bright gold gear rings read as toys in the reel grade)
       gearMat.onBeforeCompile = (sh) => {
         rimPatch(sh, 0.3, 0.16);   // s2-r5/B: 0.22/0.05 -> giant canyon gears read as flat black cut-outs; a cool rim picks the teeth out
         sh.uniforms.uTime = uTime;
@@ -15400,7 +15400,7 @@ void main(){
                        : vec3(1.0, 0.12, 0.14) * 0.34 * fade * nearK * min(1.0, 0.2 / w + 0.35);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
-    vec3 c = aPart < 1.5 ? p + dir * 2.4 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 2.58 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
+    vec3 c = aPart < 1.5 ? p + dir * 1.69 - vec3(0.0, 0.06, 0.0) : aPart < 2.5 ? p - dir * 1.82 : p + vec3(0.0, 0.51, 0.0) - dir * 0.21;   // S3R4/A: lamps follow the smaller hull
     // S3R1/B gap 18: lamps are smaller than the hull (was a 1.1 m glow on a 1.5 m wide hull, x2.5 HDR = an orb with a tail)
     float sz = aPart < 1.5 ? 0.34 : aPart < 2.5 ? 0.30 : 0.18;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
     float szp = max(sz, pxw * (aPart < 2.5 ? 2.0 : 1.6));
@@ -15464,7 +15464,7 @@ void main(){
   vec3 sd = normalize(cross(dir, up0));
   vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
   sd = normalize(cross(dir, up));
-  vec3 lp = vkShape(vec3(-position.z, position.y, position.x), aBp, vkVarOf(aC.y)); lp = vec3(lp.z, lp.y, -lp.x) * fade * 1.08;   // detailer p6: variant shape in the kit frame; detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
+  vec3 lp = vkShape(vec3(-position.z, position.y, position.x), aBp, vkVarOf(aC.y)); lp = vec3(lp.z, lp.y, -lp.x) * fade * 0.76;   /* S3R4/A: 30% smaller against the towers (was 1.08) */ // detailer p6: variant shape in the kit frame; detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
   vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
   vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
   vW = wp; vLp = position; vLn = normal; vBp = aBp; vSeed = aC.y;
@@ -15493,7 +15493,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
   col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
-  col += acc * (0.9 * Z.z + 1.0 * Z.w);
+  col += acc * (0.6 * Z.z + 0.45 * Z.w);   // S3R4/A: soft accent, not a hard cyan outline
   col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -16794,7 +16794,7 @@ void main(){
   float bank = cos(s * 0.021 + seed * 17.0) * 0.22;
   float fade = smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));
   float sc = (0.9 + 0.35 * fract(seed * 7.13)) * step(0.01, aLook.y) * step(aLook.z, 0.5) * fade;
-  vec3 lp = (vkShape(position - vec3(0.0, 0.3, 2.3), aBp, vkVarOf(seed)) + vec3(0.0, 0.3, 2.3)) * sc * 1.22;   // detailer p6: variant shape; detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
+  vec3 lp = (vkShape(position - vec3(0.0, 0.3, 2.3), aBp, vkVarOf(seed)) + vec3(0.0, 0.3, 2.3)) * sc * 0.86;   /* S3R4/A: was 1.22 */ // detailer p6: variant shape; detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
   float cb = cos(bank), sb = sin(bank);
   lp.xy = vec2(cb * lp.x - sb * lp.y, sb * lp.x + cb * lp.y);
   vec3 up = vec3(0.0, 1.0, 0.0);
@@ -16830,7 +16830,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
   vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
-  em += acc * (0.9 * Z.z + 1.0 * Z.w);
+  em += acc * (0.6 * Z.z + 0.45 * Z.w);   // S3R4/A
   em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   vec3 c = col + em;
   ${FOGF}
@@ -19969,7 +19969,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           if (hsl.s < 0.3) return false;                                   // whites / greys stay
           const h = hsl.h * 360;
           if (h >= 185 && h <= 245) return false;                          // already blue / cyan
-          if (h >= 345 || h <= 7) return false;                            // crimson accent
+          if (!noRed && (h >= 345 || h <= 7)) return false;                // crimson accent
           if (h > 14 && h < 62 && y < 12) return false;                    // street-level sodium
           const r = noRed ? 0.15 + 0.85 * hh(key) : hh(key), t = r < 0.15 ? T[0] : r < 0.5 ? T[1] : r < 0.85 ? T[2] : T[3];
           const k = mx / Math.max(t.r, t.g, t.b), w = 1 - hsl.s;
@@ -19990,7 +19990,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               for (let i = 0; i < o.count; i++) {
                 o.getMatrixAt(i, m4); v.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld);
                 o.getColorAt(i, cc);
-                if (remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013)) { o.setColorAt(i, cc); n++; }
+                if (remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013, /^(bldNeon|bldNeonRims)$/.test(o.name) && v.y > 14)) { o.setColorAt(i, cc); n++; }   // S3R4/A: tower edge strips are blue only (the crimson ones graded to salmon dashes); crimson is for signs
               }
               o.instanceColor.needsUpdate = true;
             }
@@ -20107,6 +20107,11 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     // S3R3/A (gap 2): the air around the camera is clear. Near surfaces keep their blacks and their edges
     // (reel: black crisp foreground); the haze only builds past ~150 m.
     fogFactor *= mix( 0.3, 1.0, smoothstep( 20.0, 150.0, fDist ) );
+    // S3R4/A: a ray that plunges from a height into the canyons crosses the lit haze layer almost
+    // vertically: the floor fog is thin in that direction (reel full-03/04/07: the look-down is ~80% near black,
+    // light only in the pools). Without this the whole floor was a glowing blue carpet.
+    float fDown = smoothstep( 0.3, 0.75, ( fyC - fyP ) / max( fDist, 1.0 ) ) * smoothstep( 45.0, 120.0, fyC );
+    fogFactor *= 1.0 - 0.85 * fDown;
     // r4/A: canyon-floor glow. Optical depth through a thin luminous street layer (scale height 7):
     // a ray that reaches the street floor between towers crosses far more of it than one that stops
     // on a roof, so canyons glow cyan at the bottom while roofs and upper facades stay near black.
@@ -20119,7 +20124,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     float fNight = 1.0 - smoothstep( 0.03, 0.12, dot( fogColor, vec3( 0.3, 0.59, 0.11 ) ) );
     float fCity = exp( - length( vFogWorld.xz ) / 260.0 ) * ( 0.3 + 0.7 * exp( - fyP / 50.0 ) );
     float fTeal = 0.5 + 0.5 * sin( vFogWorld.x * 0.011 + 1.3 ) * sin( vFogWorld.z * 0.013 - 0.7 );
-    vec3 fTint = mix( vec3( 0.035, 0.03, 0.12 ), vec3( 0.0, 0.09, 0.16 ), 0.35 + 0.65 * fTeal );   // r3/A reel: blue/cyan glow, a little violet
+    vec3 fTint = mix( vec3( 0.008, 0.035, 0.12 ), vec3( 0.0, 0.09, 0.16 ), 0.35 + 0.65 * fTeal ) * ( 1.0 - 0.55 * fDown );   // S3R4/A: blue / cyan only (the violet end made lavender patches in the look-downs)   // r3/A reel: blue/cyan glow, a little violet
     vec3 fNeon = vec3( 0.0 ); vec2 fq;
     ${neonPools}
     // distance brightens into luminous haze (not grey); far relief lifts toward the glowing sky at
@@ -20137,6 +20142,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     fCol += fNeon * fNight * ( 0.3 + 0.7 * exp( - fyP / 60.0 ) ) * ( 0.35 + 0.9 * fH );
     fCol += vec3( 0.0, 0.02, 0.03 ) * smoothstep( 200.0, 520.0, fDist ) * fNight * ( 0.35 + 0.65 * fCity ) * exp( - fyP / 170.0 );   // S3R3/A: luminous teal mid-distance
     fCol *= 1.0 - 0.55 * smoothstep( 40.0, 150.0, fyC ) * smoothstep( 25.0, 2.0, fyP ) * fNight;   // r5/A: seen from high above, the canyon floors sink into darkness (the glow pools carry the light)
+    fCol *= 1.0 - 0.6 * fDown * fNight;   // S3R4/A
     fCol *= 1.0 + 0.3 * smoothstep( 80.0, 420.0, fDist ) * exp( - fyP / 140.0 ) * fNight;   // r5/A: mid-distance haze brighter than the near air (reel)
     fCol += ( fTint * 0.6 * fCity + vec3( 0.006, 0.03, 0.05 ) + fNeon * 0.8 ) * fMist * fNight;   // mist banks glow cyan where the city lights them
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fCol, fogFactor );
@@ -20157,7 +20163,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       // r5/A reel: some canyon floors are warm sodium / stall rivers (warm-vs-cool contrast), only low down
       float gWarm = smoothstep( 0.66, 0.82, fgN( vFogWorld.xz * 0.019 + vec2( 7.3, 1.9 ) ) ) * smoothstep( 5.0, 0.6, fyP );
       gCol = mix( gCol, vec3( 1.0, 0.3, 0.03 ) * ( 0.3 + 0.9 * gSw ), gWarm * 0.6 );
-      gl_FragColor.rgb += gCol * fGlowD * ( 0.06 + 1.2 * gCity ) * ( 0.008 + 0.12 * smoothstep( 0.45, 0.7, gP ) + 5.5 * smoothstep( 0.66, 0.9, gP ) + 7.0 * gHot * ( 0.6 + 0.4 * gP ) + 0.2 * gWarm * step( 0.55, gSw ) ) * fNight * gCam * 0.8;   // r6/A: 1.3 -> 0.8, the volumetric mist pass carries the canyon light (the surface term drew hard block outlines). r5/A: dark canyons, 1-2 hot cyan pools + a warm river (reel full-03 / 07)
+      gl_FragColor.rgb += gCol * fGlowD * ( 0.06 + 1.2 * gCity ) * ( 0.008 + 0.12 * smoothstep( 0.45, 0.7, gP ) + 5.5 * smoothstep( 0.66, 0.9, gP ) + 7.0 * gHot * ( 0.6 + 0.4 * gP ) + 0.2 * gWarm * step( 0.55, gSw ) ) * fNight * gCam * 0.8 * ( 1.0 + 0.5 * fDown );   // S3R4/A: in a look-down the pools carry the light. r6/A: 1.3 -> 0.8, the volumetric mist pass carries the canyon light (the surface term drew hard block outlines). r5/A: dark canyons, 1-2 hot cyan pools + a warm river (reel full-03 / 07)
     }
     #endif
   }
@@ -20703,6 +20709,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           float jit = ign(gl_FragCoord.xy + fract(uTime * 7.13) * 97.0);
           float T = 1.0; vec3 S = vec3(0.0);
           vec2 cq = vec2(60.0, -20.0);
+          // S3R4/A look-down: the ambient in-scatter and the atlas wash drop for rays that plunge into the canyons
+          // (the street rivers / hot pools below keep their light: local pools, not a sheet)
+          float down = smoothstep(0.3, 0.75, -wdir.y) * smoothstep(45.0, 120.0, uCamPos.y);
           for (int i = 0; i < 12; i++) {
             if (float(i) >= uSteps) break;
             float b0 = float(i) / uSteps, b1 = (float(i) + 1.0) / uSteps;
@@ -20712,9 +20721,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float h = max(p.y, 0.0);
             float sg = dens(p) * uDens * smoothstep(uFg.z * 0.15, uFg.z * 1.4, t);           // S3R3/A: the air around the camera is clear (dark crisp foreground)
             float city = exp(-length(p.xz - cq) / 280.0);
-            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x;   // S3R3/A: ambient cut, the lights carry the fog
-            L += vec3(0.008, 0.004, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x;            // a little violet aloft
-            L += atlasAt(p) * uFg.y;                                                          // S3R3/A: signs / screens / rings light the fog beside them
+            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x * (1.0 - 0.9 * down);   // S3R3/A: ambient cut, the lights carry the fog
+            L += vec3(0.003, 0.007, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x * (1.0 - 0.9 * down);   // S3R4/A: blue aloft (was violet)
+            L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down);                                      // S3R3/A: signs / screens / rings light the fog beside them
             for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; L += vec3(0.06, 0.34, 1.0) * uFg.w * jr * jr / (dot(jd, jd) + jr * jr); }
             L += lmGlow(p) * exp(-h / 14.0) * 0.55;                                           // canyon light hanging in the banks
             L += vec3(0.05, 0.025, 0.02) * uSunset * (0.4 + 0.6 * exp(-h / 200.0));            // dusk: warm low haze
@@ -20735,7 +20744,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float cone = exp(-r * r / (R * R) * 2.2);
             float sd = dens(pa) * uDens;
             vec3 lc = vec3(0.55, 0.8, 1.0) * 0.9;
-            S += lc * cone * (sd + 0.0006) * path * exp(-sb / 420.0) * smoothstep(0.0, 6.0, sb) * (0.3 + 0.7 * T) * 2.6;
+            S += lc * cone * (sd + 0.0006) * path * exp(-sb / 420.0) * smoothstep(0.0, 6.0, sb) * (0.3 + 0.7 * T) * 2.6 * (1.0 - 0.85 * down);
             // emitter flare where the lamp head is in view (depth-tested against the scene)
             vec3 to = o - uCamPos; float dl = length(to);
             float fa = max(dot(wdir, to / dl), 0.0);
@@ -20743,7 +20752,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           }
           // light that the mist scatters: the blurred image of the lights behind / around it
           vec3 gl = texture2D(tGlow, vUv).rgb;
-          S += gl * (1.0 - T) * uGlowK;
+          S += gl * (1.0 - T) * uGlowK * (1.0 - 0.6 * down);
           float md = max(dot(wdir, uMoonDir), 0.0);
           S += uMoonCol * (pow(md, 8.0) * 0.06 + pow(md, 60.0) * 0.16 + pow(md, 400.0) * 0.25) * (1.0 - T) * (1.0 - uSunset);   // moon glow through the drifting haze
           // canyon floor: street rivers + hot pools glow up off the wet floor and through the low air
@@ -20753,7 +20762,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float od = min(dist, 1500.0) * (abs(dy) > 0.05 ? (e0 - e1) * 16.0 / dy : e0);
             vec3 lg = lmGlow(pEnd);
             float floorHit = smoothstep(3.5, 0.5, h1) * smoothstep(1500.0, 300.0, dist);
-            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T);
+            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T) * (1.0 - 0.6 * down);   // S3R4/A: from above a lit street segment in the light map drew a hard cyan bar; the hot pools (surface term) carry the look-down
           }
           gl_FragColor = vec4(S, T);
         }`, {
@@ -20873,8 +20882,14 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 } else cu.tFocus.value = focusRT[dof._i].texture;
                 cu.tDepth.value = sceneRT.depthTexture;
                 const tele = Math.min(1.6, Math.max(0.75, 50 / camera.fov));   // a longer lens has the shallower field
-                cu.uDof.value.set(dof.far * ap * tele, dof.near * ap * tele, dof.taps, fx > 0 ? fx : 0);
+                const hiK = sh ? 1 : 1 - 0.85 * THREE.MathUtils.smoothstep(camera.position.y, 40, 110);   // S3R4/A: an aerial / look-down keeps its near roofs crisp (they smeared); only the distance softens
+                cu.uDof.value.set(dof.far * ap * tele * (sh ? 1 : Math.max(0.35, 1 + 0.5 * (1 - hiK) - 1.2 * (api.lookDown || 0))), dof.near * ap * tele * hiK, dof.taps, fx > 0 ? fx : 0);
               } else cu.uDof.value.x = 0;
+            }
+            {   // S3R4/A: a camera that looks down from a height gets a deeper toe (reel full-03/04/07: the look-down is ~45% under level 16)
+              const e = camera.matrixWorld.elements, dn = THREE.MathUtils.smoothstep(e[9], 0.35, 0.8) * THREE.MathUtils.smoothstep(camera.position.y, 45, 120);   // e[9] = -forward.y
+              if (api.gradeBase == null) api.gradeBase = compMat.uniforms.uGr.value.x;
+              api.lookDown = dn; compMat.uniforms.uGr.value.x = api.gradeBase * (1 + 0.9 * dn * (api.lookDownK == null ? 1 : api.lookDownK));
             }
             compMat.uniforms.tScene.value = sceneRT.texture; compMat.uniforms.tBloom.value = src.texture;
             compMat.uniforms.uTime.value = window.__cityProd ? window.__cityProd.time() : performance.now() * 0.001;
@@ -21229,6 +21244,7 @@ void main() {
   float dust = 0.25 + 1.1 * bn(vec2(vW.y * 0.06 - uTime * 0.5, x * 2.0 + vW.x * 0.013)) * bn(vW.xz * 0.05 + vec2(uTime * 0.3, 0.0));   // r4/A: rain / mist breaks the shaft up
   float edge = 1.0 - smoothstep(0.45, 1.0, x);
   float camF = smoothstep(8.0, 60.0, length(vW - cameraPosition));   // never a solid slab across the lens
+  camF *= 1.0 - 0.85 * smoothstep(0.3, 0.75, normalize(cameraPosition - vW).y);   // S3R4/A: seen end-on from above the shaft was a hard diagonal bar
   gl_FragColor = vec4(vCol * (core * 0.8 + skirt * 0.5) * along * dust * edge * camF * 0.32, 1.0);
 #ifdef USE_FOG
   gl_FragColor.rgb *= 1.0 - sdFog() * 0.6;
@@ -21728,14 +21744,16 @@ void main() {
   on = mix(on, 1.0, step(0.75, fract(aPhase * 13.0)) * 0.7);   // some burn steadily
   float fd = uFogDen * d; vA = on * exp(-fd * fd * 0.55);
   vCol = aCol;
-  gl_PointSize = clamp(aSize * 900.0 / max(d, 1.0), 1.5, 26.0) * uPR;
+  gl_PointSize = clamp(aSize * 1500.0 / max(d, 1.0), 2.5, 34.0) * uPR;   // S3R4/A: room for the glint (the core keeps its size: the falloff below is tighter)
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
 varying vec3 vCol; varying float vA;
 void main() {
-  vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0;
+  vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0 * 1.67;
   float a = exp(-r * r * 18.0) * 2.4 + exp(-r * r * 3.0) * 0.35;
+  // S3R4/A: four-point star glint through the wet air (reel full-04: the red roof beacons flare into small crosses)
+  a += (exp(-abs(q.x) * 70.0) * exp(-abs(q.y) * 7.0) + exp(-abs(q.y) * 70.0) * exp(-abs(q.x) * 7.0)) * 0.9 * (1.0 - smoothstep(0.7, 1.0, r));
   if (a * vA < 0.003) discard;
   gl_FragColor = vec4(vCol * a * vA, 1.0);
 }`,
@@ -21961,12 +21979,14 @@ void main() {
     float gr = length(gq);
     float gonad = (exp(-pow((gr - 0.78) * 4.5, 2.0)) * smoothstep(-0.9, 0.2, gq.y) + 0.25 * exp(-gr * gr * 1.6)) * (0.7 + 0.3 * sin(uTime * 1.25 - 1.2));
     float edge = pow(fr, 3.0);
+    float topV = smoothstep(0.18, 0.6, vV.y);                       // S3R4/A: from above the bell is a faint soft crown: no lat / long mesh, ~25% light
     a = (0.05 + rim * 0.2 + edge * 0.22 + margin * (0.36 + 0.5 * beads) + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
-      + (rib * (0.34 + 0.3 * d) + ribGlow * 0.12 + fine * 0.42 * mott + lat * 0.36) * apex * wave
+      + (rib * (0.34 + 0.3 * d) * (1.0 - 0.85 * topV) + ribGlow * 0.12 * (1.0 - topV) + fine * 0.42 * mott * (1.0 - topV) + lat * 0.36 * (1.0 - topV)) * apex * wave
       + gonad * 0.34 * (1.0 - 0.5 * topK);
     tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
     a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
+    a *= 1.0 - 0.85 * topV;   // S3R4/A
     a *= 1.0 - 0.4 * topK;                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
@@ -21989,7 +22009,7 @@ void main() {
     tint = mix(tint, vec3(0.85, 0.45, 1.3), clamp(vein * 0.5 + frill * 0.12, 0.0, 1.0) * (1.0 - t));
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
-  vec3 jc = tint * a * flick * vFog * 0.95;   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
+  vec3 jc = tint * a * flick * vFog * 0.95 * (1.0 - 0.82 * smoothstep(0.18, 0.6, vV.y));   // S3R4/A: arms / tentacles dim from above too   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
   gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
 }`,
       });
@@ -22010,6 +22030,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(b, 1.0);
   float d = length(mv.xyz);
   vF = smoothstep(sz * 0.9, sz * 2.2, d) * exp(-pow(uFogDen * d * 0.6, 2.0));
+  vF *= 1.0 - 0.6 * smoothstep(0.18, 0.6, normalize(cameraPosition - b).y);   // S3R4/A: seen from above the glow volume was a flat bright disc
   mv.xy += position.xy * sz;
   gl_Position = projectionMatrix * mv;
 }`,
@@ -22028,7 +22049,7 @@ void main() {
         const isCrown = (b) => crownSet.some((c) => Math.abs(c.x - b.x) < 0.5 && Math.abs(c.z - b.z) < 0.5);
         const leds = [], bcn = [], rings = [], shafts = [], bridges = [];
         const BLUE = [[0.12, 0.56, 1.0], [0.0, 0.78, 1.0], [0.04, 0.42, 1.0]], RED = [1.0, 0.1, 0.2];
-        const ledCol = (x, z, s) => { const r = H(x, z, s); return r < 0.1 ? RED : BLUE[Math.floor(r * 31) % 3]; };
+        const ledCol = (x, z, s) => { const r = H(x, z, s); return BLUE[Math.floor(r * 31) % 3]; };   // S3R4/A: no red edge strips (they graded to salmon dashes)
         const towers = B.filter((b) => b.h > 40 && awayM(b.x, b.z, 30));
         // a) cylindrical crown shafts on the tallest crown-free towers + ring lights
         const cyl = towers.filter((b) => b.h > 95 && !isCrown(b) && Math.min(b.w, b.d) > 7).sort((a, b) => b.h - a.h).slice(0, 7);
@@ -22048,7 +22069,7 @@ void main() {
             const nC = H(b.x, b.z, 65) < 0.5 ? 2 : 4, L = b.h * (0.15 + 0.3 * H(b.x, b.z, 66)), col = ledCol(b.x, b.z, 67);   // r4/A: halved (full-height bars read as UI)
             for (let k = 0; k < nC; k++) { const c = corners[(k * (nC === 2 ? 2 : 1) + Math.floor(H(b.x, b.z, 68) * 4)) % 4]; leds.push([b.x + c[0], b.top - L / 2 - 0.4, b.z + c[1], 0.22, L, 0.22, col]); }
           }
-          if (!b._cyl && H(b.x, b.z, 69) < (tall ? 0.3 : 0.08)) {   // thin light band around the parapet (or a floor near the top)
+          if (!b._cyl && H(b.x, b.z, 69) < (tall ? 0.09 : 0.02)) {   // S3R4/A: was 0.3 / 0.08 (an outlined roof on every third tower read as a selection highlight)   // thin light band around the parapet (or a floor near the top)
             const y = b.top - 0.6 - (H(b.x, b.z, 70) < 0.5 ? 0 : b.h * 0.12), col = ledCol(b.x, b.z, 71);
             leds.push([b.x, y, b.z - hz, b.w, 0.18, 0.12, col], [b.x, y, b.z + hz, b.w, 0.18, 0.12, col]);
             leds.push([b.x - hx, y, b.z, 0.12, 0.18, b.d, col], [b.x + hx, y, b.z, 0.12, 0.18, b.d, col]);
@@ -22072,12 +22093,12 @@ void main() {
             const zc = Math.max(a.z - a.d / 2, c.z - c.d / 2) + ovZ / 2, x0 = Math.min(a.x + a.w / 2, c.x + c.w / 2), len = gx;
             bridges.push([x0 + len / 2, y, zc, len, 2.4, 3.2]);
             leds.push([x0 + len / 2, y - 1.25, zc, len, 0.1, 0.5, BLUE[1]]);
-            leds.push([x0 + len / 2, y + 0.1, zc - 1.62, len, 0.35, 0.04, [0.5, 0.75, 1.0]], [x0 + len / 2, y + 0.1, zc + 1.62, len, 0.35, 0.04, [0.5, 0.75, 1.0]]);
+            leds.push([x0 + len / 2, y + 0.1, zc - 1.62, len, 0.35, 0.04, [0.14, 0.22, 0.32]], [x0 + len / 2, y + 0.1, zc + 1.62, len, 0.35, 0.04, [0.14, 0.22, 0.32]]);   // S3R4/A: dim glazing strips (they blurred into hard light bars from above)
           } else if (gz > 3 && gz < 34 && ovX > 4) {
             const xc = Math.max(a.x - a.w / 2, c.x - c.w / 2) + ovX / 2, z0 = Math.min(a.z + a.d / 2, c.z + c.d / 2), len = gz;
             bridges.push([xc, y, z0 + len / 2, 3.2, 2.4, len]);
             leds.push([xc, y - 1.25, z0 + len / 2, 0.5, 0.1, len, BLUE[1]]);
-            leds.push([xc - 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.5, 0.75, 1.0]], [xc + 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.5, 0.75, 1.0]]);
+            leds.push([xc - 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.14, 0.22, 0.32]], [xc + 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.14, 0.22, 0.32]]);
           }
           void ex;
         }
@@ -22174,9 +22195,9 @@ void main() {
             _q.setFromEuler(_e.set(0, H(b.x, b.z, 3) * 6.28, 0));
             _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q, _s.set(s, s, s)); hm.setMatrixAt(i, _m);
             const col = new THREE.Color(HOLO_COLS[i % HOLO_COLS.length]);
-            hm.setColorAt(i, col);
+            hm.setColorAt(i, col.clone().multiplyScalar(0.3));   // S3R4/A: a faint glow, not a toy figure (no counterpart in the reel)
             _m.compose(_p.set(b.x, b.top + 0.1, b.z), _q.identity(), _s.set(s * 0.32, s * 1.05, s * 0.32)); cm.setMatrixAt(i, _m);
-            cm.setColorAt(i, col);
+            cm.setColorAt(i, col.clone().multiplyScalar(0.4));
           });
           add(hm, 1400); add(cm, 1400);
         }
@@ -22953,14 +22974,14 @@ void main() {
         LAMP_COL: [1.0, 0.36, 0.0], LAMP_GAIN: 3.0, LAMP_SPACING: 17, LAMP_Y: 7.5, LAMP_SIZE: 3.0,   // kerb sodium lamps (static pinpoints)
         TAIL_SHARE: 0.35,         // share of tail-lamp slots kept (the reel avenue has no red line)
         END_FADE: 26,             // m: lights and glow fade in/out over this length at run ends
-        HEAD_WHITE: [1.0, 0.58, 0.14],
+        HEAD_WHITE: [0.95, 0.84, 0.6],   // S3R4/A: real white headlights among the amber (was orange)
         TAIL_RED: [1.0, 0.05, 0.03],
         WHITE_MIX: 0.35,          // share of warm-white among the amber heads
         NEAR_FADE: [14, 50],      // m: lights fade in over this camera distance (R4B cars own the close-up)
         FAR_CULL: 1500,           // m
         GLOW_GAIN: 0.75,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
         GLOW_REST: 0.0,
-        HERO_STREETS: 4, FOCUS: [[71, -150], [-110, -23]],   // [x, z] points a hero avenue must pass
+        HERO_STREETS: 4, FOCUS: [[71, -150], [-110, -23], [10, 105]],   // S3R4/A: + the street under the south canyon camera ([30,95,190] -> [10,30,20])   // [x, z] points a hero avenue must pass
                  // the longest avenues: full-strength glow + mist light
         GLOW_WIDTH: 1.5,          // glow strip width = road width x this
         GLOW_MIN_WIDTH: 9,        // m
@@ -23074,6 +23095,7 @@ void main(){
   vec2 d2 = (viewMatrix * vec4(dir, 0.0)).xy; float l2 = length(d2);
   vec2 u = l2 > 1e-4 ? d2 / l2 : vec2(1.0, 0.0);
   float hw0 = mix(${(TR.LIGHT_WIDTH / 2).toFixed(3)}, ${(TR.LAMP_SIZE / 2).toFixed(3)}, lamp);
+  hw0 *= mix(1.0, mix(0.55 + 0.75 * fract(seed * 4.1), 0.42, step(0.985, seed)), lamp);   // S3R4/A: lamp sizes vary
   float px = dist * uPx;
   float hw = clamp(hw0, px * mix(${TR.MIN_PX.toFixed(2)}, 2.2, lamp), px * mix(${TR.MAX_PX.toFixed(2)}, 5.5, lamp));
   float hl = mix(clamp(${(TR.LIGHT_LEN / 2).toFixed(3)} * l2, hw, hw * 2.2), hw, lamp);
@@ -23084,7 +23106,12 @@ void main(){
   vec3 red = ${v3(TR.TAIL_RED)} * ${TR.TAIL_GAIN.toFixed(3)};
   float tw = 0.82 + 0.18 * sin(uTime * (2.0 + seed * 5.0) + seed * 40.0);
   vCol = mix(head, red, tail) * fade * k * tw * (0.7 + 0.6 * fract(seed * 3.17));
-  if (lamp > 0.5) vCol = ${v3(TR.LAMP_COL)} * ${TR.LAMP_GAIN.toFixed(3)} * fade * k * (0.85 + 0.3 * fract(seed * 5.3)) * step(0.06, fract(seed * 9.7));
+  if (lamp > 0.5) {   // S3R4/A: the avenue is not a runway: yellow-green sodium, a few white and orange lamps, uneven brightness, gaps; seed >= 0.985 = a red-orange sign-bar light spanning the avenue (reel full-06/07)
+    float cs = fract(seed * 13.7), bar = step(0.985, seed);
+    vec3 lc = cs < 0.5 ? vec3(1.0, 0.6, 0.05) : (cs < 0.72 ? vec3(0.9, 0.8, 0.56) : ${v3(TR.LAMP_COL)});
+    float lg = (0.45 + 1.5 * pow(fract(seed * 5.3), 1.5)) * step(0.12, fract(seed * 9.7));
+    vCol = mix(lc * lg, vec3(1.0, 0.14, 0.015) * 1.1, bar) * ${TR.LAMP_GAIN.toFixed(3)} * fade * k;
+  }
   gl_Position = projectionMatrix * mvPosition;
   if (dist > ${TR.FAR_CULL.toFixed(1)} || fade < 0.004) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
   #include <fog_vertex>
@@ -23140,8 +23167,9 @@ void main(){
   // S3R1/B: lit pavement = a soft pool under every kerb lamp (same spacing as the lamp pinpoints) over a faint even wash
   float cell = along / ${TR.LAMP_SPACING.toFixed(1)}; float fc = fract(cell) - 0.5;
   float kerb = exp(-pow((abs(q) - 0.62) * 3.4, 2.0));
-  float pool = exp(-fc * fc * 22.0) * kerb;
-  vec3 col = warm * (0.17 * across * (0.85 + 0.15 * pulse) + 1.5 * pool);
+  float pk = fract(sin(floor(cell) * 12.9898 + vG.z * 78.233 + step(0.0, q) * 3.1) * 43758.5453);                     // S3R4/A: uneven pools, darker road between them
+  float pool = exp(-fc * fc * 22.0) * kerb * (0.15 + 1.5 * pk * pk);
+  vec3 col = warm * (0.07 * across * (0.85 + 0.15 * pulse) + 1.5 * pool);
   vec3 c = col * ends * vG.w * vNear;
   ${FOGF}
   gl_FragColor = vec4(c, 1.0);
@@ -23181,8 +23209,14 @@ void main(){
           G0.push(x, y, z, L);
           if (r.hero) {                                        // S3R1/B: static sodium lamps on both kerbs (speed 0 = lamp in the shader)
             const gw = Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), nl = Math.max(2, Math.round(L / TR.LAMP_SPACING));
-            for (let k = 0; k < nl; k++) for (const sd of [1, -1])
-              recs.push([hh(ri + k * 0.61, sd, 29) * 0.5, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0, ((k + 0.5) * TR.LAMP_SPACING - 1) / Math.max(1, L - 2), sd * gw * 0.31, hh(k, ri + sd, 31) * 0.98]);
+            for (let k = 0; k < nl; k++) for (const sd of [1, -1])   // S3R4/A: jittered along and across the kerb
+              recs.push([hh(ri + k * 0.61, sd, 29) * 0.5, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0, ((k + 0.5 + (hh(k, ri * 3 + sd, 41) - 0.5) * 0.7) * TR.LAMP_SPACING - 1) / Math.max(1, L - 2), sd * gw * (0.31 + 0.09 * (hh(k * 1.7, ri + sd, 43) - 0.5)), hh(k, ri + sd, 31) * 0.98]);
+            // S3R4/A: 3-4 red-orange sign bars spanning the avenue (rows of small lights on a gantry)
+            const nBar = 3 + (hh(ri, 2, 47) < 0.5 ? 1 : 0);
+            for (let b = 0; b < nBar; b++) {
+              const u = 0.1 + 0.8 * (b + 0.3 + 0.4 * hh(ri, b, 49)) / nBar, nd = 9;
+              for (let d = 0; d < nd; d++) { if (hh(ri * 3 + b, d, 51) < 0.18) continue; recs.push([hh(ri + b * 0.3, d, 53) * 0.5, p0[0], p0[1] + 2.5, p0[2], p1[0], p1[1] + 2.5, p1[2], 0, u, (d / (nd - 1) - 0.5) * gw * 0.6, 0.986 + 0.012 * hh(b, d, 55)]); }
+            }
           }
                       // runs arrive sorted longest x widest first
           G1.push(r.ax === 'z' ? 1 : 0, Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), hh(ri, 4, 9), TR.GLOW_GAIN * (r.hero ? 1 : TR.GLOW_REST) * (0.85 + 0.3 * hh(ri, 3, 9)));
@@ -23737,7 +23771,7 @@ vec3 portrait(vec2 p, float t, float sd) {
   p.x += 0.02 * sin(t * 0.23 + sd * 6.0); p.y += 0.015 * sin(t * 0.31);
   p *= 1.0 - 0.05 * sin(t * 0.11 + sd);
   float streak = n2(vec2((p.x + p.y * 0.6) * 9.0, p.y * 1.5 - t * 0.6));
-  vec3 bg = mix(vec3(0.03, 0.22, 0.44), vec3(0.30, 0.74, 0.95), smoothstep(0.35, 0.85, streak));
+  vec3 bg = mix(vec3(0.015, 0.12, 0.3), vec3(0.14, 0.46, 0.76), smoothstep(0.35, 0.85, streak));
   vec2 hc = vec2(0.10, -0.04);
   float head = 1.0 - smoothstep(0.97, 1.03, ell(p, hc, vec2(0.33, 0.43)));
   float neck = (1.0 - smoothstep(0.10, 0.13, abs(p.x - hc.x - 0.02))) * step(p.y, -0.3);
@@ -23745,7 +23779,7 @@ vec3 portrait(vec2 p, float t, float sd) {
   vec3 col = bg;
   col = mix(col, vec3(0.05, 0.16, 0.30), sh);                           // shoulders (dark jacket)
   col = mix(col, vec3(0.2, 0.46, 0.66), neck * (1.0 - sh));
-  vec3 skin = mix(vec3(0.22, 0.50, 0.72), vec3(0.80, 0.97, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
+  vec3 skin = mix(vec3(0.12, 0.36, 0.6), vec3(0.62, 0.88, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
   col = mix(col, skin, head);
   float blink = 1.0 - 0.92 * smoothstep(0.96, 1.0, sin(t * 0.9 + sd * 9.0));
   for (int i = 0; i < 2; i++) {
@@ -23775,12 +23809,12 @@ vec3 eyeShot(vec2 p, float t, float sd) {
   float lid = 0.26 * (1.0 - 0.95 * smoothstep(0.97, 1.0, sin(t * 0.7 + sd * 4.0)));
   float alm = abs(p.y) - lid * (1.0 - p.x * p.x / 0.36);
   float open = 1.0 - smoothstep(-0.01, 0.01, alm);
-  vec3 col = mix(vec3(0.20, 0.55, 0.80), vec3(0.50, 0.85, 1.0), n2(p * 3.0 + t * 0.05));     // skin
+  vec3 col = mix(vec3(0.05, 0.22, 0.42), vec3(0.16, 0.46, 0.72), n2(p * 3.0 + t * 0.05));     // skin (S3R4/A: darker, the eye carries the light)
   col *= 0.75 + 0.25 * smoothstep(0.0, 0.2, alm);                                             // lid shadow
   float lash = 1.0 - smoothstep(0.0, 0.03, abs(alm));
   vec2 ic = vec2(0.05 * sin(t * 0.33 + sd * 2.0), 0.0);
   float r = length(p - ic), a = atan(p.y - ic.y, p.x - ic.x);
-  vec3 eye = vec3(0.9, 1.0, 1.0);
+  vec3 eye = vec3(0.62, 0.88, 1.0) * (0.75 + 0.25 * smoothstep(0.6, 0.1, abs(p.x)));
   float iris = 1.0 - smoothstep(0.22, 0.235, r);
   vec3 irc = mix(vec3(0.05, 0.4, 0.8), vec3(0.4, 0.95, 1.0), 0.5 + 0.5 * sin(a * 36.0 + n2(vec2(a * 6.0, r * 20.0)) * 5.0));
   irc *= 0.55 + 0.6 * smoothstep(0.06, 0.22, r); irc = mix(irc, vec3(0.02, 0.1, 0.2), smoothstep(0.2, 0.235, r));
@@ -23792,14 +23826,14 @@ vec3 eyeShot(vec2 p, float t, float sd) {
   return col;
 }
 vec3 waves(vec2 p, float t, float sd) {
-  vec3 col = mix(vec3(0.02, 0.10, 0.22), vec3(0.08, 0.36, 0.62), smoothstep(-0.5, 0.5, p.y));
+  vec3 col = mix(vec3(0.04, 0.2, 0.4), vec3(0.14, 0.52, 0.8), smoothstep(-0.5, 0.5, p.y));   // S3R4/A: brighter sky (the spot read as an unlit teal slab)
   float moon = 1.0 - smoothstep(0.16, 0.17, length(p - vec2(0.42, 0.22)));
   col = mix(col, vec3(0.9, 1.0, 1.0), moon);
   for (int i = 0; i < 5; i++) {
     float fi = float(i), y0 = 0.12 - fi * 0.13;
     float w = y0 + 0.05 * sin(p.x * (5.0 + fi * 1.7) + t * (0.5 + fi * 0.13) + sd * 6.0 + fi) + 0.02 * sin(p.x * 17.0 - t * 0.8 + fi * 3.0);
     float below = 1.0 - smoothstep(-0.004, 0.004, p.y - w);
-    vec3 wc = mix(vec3(0.05, 0.30, 0.55), vec3(0.01, 0.08, 0.18), fi / 4.0);
+    vec3 wc = mix(vec3(0.08, 0.4, 0.68), vec3(0.02, 0.14, 0.3), fi / 4.0);
     col = mix(col, wc, below);
     col += vec3(0.6, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.012, abs(p.y - w))) * 0.9;        // crest line
   }
@@ -23817,7 +23851,7 @@ void main() {
   float per = 7.0 + 4.0 * h1(sd * 3.1), ph = t / per + sd * 5.0;
   float m = mod(mode + floor(ph), 3.0);
   vec2 p = (q - 0.5) * vec2(asp, 1.0);
-  if (asp < 1.0) p = p * (0.78 / asp) + vec2(0.07, -0.02);   // portrait wall: keep the subject inside the frame
+  if (asp < 1.0) p = m < 1.5 ? p * (0.78 / asp) + vec2(0.07, -0.02) : vec2(p.x * 1.7 + 0.2, p.y * 0.8 - 0.05);   // portrait wall: keep the subject inside the frame (S3R4/A: the waves spot too, it was a blank teal slab)
   vec3 col = m < 0.5 ? portrait(p, t, sd) : (m < 1.5 ? eyeShot(p, t, sd) : waves(p, t, sd));
   float cut = smoothstep(0.03, 0.0, fract(ph)) ;
   col = mix(col, vec3(0.8, 1.0, 1.0), cut * 0.8);
@@ -23836,7 +23870,7 @@ void main() {
   col *= 0.8 + 0.2 * smoothstep(0.0, 0.25, edge);
   col = pow(col, vec3(1.25)) * gain;                                                              // more contrast inside the picture
   col = mix(vec3(0.004, 0.006, 0.01), col, smoothstep(0.012, 0.02, edge));
-  col *= mix(0.45, 1.0, vFogK);                                                                    // haze dims it, never greys it
+  col *= mix(1.3, 1.0, vFogK);                                                                     // S3R4/A: a far screen is the brightest thing in the haze (reel full-01); it was dimmed to 45%
   gl_FragColor = vec4(col, 1.0);
 }`,
       });
@@ -23945,7 +23979,7 @@ void main() {
   float slow = h1(sd * 5.7) < 0.12 ? 0.55 + 0.45 * step(0.25, h1(floor(uTime * 1.3) + sd * 3.0)) : 1.0;
   float red = step(vCol.g * 2.5, vCol.r);
   float core = smoothstep(0.5, 0.9, s0);
-  vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.82, red)) * core * mix(1.0, 0.35, red);
+  vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.95, red)) * core * mix(1.0, 0.35, red);
   vec2 e = min(vUv, 1.0 - vUv);
   vec3 spill = vCol * s2 * 0.42 * smoothstep(0.0, 0.2, min(e.x * (span.x + 1.0), e.y * (span.y + 1.0)));   // light on the wall behind
   gl_FragColor = vec4((tube * on * hum + spill) * slow * mix(0.4, 1.0, vFogK), 1.0);
@@ -23954,7 +23988,7 @@ void main() {
       const plane = new THREE.PlaneGeometry(1, 1);
       let meshes = [];
       const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), col = new THREE.Color();
-      const CAMS = [[120, 180, -200], [-200, 140, -200], [172.7, 41.8, -72.7], [345, 140, -155], [140, 120, -170], [140, 70, 120], [-174, 1, -23]];
+      const CAMS = [[120, 180, -200], [-200, 140, -200], [172.7, 41.8, -72.7], [345, 140, -155], [140, 120, -170], [140, 70, 120], [-174, 1, -23], [250, 175, 250], [-220, 140, 220], [-140, 120, 114]];   // S3R4/A: + the wide / SW telephoto / avenue cameras
       const NRM = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       function clear() { for (const m of meshes) { root.remove(m); if (LOD) LOD.unregister(m); m.dispose && m.dispose(); } meshes = []; api.screens = []; api.signs = []; }
       function build() {
@@ -23974,10 +24008,10 @@ void main() {
         // candidate faces: tall towers, wide face, open air in front of it
         const faces = [];
         for (const b of B) {
-          if (b.h < 52 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
+          if (b.h < 46 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
           for (let k = 0; k < 4; k++) {
             const n = NRM[k], fw = n[0] ? b.d : b.w, off = n[0] ? b.w / 2 : b.d / 2;
-            if (fw < 10) continue;
+            if (fw < 9) continue;
             const fx = b.x + n[0] * off, fz = b.z + n[1] * off;
             const yMid = Math.min(b.top - 14, 150);
             // clearance: no building rising into the 45 m in front of the face at screen height
@@ -23990,18 +24024,21 @@ void main() {
               if (dx + half < 0 || lat > fw / 2 + latHalf) continue;
               clr = Math.min(clr, Math.max(0, dx - half));
             }
-            if (clr < 12) continue;
+            if (clr < 6) continue;
             let vis = 0;
             for (const c of cams) { const dx = c[0] - fx, dz = c[2] - fz, l = Math.hypot(dx, dz) || 1; const dt = (dx * n[0] + dz * n[1]) / l; if (dt > 0.25) vis += dt * (l < 420 ? 1 : 0.5); }
-            faces.push({ b, n, fw, fx, fz, clr, vis, score: vis * 1.2 + clr / 45 + Math.min(fw, 40) / 40 + Math.min(b.h, 160) / 160 });
+            faces.push({ b, n, fw, fx, fz, clr, vis, low: clr < 12 || b.h < 52 || fw < 10, score: vis * 1.2 + clr / 45 + Math.min(fw, 40) / 40 + Math.min(b.h, 160) / 160 });
           }
         }
         faces.sort((a, c) => c.score - a.score);
         const screens = [], signs = [], used = [];
         const far = (f, r) => used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > r);
         for (const f of faces) {
-          if (screens.length >= 6) break;
-          if (f.fw < 13 || f.b.h < 85 || f.clr < 18 || !far(f, 55)) continue;
+          if (screens.length >= 9) break;   // S3R4/A: was 6   // S3R4/A: was 6 (the wides had no big light source in frame)
+          if (f.low) continue;
+          const xs = false;
+          if (f.fw < (xs ? 11 : 13) || f.b.h < (xs ? 60 : 85) || f.clr < (xs ? 12 : 18) || !far(f, xs ? 42 : 55)) continue;
+          if (xs && f.n[1] < 0.5) continue;   // the extra screens face south: both wide cameras (SE corner, SW telephoto) see them
           // the city's towers are slim (13-19 m faces): the screen spans the whole face; every other one is a tall portrait wall
           const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)), h = Math.min(w * (screens.length % 2 ? 1.9 : 0.62), f.b.h * 0.3);
           const y = Math.max(52, Math.min(f.b.top - h / 2 - 12, 150 - 40 * hs(f.fz, f.fx)));
@@ -24013,6 +24050,62 @@ void main() {
             const wi = (screens.length - 1) % 3, nG = [...WORDS[wi]].length, gs = Math.min((f.fw - 0.5) / (nG + 0.7), 6.5, (f.b.top - (y + h / 2) - 2) / 2);
             signs.push({ f, row: wi, n: nG, vert: 0, gs, y: y + h / 2 + gs * 1.05, lat: 0, c: [0.62, 0.95, 1.0], seed: hs(f.fz, 3.3) });
           }
+        }
+        // S3R4/A: 6 more screens chosen by LINE OF SIGHT from the wide cameras (SE corner, SW telephoto, avenue look-down):
+        // the first six sit deep in the north canyons and no wide saw a large lit element (reel full-01: 2-3 big screens)
+        {
+          const WC = [[250, 175, 250], [-220, 140, 220], [-140, 120, 114]];
+          // occluders: the generator's boxes plus the reel towers and the block infill (they are not city children)
+          const OCC = B.slice(), RBo = window.__cityReelB, BBo = window.__cityBlocksB;
+          for (const t of ((RBo && RBo.towersList) || [])) OCC.push({ x: t.x, z: t.z, w: t.w, d: t.d, top: t.top });
+          for (const t of ((BBo && BBo.infill) || [])) OCC.push({ x: t.x, z: t.z, w: t.w, d: t.d, top: t.top });
+          api._occN = OCC.length;
+          const sees = (f, y, c) => {
+            const ox = f.fx + f.n[0], oz = f.fz + f.n[1], dx = c[0] - ox, dz = c[2] - oz, l = Math.hypot(dx, dz) || 1;
+            if ((dx * f.n[0] + dz * f.n[1]) / l < 0.3) return false;
+            for (const o of OCC) {
+              if (o === f.b || o.top < y + 2 || (Math.abs(o.x - f.b.x) < 0.5 && Math.abs(o.z - f.b.z) < 0.5)) continue;
+              let t0 = 0, t1 = 1;
+              for (const [p, d, c0, hf] of [[ox, dx, o.x, o.w / 2], [oz, dz, o.z, o.d / 2]]) {
+                if (Math.abs(d) < 1e-6) { if (Math.abs(p - c0) > hf) { t0 = 2; break; } continue; }
+                let a = (c0 - hf - p) / d, b = (c0 + hf - p) / d; if (a > b) { const s = a; a = b; b = s; }
+                t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+              }
+              if (t0 < t1 && y + (c[1] - y) * t0 < o.top) return false;
+            }
+            return true;
+          };
+          const ex = [];
+          for (const f of faces) {
+            if (f.used || f.fw < 9 || f.b.h < 46) continue;
+            const w = Math.min(f.fw - 0.8, 26), h = Math.min(w * (ex.length % 2 ? 1.7 : 0.62), f.b.h * 0.35), y = f.b.top - h / 2 - 5 - 10 * hs(f.fx, f.fz + 3);
+            if (y - h / 2 < 30) continue;
+            let v = 0; for (const c of WC) if (sees(f, y, c)) v++;
+            if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + y / 60 });
+          }
+          // the colossal reel towers (plain boxes standing on a generator block, base t.y .. t.top): their upper faces
+          // clear the skyline, so a screen there is what the wides actually see
+          for (const t of ((RBo && RBo.towersList) || [])) {
+            if (t.cyl || t.top - t.y < 40 || (mono && Math.hypot(t.x - mono.x, t.z - mono.z) < 40)) continue;
+            for (let k = 0; k < 4; k++) {
+              const n = NRM[k], fw = n[0] ? t.d : t.w, off = n[0] ? t.w / 2 : t.d / 2;
+              if (fw < 11) continue;
+              const f = { b: { x: t.x, z: t.z, top: t.top, h: t.top - t.y }, n, fw, fx: t.x + n[0] * off, fz: t.z + n[1] * off, clr: 45, vis: 1, reel: true };
+              const w = Math.min(fw - 1, 30), h = Math.min(w * (hs(f.fx, f.fz) < 0.45 ? 1.6 : 0.62), (t.top - t.y) * 0.4);
+              const y = Math.max(t.y + h / 2 + 3, t.top - h / 2 - 6 - 18 * hs(f.fz, f.fx + 1));
+              let v = 0; for (const c of WC) if (sees(f, y, c)) v++;
+              if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + y / 60 + 1 });
+            }
+          }
+          ex.sort((a, c) => c.sc - a.sc);
+          let nx = 0;
+          for (const e of ex) {
+            if (nx >= 6) break;
+            if (!far(e.f, 44)) continue;
+            used.push(e.f); e.f.used = true; nx++;
+            screens.push({ f: e.f, w: e.w, h: e.h, y: e.y, seed: hs(e.f.fx * 1.9, e.f.fz * 0.7) });
+          }
+          api.stats.wideScreens = nx;
         }
         // giant screens on the megatower wall around the city (30-46 m: the towers there are wide enough), facing
         // the centre; from inside the city they are the big soft rectangles of light dissolving in the haze
@@ -24043,17 +24136,18 @@ void main() {
         // crimson hero signs on other open faces: 3 horizontal (big), 3 vertical
         let nH = 0, nV = 0;
         for (const f of faces) {
-          if (nH + nV >= 8) break;
+          if (nH + nV >= 6) break;
+          if (f.low) continue;
           if (f.used || !far(f, 26) || f.vis < 0.3) continue;
           const wantV = nV < 8 && (f.fw < 22 || nH >= 3);
           if (!wantV && (nH >= 3 || f.fw < 22)) continue;
           const row = 1 + ((nH + nV * 3) % 7), nG = [...WORDS[row]].length;
           if (wantV) {
             const gs = Math.min(7.5, f.b.h * 0.5 / (nG + 1), f.fw * 0.42);
-            signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 6, 135), lat: Math.max(0, f.fw / 2 - gs * 0.75) * (hs(f.fx, 5.1) < 0.5 ? -1 : 1), c: [1.0, 0.07, 0.15], seed: hs(f.fx, 7.7) }); nV++;
+            signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 6, 135), lat: Math.max(0, f.fw / 2 - gs * 0.75) * (hs(f.fx, 5.1) < 0.5 ? -1 : 1), c: [0.78, 0.03, 0.085], seed: hs(f.fx, 7.7) }); nV++;
           } else {
             const gs = Math.min((f.fw - 1) / (nG + 1), 8.5);
-            signs.push({ f, row, n: nG, vert: 0, gs, y: Math.max(45, Math.min(f.b.top - gs - 8, 70 + 60 * hs(f.fx, 9.9))), lat: 0, c: [1.0, 0.07, 0.15], seed: hs(f.fz, 8.8) }); nH++;
+            signs.push({ f, row, n: nG, vert: 0, gs, y: Math.max(45, Math.min(f.b.top - gs - 8, 70 + 60 * hs(f.fx, 9.9))), lat: 0, c: [0.78, 0.03, 0.085], seed: hs(f.fz, 8.8) }); nH++;
           }
           used.push(f); f.used = true;
         }
@@ -24070,12 +24164,12 @@ void main() {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
           screens.forEach((s, i) => {
             im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
-            aS.set([s.seed, s.w / s.h, i % 3, 1.45], i * 4);
+            aS.set([s.seed, s.w / s.h, i % 3, 1.25], i * 4);   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
-            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.10, 0.44, 0.72));
+            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34));   // S3R4/A: the wash drew a box around the screen
             aW.set([s.w / 2, s.h / 2, s.y - wy, s.seed], wi * 4);
-            _m.makeScale(s.w * 3.4, s.w * 3.4, 1); _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.07, 0.42, 0.72));
+            _m.makeScale(s.w * 3.4, s.w * 3.4, 1); _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.1, 0.56, 0.95));   // S3R4/A: +35%
             wi++;
             api.screens.push({ x: s.f.fx, y: s.y, z: s.f.fz, w: s.w, h: s.h, n: s.f.n });
           });
@@ -24120,13 +24214,13 @@ void main() {
             const hsh = hs(p.x * 0.37 + p.y * 0.11, p.z * 0.53 + i * 0.013);
             const big = Math.max(s.x, s.y, s.z) > (blades ? 14 : 5);
             // street level keeps more (close-range density), aloft thins hard; big ones always stay
-            const cut = big ? 0 : (p.y > 22 ? 0.55 : 0.3);
+            const cut = big ? 0 : (p.y > 22 ? 0.68 : 0.3);
             if (hsh < cut) { s.set(0, 0, 0); m4.compose(p, q, s); o.setMatrixAt(i, m4); dropped++; continue; }
             kept++;
             if (o.instanceColor) {
               o.getColorAt(i, c);
               const mx = Math.max(c.r, c.g, c.b, 1e-4), r = c.r / mx, g = c.g / mx, b = c.b / mx;
-              if (r > 0.8 && g < 0.75) { const warm = g > b + 0.15 && g > 0.4; if (!warm) c.setRGB(mx, mx * 0.07, mx * 0.15); }   // pink / magenta / red -> crimson (amber stays)
+              if (r > 0.8 && g < 0.75) { const warm = g > b + 0.15 && g > 0.4; if (!warm) c.setRGB(mx * 0.74, mx * 0.03, mx * 0.085); }   /* S3R4/A: deep crimson, ~30% dimmer (was hot pink after bloom) */   // pink / magenta / red -> crimson (amber stays)
               else if (b >= g && r > 0.45) c.setRGB(mx * 0.2, mx * 0.62, mx);                                      // violet -> blue
               o.setColorAt(i, c);
             }
@@ -24140,6 +24234,7 @@ void main() {
       // sign batches are built by several modules at different times: the pass re-runs (it marks what it has seen)
       const later = () => { for (const ms of [2500, 6000]) setTimeout(() => { try { signPass(); } catch (e) {} }, ms); };
       setTimeout(buildAll, 900); later();
+      setTimeout(() => { const RBo = window.__cityReelB, BBo = window.__cityBlocksB, n = ((RBo && RBo.towersList) || []).length + ((BBo && BBo.infill) || []).length; if (n && api._occN !== undefined && api._occN < n + 10) { try { build(); } catch (e) { console.warn('[s3HeroLights]', e); } } }, 4200);   // S3R4/A: the line-of-sight screens need the late towers as occluders
       const gb = document.getElementById('generate-btn');
       if (gb) gb.addEventListener('click', () => { setTimeout(buildAll, 1200); later(); });
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { uTime.value = t; if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
