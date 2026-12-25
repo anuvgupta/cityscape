@@ -5871,6 +5871,161 @@ void main() {
     // ========== END PARTICLES MODULE ==========
 
     window.__citySeed.ctx('entities'); // production-tools: seeded RNG context
+    // ========== BEGIN VEHICLE-KIT MODULE ==========
+    // Model detailer pass 4 (vehicles). One shared flying-car ("spinner") model for the three
+    // flying-vehicle systems (entities orbit cars, r2 canyon spinners, r5b sky-lane hulls):
+    //   * geometry: a lofted wedge hull (tapered nose, tumblehome greenhouse, fastback, undercut
+    //     bow/stern), engine pods blended into the rear haunches with recessed nozzles, front
+    //     lift-fan fairings, twin canted fins + spoiler, slit head lamps, a full-width tail bar.
+    //     Local frame: +z forward, length 4.7 (z -2.36..2.36), y -0.30..0.72, half width 0.87.
+    //     aGlow part codes: 0 body, 1 nozzle, 2 head lamp, 5 tail lamp, 6 beacon, 7 dark hardware.
+    //   * GLSL (kit.GLSL): analytic zones from the local position (no textures): tinted glass with
+    //     pillars and a roof panel, door / hood / sill seams, engine-deck louvres, a thin flank
+    //     accent line and an under-glow panel.
+    //   * kit.patch(material): applies the zones + lamps to a MeshStandardMaterial (env reflections
+    //     come from scene.environment), instance colour = accent / under-glow colour.
+    // API: window.__cityVehKit = { spinner(opts), patch(mat, opts), GLSL }
+    window.__cityVehKit = (() => {
+      const kit = {};
+      const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const belt = (z) => 0.15 - 0.03 * z;
+      const halfW = (z) => 0.86 * (0.40 + 0.60 * sst(2.32, 1.2, z)) * (0.60 + 0.40 * sst(-2.32, -0.6, z));
+      const floorY = (z) => -0.30 + 0.27 * (1 - sst(2.3, 1.3, z)) + 0.20 * (1 - sst(-2.3, -1.5, z));
+      const roofY = (z) => belt(z) + 0.07 + 0.50 * sst(1.25, 0.3, z) * sst(-1.75, -0.45, z);
+      const ring = (z) => {
+        const w = halfW(z), fl = floorY(z), b = belt(z), tp = roofY(z), h = tp - b, k = sst(0.1, 0.3, h);
+        return [[0, fl], [0.74 * w, fl], [0.96 * w, fl + 0.08], [w, (fl + b) / 2 + 0.02], [0.985 * w, b - 0.02], [0.93 * w, b + 0.03],
+          [(0.80 - 0.12 * k) * w, b + 0.07 + (h - 0.07) * 0.55], [(0.60 - 0.10 * k) * w, b + 0.07 + (h - 0.07) * 0.92], [0.25 * w, tp], [0, tp + 0.012]];
+      };
+      kit.spinner = (opts) => {
+        opts = opts || {};
+        const NS = opts.lite ? 18 : 34, z0 = -2.3, z1 = 2.3;
+        const ST = [[z0 - 0.06, z0, 0.5], [z0 - 0.035, z0, 0.84]];
+        for (let s = 0; s <= NS; s++) { const z = z0 + (z1 - z0) * s / NS; ST.push([z, z, 1]); }
+        ST.push([z1 + 0.035, z1, 0.84], [z1 + 0.06, z1, 0.5]);
+        const pos = [], idx = []; let per = 0;
+        for (const [z, zs, k] of ST) {
+          const h = ring(zs), full = [...h, ...h.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+          per = full.length;
+          let cy = 0; for (const f of full) cy += f[1]; cy /= per;
+          for (const [x, y] of full) pos.push(x * k, cy + (y - cy) * k, z);
+        }
+        const NSt = ST.length - 1;
+        for (let s = 0; s < NSt; s++) for (let i = 0; i < per; i++) { const a = s * per + i, b = s * per + (i + 1) % per, c = a + per, d = b + per; idx.push(a, b, c, b, d, c); }
+        for (const [s, flip] of [[0, false], [NSt, true]]) {
+          let cy = 0; for (let i = 0; i < per; i++) cy += pos[(s * per + i) * 3 + 1]; cy /= per;
+          const ci = pos.length / 3; pos.push(0, cy, s ? z1 + 0.07 : z0 - 0.07);
+          for (let i = 0; i < per; i++) { const a = s * per + i, b = s * per + (i + 1) % per; flip ? idx.push(ci, a, b) : idx.push(ci, b, a); }
+        }
+        let body = new THREE.BufferGeometry();
+        body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        body.setIndex(idx); body.computeVertexNormals();
+        { const mi = (NSt >> 1) * per + 3; if (body.attributes.normal.getX(mi) < 0) { const I = body.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } body.computeVertexNormals(); } }
+        { // end caps: face outwards whatever the loft winding turned out to be
+          const I = body.index.array, Pp = body.attributes.position;
+          for (let i = I.length - per * 6; i < I.length; i += 3) {
+            const ax = Pp.getX(I[i]), ay = Pp.getY(I[i]), bx = Pp.getX(I[i + 1]) - ax, by = Pp.getY(I[i + 1]) - ay, cx = Pp.getX(I[i + 2]) - ax, cy = Pp.getY(I[i + 2]) - ay;
+            if ((bx * cy - by * cx) * Pp.getZ(I[i]) < 0) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
+          }
+          body.computeVertexNormals();
+        }
+        const parts = [];
+        const add = (g, code) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); parts.push([g, code]); };
+        add(body, 0);
+        const seg = opts.lite ? 9 : 12;
+        for (const sx of [-1, 1]) {
+          add(new THREE.CylinderGeometry(0.17, 0.235, 1.46, seg, 1, true).rotateX(Math.PI / 2).translate(sx * 0.72, -0.05, -0.93), 7);   // engine pod
+          add(new THREE.ConeGeometry(0.17, 0.5, seg, 1, true).rotateX(Math.PI / 2).translate(sx * 0.72, -0.05, 0.05), 7);                // intake spike
+          add(new THREE.RingGeometry(0.185, 0.235, seg, 1).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.66), 7);                      // nozzle lip
+          add(new THREE.CircleGeometry(0.19, seg).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.60), 1);                               // recessed burner
+          add(new THREE.SphereGeometry(1, opts.lite ? 7 : 10, opts.lite ? 4 : 6).scale(0.20, 0.22, 0.62).translate(sx * 0.86, -0.13, 1.18), 7);   // front lift-fan fairing
+          const fin = new THREE.BoxGeometry(0.035, 0.32, 0.5);                                                                           // canted, swept fin
+          { const P = fin.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setZ(i, P.getZ(i) * 0.6 - 0.22); P.setX(i, P.getX(i) + sx * 0.07); } fin.computeVertexNormals(); }
+          add(fin.translate(sx * 0.40, 0.37, -1.86), 7);
+          add(new THREE.BoxGeometry(0.05, 0.035, 0.05).translate(sx * 0.47, 0.545, -2.1), 6);                                            // fin-tip beacon
+          add(new THREE.BoxGeometry(0.21, 0.032, 0.07).rotateZ(sx * 0.16).translate(sx * 0.19, 0.075, 2.345), 2);                        // slit head lamp
+          add(new THREE.BoxGeometry(0.035, 0.11, 0.06).translate(sx * 0.44, 0.14, -2.335), 5);                                           // tail end tick
+        }
+        add(new THREE.BoxGeometry(1.0, 0.028, 0.22).translate(0, 0.53, -2.1), 7);          // spoiler
+        add(new THREE.BoxGeometry(0.86, 0.034, 0.06).translate(0, 0.18, -2.335), 5);       // full-width tail bar
+        add(new THREE.BoxGeometry(0.5, 0.012, 0.05).translate(0, 0.125, 2.35), 2);         // thin running-light strip
+        const n = parts.reduce((a, [g]) => a + g.attributes.position.count, 0);
+        const P = new Float32Array(n * 3), N = new Float32Array(n * 3), G = new Float32Array(n); let o = 0;
+        for (const [g, code] of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); G.fill(code, o, o + g.attributes.position.count); o += g.attributes.position.count; }
+        const g = opts.instancedBuffer ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute(opts.attr || 'aGlow', new THREE.BufferAttribute(G, 1));
+        return g;
+      };
+      // p = kit-local position, nL = kit-local normal, g = part code.
+      // out z.x glass, z.y seam darkening, z.z flank accent line, z.w under-glow panel
+      kit.GLSL = `
+float vkLine(float d, float w){ float fw = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w, w + fw, abs(d)); }
+vec4 vkZones(vec3 p, vec3 nL, float g){
+  float body = 1.0 - step(0.5, g);
+  float b = 0.15 - 0.03 * p.z;
+  float side = step(0.45, abs(nL.x)), topF = step(0.6, nL.y);
+  float fy = fwidth(p.y) + 1e-4;
+  float glass = body * smoothstep(0.0, fy, p.y - (b + 0.088));
+  float roofP = smoothstep(0.655, 0.665, p.y) * step(-0.62, p.z) * step(p.z, 0.36);
+  float pillar = side * (1.0 - smoothstep(0.03, 0.045, abs(p.z + 0.1)));
+  float split = (1.0 - side) * (1.0 - smoothstep(0.012, 0.02, abs(p.x))) * step(p.z, -0.62);
+  glass *= (1.0 - roofP) * (1.0 - pillar) * (1.0 - split);
+  float seam = 0.0;
+  seam += side * vkLine(p.z - 0.74, 0.008) * step(-0.2, p.y) * step(p.y, b + 0.06);
+  seam += side * vkLine(p.z + 0.60, 0.008) * step(-0.2, p.y) * step(p.y, b + 0.06);
+  seam += side * vkLine(p.y + 0.17, 0.006) * step(-1.3, p.z) * step(p.z, 1.5);
+  seam += topF * vkLine(p.z - 1.34, 0.008) + topF * vkLine(abs(p.x) - 0.36, 0.006) * step(1.34, p.z) * step(p.z, 2.2);
+  seam += topF * step(p.z, -1.78) * step(-2.22, p.z) * step(abs(p.x), 0.3) * step(0.55, fract(p.z * 13.0)) * 0.8;
+  seam = min(seam, 1.0) * body * (1.0 - glass);
+  float line = body * side * vkLine(p.y - (b - 0.045), 0.011) * step(-1.55, p.z) * step(p.z, 1.7);
+  // under-glow: two bright rails with a dim louvred emitter between them (not a glowing slab)
+  float uz = 1.0 - smoothstep(1.25, 1.5, abs(p.z + 0.1));
+  float under = body * step(nL.y, -0.7) * uz * (vkLine(abs(p.x) - 0.44, 0.022) + 0.16 * (1.0 - smoothstep(0.34, 0.42, abs(p.x))) * step(0.4, fract(p.z * 7.0)));
+  return vec4(glass, seam, line, under);
+}
+vec3 vkLamps(float g, vec3 p){
+  // burner: white-hot core, orange-red annulus, turbine vanes (reads as an engine, not a flat disc)
+  vec2 q = vec2(abs(p.x) - 0.72, p.y + 0.05) / 0.19; float r = length(q);
+  float vane = 0.65 + 0.35 * step(0.5, fract(atan(q.y, q.x) * 1.9099));
+  vec3 burn = vec3(3.0, 0.42, 0.14) * (0.22 + 0.5 * smoothstep(0.45, 0.95, r) * vane) + vec3(2.6, 1.6, 1.0) * exp(-r * r * 9.0);
+  return burn * step(0.5, g) * step(g, 1.5) + vec3(2.6, 2.4, 2.0) * step(1.5, g) * step(g, 2.5) + vec3(3.0, 0.1, 0.12) * step(4.5, g) * step(g, 5.5);
+}
+// what a wet clear-coat sees of the city: blue haze band at the horizon, cold sky sheen, street glow below
+vec3 vkEnv(vec3 R){
+  return vec3(0.07, 0.17, 0.32) * exp(-abs(R.y - 0.05) * 6.0) + vec3(0.02, 0.06, 0.11) * smoothstep(0.2, 1.0, R.y) + vec3(0.10, 0.07, 0.035) * smoothstep(-0.2, -1.0, R.y);
+}`;
+      kit.patch = (mat, opts) => {
+        opts = opts || {};
+        mat.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVg = aGlow; vVp = position; vVn = normal; vVc = vec3(0.1, 0.7, 1.0);\n#ifdef USE_INSTANCING_COLOR\nvVc = instanceColor;\n#endif');
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying float vVg; varying vec3 vVp; varying vec3 vVn; varying vec3 vVc;\n' + kit.GLSL)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
+{ vec3 vkPaint = mix(vec3(0.030, 0.033, 0.042), vVc * 0.07, 0.35);
+  if (vVg > 6.5) vkPaint = vec3(0.022, 0.024, 0.03);
+  diffuseColor.rgb = mix(vkPaint * (1.0 - 0.85 * vkZ.y), vec3(0.05, 0.085, 0.13), vkZ.x); }`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + 0.3 * vkZ.y, 0.05, vkZ.x);')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1.0, vkZ.x);')
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 vkV = normalize(vViewPosition); float vkF = pow(1.0 - clamp(dot(normal, vkV), 0.0, 1.0), 3.0);
+  vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
+  float vkLit = step(vVg, 0.5) + step(6.5, vVg);
+  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.10 + 0.5 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
+  totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.35;
+  totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
+  totalEmissiveRadiance += vVc * (1.7 * vkZ.z + 1.2 * vkZ.w); }`);
+          if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+{ float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
+        };
+        mat.customProgramCacheKey = () => 'vehKit2' + (opts.nearFade || '');
+        return mat;
+      };
+      return kit;
+    })();
+    // ========== END VEHICLE-KIT MODULE ==========
     // ========== BEGIN ENTITIES MODULE ==========
     // Populates the city with moving + glowing life:
     //   (a) spinner cars on slow parametric loops at y=40-80 with underglow, head/tail
@@ -6332,13 +6487,9 @@ float adLED(vec2 uv, float asp, float n){
         return out;
       }
       // spinner: wedge body + cabin + side pods (all boxes, ~4.6 long)
-      const carGeo = mergeGeos([
-        new THREE.BoxGeometry(1.7, 0.55, 4.6),
-        new THREE.BoxGeometry(1.25, 0.5, 2.0).translate(0, 0.5, -0.35),
-        new THREE.BoxGeometry(0.45, 0.35, 3.4).translate(1.0, -0.12, -0.2),
-        new THREE.BoxGeometry(0.45, 0.35, 3.4).translate(-1.0, -0.12, -0.2),
-      ]);
-      const carMat = new THREE.MeshStandardMaterial({ color: 0x1c1a26, metalness: 0.7, roughness: 0.35, emissive: 0x0c0a14 });
+      // detailer p4: the 4-box spinner is replaced by the shared lofted flying car (VEHICLE-KIT module)
+      const carGeo = window.__cityVehKit.spinner();
+      const carMat = window.__cityVehKit.patch(new THREE.MeshStandardMaterial({ color: 0x1c1a26, metalness: 0.8, roughness: 0.3 }));
       const underGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
       const underMat = shaderMat({
         side: THREE.DoubleSide,
@@ -6379,6 +6530,25 @@ float adLED(vec2 uv, float asp, float n){
         add(new THREE.SphereGeometry(0.13, 9, 6).scale(1, 0.95, 1.15).translate(0, 0.08, 0.2), 0);                  // helmet
         add(new THREE.SphereGeometry(0.131, 10, 4, -0.9, 1.8, 1.25, 0.45).scale(1, 0.95, 1.15).translate(0, 0.08, 0.2), 2);   // visor
         for (const sx of [1, -1]) add(new THREE.CylinderGeometry(0.045, 0.05, 0.5, 6).rotateX(1.2).translate(sx * 0.13, -0.33, -0.25), 0);   // legs
+        // detailer p4: disc wheels behind the glowing rims, fork, swing-arm, engine block with light slots,
+        // seat cowl, tail lamp, handlebar and the rider's arms reaching for it
+        for (const z of [-0.74, 0.74]) {
+          add(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 16).rotateZ(Math.PI / 2).translate(0, -0.64, z), 0);
+          add(new THREE.CylinderGeometry(0.075, 0.075, 0.11, 10).rotateZ(Math.PI / 2).translate(0, -0.64, z), 0);
+          add(new THREE.TorusGeometry(0.16, 0.012, 3, 14).rotateY(Math.PI / 2).translate(0.03, -0.64, z), 1);
+          add(new THREE.TorusGeometry(0.16, 0.012, 3, 14).rotateY(Math.PI / 2).translate(-0.03, -0.64, z), 1);
+        }
+        for (const sx of [1, -1]) {
+          add(new THREE.BoxGeometry(0.025, 0.42, 0.045).rotateX(-0.42).translate(sx * 0.1, -0.44, 0.65), 0);      // fork leg
+          add(new THREE.BoxGeometry(0.03, 0.05, 0.62).rotateX(0.16).translate(sx * 0.1, -0.59, -0.46), 0);         // swing-arm
+          add(new THREE.CylinderGeometry(0.032, 0.038, 0.44, 5).rotateX(1.32).translate(sx * 0.15, -0.1, 0.26), 0);   // arm
+          add(new THREE.BoxGeometry(0.012, 0.022, 0.3).translate(sx * 0.118, -0.6, 0.02), 1);                      // engine light slot
+          add(new THREE.CylinderGeometry(0.03, 0.035, 0.5, 6).rotateX(Math.PI / 2 - 0.12).translate(sx * 0.1, -0.7, -0.3), 0);   // exhaust
+        }
+        add(new THREE.BoxGeometry(0.22, 0.2, 0.46).translate(0, -0.62, 0.0), 0);                                    // engine block
+        add(new THREE.SphereGeometry(0.5, 8, 5).scale(0.36, 0.2, 0.62).translate(0, -0.3, -0.52), 0);               // seat cowl
+        add(new THREE.BoxGeometry(0.36, 0.028, 0.03).translate(0, -0.19, 0.46), 0);                                 // handlebar
+        add(new THREE.BoxGeometry(0.13, 0.03, 0.025).translate(0, -0.3, -0.835), 3);                                // tail lamp
         const pos = [], nor = [], glow = [];
         for (const [g, gl] of parts) { pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) glow.push(gl); }
         const out = new THREE.BufferGeometry();
@@ -6395,9 +6565,11 @@ float adLED(vec2 uv, float asp, float n){
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vec3(0.035, 0.035, 0.05);')
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { vec3 bV = normalize(vViewPosition); float bF = pow(1.0 - clamp(dot(normal, bV), 0.0, 1.0), 3.0);
-  totalEmissiveRadiance += vBikeC * (0.08 * bF + step(0.5, vGlow) * step(vGlow, 1.5) * 2.4) + vec3(1.0, 0.95, 0.85) * step(1.5, vGlow) * 2.0; }`);
+  vec3 bR = inverseTransformDirection(reflect(-bV, normal), viewMatrix);   // detailer p4: wet gloss picks up the haze band, so the fairing and rider read as forms
+  totalEmissiveRadiance += (vec3(0.07, 0.17, 0.32) * exp(-abs(bR.y - 0.05) * 6.0) + vec3(0.02, 0.06, 0.11) * smoothstep(0.2, 1.0, bR.y)) * (0.12 + 0.7 * bF) * step(vGlow, 0.5);
+  totalEmissiveRadiance += vBikeC * (0.14 * bF + step(0.5, vGlow) * step(vGlow, 1.5) * 1.8) + vec3(1.0, 0.95, 0.85) * step(1.5, vGlow) * step(vGlow, 2.5) * 2.0 + vec3(3.0, 0.1, 0.12) * step(2.5, vGlow); }`);
       };
-      bikeMat.customProgramCacheKey = () => 'entBike2';
+      bikeMat.customProgramCacheKey = () => 'entBike4';
       // light wall = vertical ribbon + a thin horizontal cap so it reads from behind / above too
       const wallGeo = (() => {
         const v = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2).translate(0, 0.5, -0.5);
@@ -6518,7 +6690,8 @@ float adLED(vec2 uv, float asp, float n){
           car.col = carCols[k % carCols.length].clone();
           cars.push(car);
         }
-        carMesh = new THREE.InstancedMesh(carGeo, carMat, cars.length);
+        carMesh = new THREE.InstancedMesh(carGeo, carMat, cars.length); carMesh.name = 'entSpinners';
+        cars.forEach((c, i) => carMesh.setColorAt(i, c.col));   // detailer p4: flank line + under-glow panel take the car's colour
         underMesh = new THREE.InstancedMesh(underGeo, underMat, cars.length);
         cars.forEach((c, i) => underMesh.setColorAt(i, c.col));
         underMesh.renderOrder = 5;
@@ -6738,13 +6911,13 @@ float adLED(vec2 uv, float asp, float n){
           underMesh.setMatrixAt(i, _m);
           // lights: 2 head, 2 tail, under-halo, nav blink, roof strobe
           let v;
-          v = loc(0.55, 0.05, 2.35); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 1.6, null);
-          v = loc(-0.55, 0.05, 2.35); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 1.6, null);
-          v = loc(0.6, 0.05, -2.35); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.3, null);
-          v = loc(-0.6, 0.05, -2.35); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.3, null);
+          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 1.25, null);   // detailer p4: lamps sit on the new nose / tail bar
+          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 1.25, null);
+          v = loc(0.4, 0.17, -2.4); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.1, null);
+          v = loc(-0.4, 0.17, -2.4); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.1, null);
           v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 7.0, null);
-          v = loc(1.25, 0, -0.4); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, blk(0.9, c.navPhase, 0.25));
-          v = loc(0, 0.8, -0.4); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
+          v = loc(0.47, 0.56, -2.1); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, blk(0.9, c.navPhase, 0.25));
+          v = loc(-0.47, 0.56, -2.1); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
           // twin trail ribbons from the tail lights, sampled back along the analytic path
           // (perf: both ribbons share the same path samples, so the path is evaluated once per point)
           for (let k = 0; k < TRAIL_N; k++) {
@@ -6759,8 +6932,8 @@ float adLED(vec2 uv, float asp, float n){
             const cr = PAL.red.r * (1 - mix) + c.col.r * mix, cg = PAL.red.g * (1 - mix) + c.col.g * mix, cb = PAL.red.b * (1 - mix) + c.col.b * mix;
             for (let side = 0; side < 2; side++) {
               const r = i * 2 + side;
-              const sx = side ? 0.6 : -0.6;
-              const bx = _p.x + rx * sx - _f.x * 2.3, by = _p.y + 0.05, bz = _p.z + rz * sx - _f.z * 2.3;
+              const sx = side ? 0.4 : -0.4;
+              const bx = _p.x + rx * sx - _f.x * 2.3, by = _p.y + 0.17, bz = _p.z + rz * sx - _f.z * 2.3;
               const o = (r * TRAIL_N + k) * 2;
               rp[o * 3] = bx - rx * wdt; rp[o * 3 + 1] = by; rp[o * 3 + 2] = bz - rz * wdt;
               rp[o * 3 + 3] = bx + rx * wdt; rp[o * 3 + 4] = by; rp[o * 3 + 5] = bz + rz * wdt;
@@ -13509,39 +13682,10 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
       // ── canyon traffic ──
       const root = new THREE.Group(); root.name = 'streetR2'; scene.add(root);
-      const carGeo = (() => {
-        const parts = [
-          new THREE.SphereGeometry(1, 12, 7).scale(0.85, 0.32, 2.2),                       // hull
-          new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.55, 0.32, 0.95).translate(0, 0.18, -0.15),   // canopy
-          new THREE.CylinderGeometry(0.28, 0.34, 0.9, 10, 1, false).rotateX(Math.PI / 2).translate(0.78, -0.05, -1.3),   // engine pods
-          new THREE.CylinderGeometry(0.28, 0.34, 0.9, 10, 1, false).rotateX(Math.PI / 2).translate(-0.78, -0.05, -1.3),
-        ];
-        const pos = [], nor = [], gl = [];
-        parts.forEach((g0, i) => { const g = g0.index ? g0.toNonIndexed() : g0; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let k = 0; k < g.attributes.position.count; k++) gl.push(0); });
-        // engine nozzles (glow), head lights, a thin cyan side line
-        const glow = [[new THREE.CircleGeometry(0.24, 10).rotateY(Math.PI).translate(0.78, -0.05, -1.76), 1], [new THREE.CircleGeometry(0.24, 10).rotateY(Math.PI).translate(-0.78, -0.05, -1.76), 1],
-          [new THREE.BoxGeometry(0.5, 0.06, 0.04).translate(0, 0.0, 2.18), 2], [new THREE.BoxGeometry(0.02, 0.04, 2.6).translate(0.84, 0.02, 0.1), 3], [new THREE.BoxGeometry(0.02, 0.04, 2.6).translate(-0.84, 0.02, 0.1), 3]];
-        for (const [g0, k] of glow) { const g = g0.index ? g0.toNonIndexed() : g0; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) gl.push(k); }
-        const out = new THREE.BufferGeometry();
-        out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-        out.setAttribute('aGlow', new THREE.Float32BufferAttribute(gl, 1));
-        out.scale(0.9, 0.9, 0.9);
-        return out;
-      })();
-      const carMat = new THREE.MeshStandardMaterial({ color: 0x15151c, metalness: 0.85, roughness: 0.3 });
-      carMat.onBeforeCompile = (sh) => {
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow; varying float vCg;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCg = aGlow;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCg;')
-          .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-// near-camera dither fade: a spinner skimming past the lens would read as a flat grey blob
-{ float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < 6.0 + 6.0 * th) discard; }`)
-          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ vec3 cV = normalize(vViewPosition); float cF = pow(1.0 - clamp(dot(normal, cV), 0.0, 1.0), 3.0);
-  totalEmissiveRadiance += vec3(0.1, 0.5, 1.0) * cF * 0.10;
-  totalEmissiveRadiance += vec3(3.0, 0.15, 0.2) * step(0.5, vCg) * step(vCg, 1.5) + vec3(2.4, 2.3, 2.0) * step(1.5, vCg) * step(vCg, 2.5) + vec3(0.1, 1.2, 1.6) * step(2.5, vCg); }`);
-      };
-      carMat.customProgramCacheKey = () => 'r2Spinner2';
+      // detailer p4: the ellipsoid spinner is replaced by the shared lofted flying car (VEHICLE-KIT module);
+      // instances are scaled 0.9 so the engine trails still leave the nozzles
+      const carGeo = window.__cityVehKit.spinner();
+      const carMat = window.__cityVehKit.patch(new THREE.MeshStandardMaterial({ color: 0x15151c, metalness: 0.85, roughness: 0.3 }), { nearFade: 6 });
       // engine trail: a camera-facing ribbon (billboarded around its long axis), hot orange core fading
       // along its length and across its width; aT.x = along 0..1, aT.y = across -1..1
       const trailGeo = (() => {
@@ -13613,11 +13757,11 @@ void main(){
           _d.subVectors(L.b, L.a).normalize();
           const fade = Math.min(1, u / 0.06, (1 - u) / 0.06);
           _q.setFromUnitVectors(_z, _d);
-          _m.compose(_p, _q, _s.setScalar(Math.max(0.001, fade)));
+          _m.compose(_p, _q, _s.setScalar(Math.max(0.001, fade) * 0.9));
           carMesh.setMatrixAt(i, _m);
           // two trails from the engine pods
           for (const sx of [-1, 1]) {
-            _o.set(sx * 0.63, -0.045, -1.49).applyQuaternion(_q);
+            _o.set(sx * 0.648, -0.045, -1.47).applyQuaternion(_q);
             _m.compose(_s.copy(_p).add(_o), _q, _sc.set(1, 1, c.tl * fade + 0.001));
             trailMesh.setMatrixAt(i * 2 + (sx > 0 ? 1 : 0), _m);
           }
@@ -14771,37 +14915,15 @@ void main(){
       // own. Each now has a body that rides the same path in the vertex shader: a wedge-nosed hull
       // with a raked canopy and twin rear thruster pods, dark painted metal with panel seams, a
       // blue sky/neon rim, a faint warm cockpit and hot thruster nozzles. ~250 tris per craft.
-      const craftBodyGeo = (() => {
-        const parts = [];
-        const add = (g, part, fn) => {
-          g = g.toNonIndexed(); const P = g.attributes.position;
-          for (let i = 0; i < P.count; i++) { const v = fn ? fn(P.getX(i), P.getY(i), P.getZ(i)) : [P.getX(i), P.getY(i), P.getZ(i)]; P.setXYZ(i, v[0], v[1], v[2]); }
-          g.deleteAttribute('normal'); g.deleteAttribute('uv'); g.computeVertexNormals();
-          const pa = new Float32Array(P.count).fill(part); g.setAttribute('aBp', new THREE.BufferAttribute(pa, 1));
-          parts.push(g);
-        };
-        // hull: wedge nose (front narrower + lower), flat belly, slight tumblehome
-        add(new THREE.BoxGeometry(3.1, 0.55, 1.5, 6, 2, 2), 0, (x, y, z) => { const k = THREE.MathUtils.clamp((x + 0.2) / 1.75, 0, 1); return [x, y * (1 - 0.45 * k) - 0.1 * k * (y < 0 ? 0 : 1), z * (1 - 0.42 * k) * (y > 0 ? 0.92 : 1)]; });
-        // canopy: raked glass bubble
-        add(new THREE.BoxGeometry(1.3, 0.36, 0.95, 3, 1, 2), 1, (x, y, z) => { const t = y > 0 ? 1 : 0; return [x * (1 - 0.35 * t) + 0.2 * t - 0.05, y + 0.42, z * (1 - 0.2 * t)]; });
-        // twin thruster pods
-        for (const sz of [-1, 1]) add(new THREE.CylinderGeometry(0.2, 0.25, 1.0, 10, 1).rotateZ(Math.PI / 2), 2, (x, y, z) => [x - 1.15, y - 0.02, z + sz * 0.78]);
-        // nozzle discs (rear faces of the pods)
-        for (const sz of [-1, 1]) add(new THREE.CircleGeometry(0.2, 10).rotateY(-Math.PI / 2), 3, (x, y, z) => [x - 1.66, y - 0.02, z + sz * 0.78]);
-        const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
-        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), bp = new Float32Array(n);
-        let o = 0;
-        for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); bp.set(g.attributes.aBp.array, o); o += g.attributes.position.count; }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(bp, 1));
-        return g;
-      })();
+      // detailer p4: the box-wedge craft body is replaced by the shared lofted flying car (VEHICLE-KIT
+      // module, lite loft), turned into this module's frame (+x forward, z to the side).
+      const craftBodyGeo = window.__cityVehKit.spinner({ lite: true, attr: 'aBp' }).rotateY(Math.PI / 2);
       const craftBodyMat = new THREE.ShaderMaterial({
         uniforms: fogUni(), fog: true,
         vertexShader: `
 attribute vec3 aA; attribute vec3 aB; attribute vec4 aC; attribute float aBp;
 uniform float uTime;
-varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_vertex>
 void main(){
   vec3 D = aB - aA; float L = length(D); vec3 dir = D / L;
@@ -14815,40 +14937,35 @@ void main(){
   vec3 sd = normalize(cross(dir, up0));
   vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
   sd = normalize(cross(dir, up));
-  vec3 lp = position * fade; lp.x *= 1.5;   // S3R1/B gap 18: longer hull (4.65 m), so the craft reads as a vehicle between its lamps
+  vec3 lp = position * fade * 1.08;   // detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
   vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
-  vN = normalize(dir * normal.x * 0.667 + up * normal.y + sd * normal.z);
-  vW = wp; vLp = position; vBp = aBp;
+  vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
+  vW = wp; vLp = position; vLn = normal; vBp = aBp; vSeed = aC.y;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`,
         fragmentShader: `
 uniform float uTime;
-varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_fragment>
+${window.__cityVehKit.GLSL}
 void main(){
   vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
-  float F = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 4.0);
+  float F = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
   float up = n.y * 0.5 + 0.5;
-  vec3 col;
-  if (vBp < 0.5) {
-    // painted hull: near-black with a cold sky sheen on top, panel seams, a cyan belly line
-    vec3 paint = vec3(0.016, 0.019, 0.026);
-    float seam = step(0.93, fract(vLp.x * 1.6 + 0.3)) + step(abs(vLp.y + 0.02), 0.012);
-    col = paint * (0.35 + 0.65 * up) * (1.0 - 0.5 * clamp(seam, 0.0, 1.0));
-    col += vec3(0.02, 0.06, 0.12) * F * 1.6 + vec3(0.01, 0.025, 0.05) * pow(up, 6.0);
-    col += vec3(0.1, 0.6, 1.0) * 0.9 * step(abs(vLp.y + 0.2), 0.025) * step(-1.3, vLp.x) * step(vLp.x, 1.2) * step(0.4, abs(n.z));   // side LED line
-  } else if (vBp < 1.5) {
-    // canopy: dark glass, reflection of the haze, a faint warm dash glow inside
-    col = vec3(0.004, 0.008, 0.014) + vec3(0.03, 0.07, 0.13) * (0.25 + F * 2.0) + vec3(0.25, 0.15, 0.06) * 0.08 * (1.0 - F);
-  } else if (vBp < 2.5) {
-    col = vec3(0.02, 0.021, 0.025) * (0.4 + 0.6 * up) + vec3(0.02, 0.05, 0.1) * F;
-    col += vec3(1.0, 0.35, 0.12) * 0.35 * smoothstep(-0.95, -1.6, vLp.x);       // heat at the nozzle lip
-  } else {
-    float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
-    col = mix(vec3(1.0, 0.5, 0.2), vec3(0.4, 0.75, 1.0), 0.6) * 2.4 * fl;       // hot nozzle core
-  }
+  vec3 kp = vec3(-vLp.z, vLp.y, vLp.x), kn = normalize(vec3(-vLn.z, vLn.y, vLn.x));   // back to the kit frame
+  vec4 Z = vkZones(kp, kn, vBp);
+  vec3 acc = fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16);
+  vec3 paint = fract(vSeed * 13.7) < 0.7 ? vec3(0.014, 0.017, 0.023) : vec3(0.034, 0.009, 0.011);
+  if (vBp > 6.5) paint = vec3(0.009, 0.01, 0.013);
+  vec3 env = vkEnv(reflect(-V, n));
+  vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.22 + 0.75 * F) * (1.0 - 0.7 * Z.y);
+  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
+  float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
+  col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
+  col += acc * (1.5 * Z.z + 1.1 * Z.w);
+  col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -16128,33 +16245,15 @@ void main(){
       const tier = () => (window.__cityLOD && window.__cityLOD.tier) || 'high';
 
       // ── 1. flying craft hulls on the r4/A sky lanes ──────────────────────
-      const hullGeo = (() => {
-        const parts = [];
-        const add = (g, part) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k); g.computeVertexNormals(); g.setAttribute('aBp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(part), 1)); parts.push(g); };
-        // side profile (z forward, y up): tail at z=0 (where the r4/A flare + trail sit), nose at z=4.4
-        const prof = [[0.0, 0.18], [0.0, 0.72], [0.7, 0.86], [1.5, 1.2], [2.7, 1.16], [3.6, 0.78], [4.4, 0.5], [4.45, 0.3], [3.9, 0.06], [0.6, 0.0]];
-        const sh = new THREE.Shape(); prof.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
-        const body = new THREE.ExtrudeGeometry(sh, { depth: 1.7, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 1 });
-        body.translate(0, 0, -0.85); body.rotateY(-Math.PI / 2);   // shape x -> world z (forward), extrude -> world x (width)
-        { const P = body.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); const k = y > 0.8 ? 0.62 : y < 0.12 ? 0.8 : 1.0; P.setX(i, P.getX(i) * k); } }
-        add(body, 0);
-        for (const sx of [-1, 1]) {   // engine pods / thrusters
-          add(new THREE.CylinderGeometry(0.3, 0.36, 1.9, 8, 1).rotateX(Math.PI / 2).translate(sx * 1.12, 0.38, 1.0), 1);
-          add(new THREE.BoxGeometry(0.5, 0.06, 1.2).translate(sx * 0.82, 0.42, 1.2), 0);   // stub wing
-        }
-        const n = parts.reduce((a, g) => a + g.attributes.position.count, 0);
-        const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), bp = new Float32Array(n); let o = 0;
-        for (const g of parts) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); bp.set(g.attributes.aBp.array, o); o += g.attributes.position.count; }
-        const g = new THREE.InstancedBufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aBp', new THREE.BufferAttribute(bp, 1));
-        return g;
-      })();
+      // detailer p4: the extruded slab hull is replaced by the shared lofted flying car (VEHICLE-KIT
+      // module, lite loft), moved into this module's frame: tail at z=0, nose at z=4.6, floor at y=0.
+      const hullGeo = window.__cityVehKit.spinner({ lite: true, instancedBuffer: true, attr: 'aBp' }).translate(0, 0.3, 2.3);
       const hullMat = new THREE.ShaderMaterial({
         uniforms: fogUni(), fog: true,
         vertexShader: `
 uniform float uTime;
 attribute vec4 aLane; attribute vec4 aMove; attribute vec4 aLook; attribute float aBp;
-varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp; varying float vSeed;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_vertex>
 void main(){
   vec3 dir = normalize(vec3(aMove.x, 0.0, aMove.y));
@@ -16166,13 +16265,13 @@ void main(){
   float bank = cos(s * 0.021 + seed * 17.0) * 0.22;
   float fade = smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));
   float sc = (0.9 + 0.35 * fract(seed * 7.13)) * step(0.01, aLook.y) * step(aLook.z, 0.5) * fade;
-  vec3 lp = position * sc; lp.z *= 1.3;   // S3R1/B gap 18: longer hull
+  vec3 lp = position * sc * 1.22;   // detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
   float cb = cos(bank), sb = sin(bank);
   lp.xy = vec2(cb * lp.x - sb * lp.y, sb * lp.x + cb * lp.y);
   vec3 up = vec3(0.0, 1.0, 0.0);
-  vec3 wp = head + sd * lp.x + up * (lp.y - 0.45 * sc) + dir * (lp.z - 0.25 * sc);
+  vec3 wp = head - sd * lp.x + up * (lp.y - 0.45 * sc) + dir * (lp.z - 0.25 * sc);   // detailer p4: -sd keeps the frame right-handed (the lofted hull is single-sided)
   vec3 ln = normal; ln.xy = vec2(cb * ln.x - sb * ln.y, sb * ln.x + cb * ln.y);
-  vN = sd * ln.x + up * ln.y + dir * ln.z; vW = wp; vLp = position; vBp = aBp; vSeed = seed;
+  vN = -sd * ln.x + up * ln.y + dir * ln.z; vW = wp; vLp = position; vLn = normal; vBp = aBp; vSeed = seed;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   float dc = length(cameraPosition - head);
@@ -16181,25 +16280,27 @@ void main(){
 }`,
         fragmentShader: `
 uniform float uTime;
-varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying float vBp; varying float vSeed;
+varying vec3 vN; varying vec3 vW; varying vec3 vLp; varying vec3 vLn; varying float vBp; varying float vSeed;
 #include <fog_pars_fragment>
+${window.__cityVehKit.GLSL}
 void main(){
   vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
-  if (!gl_FrontFacing) n = -n;
-  float F = pow(1.0 - clamp(abs(dot(n, V)), 0.0, 1.0), 3.0);
+  float NdV = clamp(dot(n, V), 0.0, 1.0);
+  float F = pow(1.0 - NdV, 3.0);
   float up = n.y * 0.5 + 0.5;
-  vec3 paint = fract(vSeed * 13.7) < 0.7 ? vec3(0.010, 0.012, 0.016) : vec3(0.03, 0.008, 0.01);
-  vec3 col = paint * (0.5 + 0.5 * up) + vec3(0.05, 0.16, 0.30) * F + vec3(0.02, 0.06, 0.11) * pow(up, 6.0);
-  float seam = step(0.96, fract(vLp.z * 1.6)) * 0.5;
-  col *= 1.0 - seam * 0.6;
-  float glass = step(0.95, vLp.y) * step(1.4, vLp.z) * step(vLp.z, 3.3) * step(0.25, n.y);
-  if (glass > 0.5) col = vec3(0.005, 0.01, 0.016) + vec3(0.12, 0.25, 0.4) * F + vec3(0.25, 0.4, 0.6) * pow(max(reflect(-V, n).y, 0.0), 20.0) * 0.3;
-  vec3 em = vec3(0.0);
-  em += vec3(1.0, 0.95, 0.85) * 5.0 * step(4.2, vLp.z) * step(0.32, vLp.y) * step(vLp.y, 0.56) * step(0.22, abs(vLp.x));    // head lamps
-  em += vec3(1.0, 0.04, 0.05) * 3.5 * step(vLp.z, 0.08) * step(0.34, vLp.y) * step(vLp.y, 0.66) * step(0.15, abs(vLp.x));   // tail strip
-  em += vec3(1.0, 0.25, 0.08) * 2.2 * step(vBp, 1.5) * step(0.5, vBp) * step(vLp.z, 0.1);                                    // thruster glow
-  em += vec3(0.1, 0.6, 1.0) * 0.9 * step(n.y, -0.6) * step(0.6, vLp.z) * step(vLp.z, 3.6) * step(abs(vLp.x), 0.5);           // under-glow strip
-  em += vec3(1.0, 0.08, 0.06) * 6.0 * step(1.3, abs(vLp.x)) * step(0.5, vBp) * step(1.6, vLp.z) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking beacons
+  vec3 kp = vLp - vec3(0.0, 0.3, 2.3);
+  vec4 Z = vkZones(kp, normalize(vLn), vBp);
+  vec3 acc = fract(vSeed * 5.3) < 0.75 ? vec3(0.1, 0.6, 1.0) : vec3(1.0, 0.1, 0.16);
+  vec3 paint = fract(vSeed * 13.7) < 0.7 ? vec3(0.012, 0.014, 0.019) : vec3(0.034, 0.009, 0.011);
+  if (vBp > 6.5) paint = vec3(0.008, 0.009, 0.012);
+  vec3 R = reflect(-V, n);
+  vec3 env = vkEnv(R);
+  vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.25 + 0.75 * F) * (1.0 - 0.7 * Z.y);
+  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
+  // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
+  vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
+  em += acc * (1.5 * Z.z + 1.1 * Z.w);
+  em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   vec3 c = col + em;
   ${FOGF}
   gl_FragColor = vec4(c, 1.0);
@@ -16272,6 +16373,9 @@ void main(){
         }
         hg.instanceCount = sel.length;
         hullMesh = new THREE.Mesh(hg, hullMat); hullMesh.name = 'r5bCraftHulls'; hullMesh.frustumCulled = false;
+        // detailer p4: the r4/A box hulls (a 1.9 x 0.75 x 4.8 slab per air craft, including the dropped ones)
+        // sat half behind every lofted hull as a dark plank; the lofted hulls replace them
+        { const th = T.root.children.find((o) => o.name === 'trafficHulls'); if (th) { th.visible = false; if (th.geometry) th.geometry.instanceCount = 0; } }
         root.add(hullMesh);
         if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(hullMesh, { near: hullMesh, cull: 4000 });
         api.stats.craft = { air, kept, streetCut: cut };
