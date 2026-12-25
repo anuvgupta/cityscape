@@ -6131,7 +6131,7 @@ float vkRain(vec3 p, vec3 nL, float t){
   vec2 g = p.xz * 34.0, c = floor(g), f = fract(g) - 0.5;
   float h = fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453), ph = fract(t * (1.1 + h) + h * 7.0);
   float ring = smoothstep(0.13, 0.0, abs(length(f) - ph * 0.42)) * (1.0 - ph) * (1.0 - ph);
-  return step(0.72, h) * ring * smoothstep(0.5, 0.9, nL.y) * (1.0 - smoothstep(0.25, 0.7, fwidth(g.x) + fwidth(g.y)));
+  return 0.7 * step(0.84, h) * ring * smoothstep(0.5, 0.9, nL.y) * (1.0 - smoothstep(0.25, 0.7, fwidth(g.x) + fwidth(g.y)));
 }
 vec3 vkRim(vec3 n, vec3 V){
   float f = 1.0 - clamp(dot(n, V), 0.0, 1.0);
