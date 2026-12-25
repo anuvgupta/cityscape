@@ -209,7 +209,7 @@
   },
   {
    "id": "s3v02",
-   "title": "Megatower canyon look-down",
+   "title": "Canyon look-down to the cyan pool",
    "aspect": "9:16",
    "dur": 10,
    "t0": 64,
@@ -225,27 +225,27 @@
    "keys": [
     {
      "pos": [
-      126,
-      190,
-      -209
+      -95,
+      180,
+      68
      ],
      "look": [
-      60,
-      0,
-      -120
+      -10,
+      20,
+      -20
      ],
      "fov": 50
     },
     {
      "pos": [
-      108,
-      164,
-      -185
+      -86,
+      150,
+      59
      ],
      "look": [
-      56,
-      0,
-      -113
+      -11,
+      14,
+      -21
      ],
      "fov": 50
     }
@@ -255,11 +255,12 @@
     1080,
     1920
    ],
-   "quality": "high"
+   "quality": "high",
+   "captureNote": "Take 2 (re-shoot). Take 1 path was pos [126,190,-209]->[108,164,-185], look [60,0,-120]->[56,0,-113], fov 50 (kept as clips/s3/s3v02-take1.mp4): near-vertical, murky, a black facade filled the top-left by the end."
   },
   {
    "id": "s3c04",
-   "title": "Apartment window over the warm avenue",
+   "title": "Window sill over the ring towers and the warm avenue",
    "aspect": "16:9",
    "dur": 10,
    "t0": 124,
@@ -275,38 +276,43 @@
    "keys": [
     {
      "pos": [
-      -100,
-      150,
-      110
+      31,
+      125.5,
+      121.5
      ],
      "look": [
+      140,
       60,
-      0,
-      112
+      96.5
      ],
-     "fov": 46
+     "fov": 52
     },
     {
      "pos": [
-      -100,
-      150,
-      118
+      33.5,
+      123,
+      128.5
      ],
      "look": [
+      140,
       60,
-      0,
-      116
+      99
      ],
-     "fov": 46
+     "fov": 52
     }
    ],
-   "kit": "apartment",
+   "kit": "sillL",
+   "kitDef": {
+    "sill": -0.9,
+    "mullion": -0.82
+   },
    "fps": 30,
    "size": [
     1920,
     1080
    ],
-   "quality": "high"
+   "quality": "high",
+   "captureNote": "Retake (take 1 kept as clips/s3/s3c04-take1.mp4; its path was pos [-100,150,110]>[-100,150,118], look [60,0,112]>[60,0,116], fov 46, kit 'apartment'). The 'apartment' kit is authored for 9:16 and in 16:9 its sill, header and jambs blacked out ~40% of the frame, so this take uses a capture-side kit: load docs/handoff/s3-clips/s3c04-kit.js into the page (page.addScriptTag) and call window.__r04Kit(clip.kit, clip.kitDef) before __cityCamKit.set(clip.kit). It registers a sill + one thin mullion in __cityCamKit.kitsDef (index.html untouched; mullion x is fitted for 16:9). Without the script, kit 'sillL' does not exist and set() draws no foreground."
   },
   {
    "id": "s3v04",

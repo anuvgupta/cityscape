@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.89)
+## Current State (v0.90)
+
+Season 3 wrap-up (deadline 21:00 UTC Dec 25). No scene changes besides the version label.
+- Re-shot the two weakest clips. `s3v02` is now a 50-degree look-down into a blue fog canyon with skybridges, rated 7 (was 5.5). `s3c04` is now the city framed behind a thin sill and mullion, with screens, the jellyfish and the amber avenue, rated 7 (was 5.5). Take 1 of each is kept locally as `*-take1.mp4`. The new paths are in `docs/handoff/s3-clips/s3-clips.json`, plus `s3c04-kit.js`
+- `docs/handoff/season3/`: all Season 3 workflow scripts (main loop, model detailer, the two jellyfish and flying-car passes, re-shoot) and the director notes
+- Season 3 summary (v0.69 to v0.89): four review-and-fix rounds against reel 1 and reel 2. Scores: wide 4.5 -> 4.6 -> 5.5 -> 5, close 3.5 -> 4.3 -> 4.6 -> 5 (no review after round 4). Nine model-detail passes plus two dedicated jellyfish and flying-car passes. A perf/LOD audit in four parts. 12 stills at 4K (`shots/s3-NN.png`). 10 clips in `clips/s3`
+
+## Previous State (v0.89)
 
 Season 3 clips: ten 10-second clips of the Season 3 cameras, rendered and given a final editor review. No scene or code changes besides the version label.
 - Camera paths, the sampler and the verify script are in `docs/handoff/s3-clips/` (`s3-clips.json`, `sample.mjs`, `verify.mjs`).
