@@ -19708,7 +19708,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           c += (h12(gl_FragCoord.xy * 0.5 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.022 * (0.25 + sqrt(max(c.g, 0.0)));   // r5/A film grain
           gl_FragColor = vec4(c, 1.0);
         }`, { tScene: { value: null }, tBloom: { value: null }, tMist: { value: null }, uMistOn: { value: 0 }, uGlass: { value: 0 }, uStrength: { value: 0.55 }, uTime: { value: 0 }, uVig: { value: 0.75 }, uSunset: { value: 0 }, uExpo: { value: 0.5 },
-          tDepth: { value: null }, tFocus: { value: null }, uDof: { value: new THREE.Vector4(0, 0, 12, 0) }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uGr: { value: new THREE.Vector4(0.025, 1.32, 0.6, 1.0) } });
+          tDepth: { value: null }, tFocus: { value: null }, uDof: { value: new THREE.Vector4(0, 0, 12, 0) }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uGr: { value: new THREE.Vector4(0.03, 1.42, 0.6, 1.0) } });
 
       // S3R3/A (gap 10) autofocus: a 1x1 ping-pong target holds 1 / focus distance. Each frame it eases toward the
       // (near-weighted) depth in the middle of the frame, so the focus pulls smoothly as the camera moves; no readback.
@@ -19729,6 +19729,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       // A shot may carry { focus, aperture } (aperture scales far / near); it applies while the camera sits on that shot.
       const dof = { on: true, tierOn: true, far: 0.0052, near: 0.011, taps: 12, focus: null, aperture: 1, _i: 0, _shot: null, _shotAt: -1 };
       { const g = new URLSearchParams(location.search).get('dof'); if (g !== null) { dof.on = g !== '0'; if (+g > 0) dof.aperture = +g; dof.force = g !== '0'; } }
+      // per-shot focus for the stock shots (matched by name; shots defined elsewhere may simply carry the fields themselves)
+      const DOF_SHOTS = [[/^06 Rainy skyway deck/, { focus: 22, aperture: 1.2 }], [/^10 Under the skyway trusses/, { focus: 60 }], [/^03 Rooftop neon canyon/, { focus: 140, aperture: 1.3 }],
+        [/^Terrace market: stall/, { focus: 5, aperture: 1.2 }], [/^Terrace market: aisle/, { focus: 9 }], [/^01 Canyon street/, { focus: 45 }]];
+      setTimeout(() => { const S = window.__cityShots || []; for (const sh of S) for (const [re, f] of DOF_SHOTS) if (sh && re.test(sh.name || '') && sh.focus == null && sh.aperture == null) Object.assign(sh, f); }, 6000);
       const _dofV = new THREE.Vector3();
       function dofShot() {   // per-shot focus: the Shots entry the camera currently sits on (checked a few times a second)
         const t = performance.now();
@@ -20021,7 +20025,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
         uMoonDir: { value: new THREE.Vector3(-0.6, 0.3, -0.75) }, uMoonCol: { value: new THREE.Color(0.6, 0.7, 0.9) },
         uTime: { value: 0 }, uDens: { value: 0.004 }, uSteps: { value: 10 }, uSunset: { value: 0 }, uGlowK: { value: 0.9 }, uFloorK: { value: 1.1 },   // S3R3/A: uGlowK was 0.55
-        tAtlas: { value: lightAtlas }, uFg: { value: new THREE.Vector4(0.6, 1.5, 80, 0.8) }, uJl: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        tAtlas: { value: lightAtlas }, uFg: { value: new THREE.Vector4(0.6, 1.9, 80, 0.8) }, uJl: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uLMExt: { value: LM_EXT }, uWind: { value: new THREE.Vector2(4.2, 1.6) },
         uSLp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uSLd: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       });
@@ -20105,7 +20109,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               u.tDepth.value = sceneRT.depthTexture; u.tGlow.value = src.texture;
               u.uInvProj.value.copy(camera.projectionMatrixInverse); u.uCamWorld.value.copy(camera.matrixWorld); u.uCamPos.value.copy(camera.position);
               u.uTime.value = (window.__cityProd && window.__cityProd.time ? window.__cityProd.time() : performance.now() * 0.001) % 3600;
-              u.uDens.value = 0.0043 * api.mist.densK   /* S3R3/A: was 0.0027; the near air is now clear and the ambient is cut, so the banks can be thicker */ * Math.pow(mist / 0.5, 1.1) * (0.85 + 0.3 * rain);
+              u.uDens.value = 0.0054 * api.mist.densK   /* S3R3/A: was 0.0027; the near air is now clear and the ambient is cut, so the banks can be thicker */ * Math.pow(mist / 0.5, 1.1) * (0.85 + 0.3 * rain);
               u.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
               if (sky) { u.uMoonDir.value.copy(sky.moonDir); u.uMoonCol.value.copy(sky.dome.material.uniforms.uMoonCol.value); }
               { const J = window.__cityReelJelly; for (let k = 0; k < 2; k++) { const j = J && J[k]; if (j) u.uJl.value[k].set(j[0], j[1], j[2], 20); else u.uJl.value[k].w = 0; } }
