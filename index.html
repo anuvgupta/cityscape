@@ -831,6 +831,11 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     vec2 cell = vec2(col, fl) + so;
     float h1 = fcH(cell), h2 = fcH(cell + 17.3), h3 = fcH(cell + 41.7), h4 = fcH(cell + 77.1);
     float hf = fcH(vec2(fl * 1.31 + 0.5, seed * 733.0)), hf2 = fcH(vec2(fl * 2.17 + 0.5, seed * 377.0));  // per floor, all faces
+    // detailer p1: mechanical / plant floors on the towers (a louvred band with no windows every
+    // 14-23 floors; the FACADE-RELIEF module hangs a real ledge on the same floors)
+    float mechN = 14.0 + floor(hB2 * 10.0);
+    bool mechF = towr && ground > 0.5 && !(type > 2.5 && type < 3.5) && nF > mechN && fl > 3.5 && fl < nF - 3.5
+              && mod(fl + floor(hB * mechN), mechN) < (mega ? 2.0 : 1.0);
 
     // ── wall material ──
     float gr = fcN(vec2(u * 0.31, y * 0.13) + so);
@@ -970,7 +975,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         float vent = inS ? fcBox(sx, -0.3, 0.3, ax) * fcBox(yy, 1.0, 1.4, ay / k) : 0.0;                 // blank wall + louvre
         alb *= 1.0 - 0.5 * vent * (0.5 + 0.5 * step(0.5, fract(yy * 20.0)) * micro);
       }
-    } else if (inFl && inBay) {
+    } else if (inFl && inBay && !mechF) {
       if (type < 0.5) {
         // ── apartments: punched windows with frame, mullion, sill and grime ──
         float ww = towr ? 0.46 + 0.08 * hB : (hB > 0.6 ? 0.78 : 0.62);
@@ -1073,6 +1078,12 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         if (h3 > 0.7) { float bl = 0.2 + 0.6 * h4; shade *= mix(1.0, 0.5, step(1.0 - bl, g.y) * detail); }
       }
     }
+    if (mechF && inFl) {
+      float lvs = mix(0.74, 0.48 + 0.52 * step(0.5, fract(y * 7.0)), micro);
+      vec3 mc = vec3(0.030, 0.032, 0.038) * lvs * (0.8 + 0.4 * fcH(vec2(floor(col / 3.0), fl) + so));
+      mc *= 1.0 - 0.5 * detail * step(mod(col, 3.0), 0.5) * (1.0 - smoothstep(0.03, 0.03 + ax, fx * bw));     // panel joints every third bay
+      alb = mix(alb, mc, bayMask); rough = mix(rough, 0.55, bayMask); metal = mix(metal, 0.5, bayMask);
+    }
     // curtain-wall spandrels and mullions (glass towers): glassy even where there is no vision panel
     if (glassy > 0.0 && inFl) {
       float mull = max(1.0 - smoothstep(0.028, 0.028 + ax, 0.5 * bw - abs(xw)), fcLine(yw - 0.02, 0.03, ay));
@@ -1120,7 +1131,16 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // cold white / blue pinpoints, a warm minority, dimmer; the odd floor flickers off over time.
     if (!slum && vFacWY > 9.0) {
       float keep = step(fcH(cell + 23.9), mix(0.42, 0.22, smoothstep(9.0, 40.0, vFacWY)));
-      if (mega) keep *= smoothstep(0.3, 0.62, fcN(vec2(col * 0.13, fl * 0.21) + so * 1.7)) * (0.35 + 0.65 * step(0.3, fcH(vec2(fl, 3.3) + so)));   // clustered, irregular specks
+      if (mega) {
+        // detailer p1: per-type lit pattern on the colossal towers, gated (on / off) instead of dimmed, so
+        // light gathers in pockets with black gaps between them: apartments in blotchy clusters, offices
+        // in runs along single floors, curtain walls in pockets plus the odd vertical stack
+        float pk = fcN(vec2(col * 0.13, fl * 0.21) + so * 1.7), pk2 = fcN(vec2(col * 0.045, fl * 0.07) + so * 0.9);
+        float dens = smoothstep(0.45, 0.75, pk) * smoothstep(0.28, 0.58, pk2);
+        if (type > 0.5 && type < 1.5) dens = max(dens * 0.45, step(0.8, fcH(vec2(fl, 7.7) + so)) * smoothstep(0.4, 0.62, fcN(vec2(col * 0.07 + fl * 3.1, fl) + so)));
+        else if (type > 3.5) dens = max(dens * 0.75, step(0.88, fcH(vec2(floor(col / 2.0), 5.5) + so)) * smoothstep(0.45, 0.68, fcN(vec2(col, fl * 0.09) + so)) * 0.8);
+        keep = step(fcH(cell + 23.9), 0.035 + 0.9 * dens);
+      }
       keep *= step(0.06, fcH(vec2(fl, floor(uFacTime * 0.07 + h3 * 9.0)) + so));
       lit *= keep;
       float lumL = dot(lc, vec3(0.3, 0.55, 0.15));
@@ -1132,6 +1152,22 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     rough = mix(rough, 0.07 + 0.1 * fcH(cell + 35.1), glassC); metal = mix(metal, 0.0, glassC);
     glow += lc * glassC;
     glow += uFacSky * (0.10 + 0.7 * fres) * pv * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0);   // r4/A: dark unlit glass up the towers (was pale window sprites)
+    // detailer p1: the towers' structure reads faintly where the haze lights them (slab edge on every
+    // floor, every 2nd / 4th bay line), in soft patches, so a tower face is not a pure-black rectangle
+    if (towr && !slum && vFacWY > 9.0 && y > gH && y < yTop) {
+      float nth = mega ? 4.0 : 2.0;
+      float hz = smoothstep(0.32, 0.72, fcN(vec2(u * 0.09, y * 0.035) + so * 0.3));
+      float blk = fcH(floor(vec2(col / (nth * 2.0), fl / (mega ? 9.0 : 5.0))) + so * 0.7);          // glass lots: blocks of panes differ
+      float pier = inBay ? step(mod(col + floor(hB * 4.0), nth), 0.5) : 1.0;                         // every nth bay is a matte pier
+      float sideF = smoothstep(-0.15, 1.0, dot(normalize(vFacNW), vec3(-0.6, 0.0, 0.8)));
+      float farK = 1.0 - smoothstep(140.0, 300.0, dist);
+      vec3 str = vec3(0.0042, 0.0098, 0.0185) * (0.12 + 0.88 * hz) * (0.4 + 0.9 * blk) * (0.3 + 0.7 * sideF);
+      str *= (1.0 - 0.8 * pier) * (1.0 - 0.55 * step(yw, 0.3 * fhh)) * (mechF ? 0.25 : 1.0);
+      float sl = fcLine(yw - 0.03, 0.035, ay);
+      float bl2 = inBay ? (1.0 - smoothstep(0.03, 0.03 + ax, min(fx, 1.0 - fx) * bw)) * step(mod(col + step(0.5, fx) + floor(hB * 4.0), nth), 0.5) : 0.0;
+      str += vec3(0.0055, 0.012, 0.022) * max(sl * 0.75, bl2) * (0.25 + 0.75 * hz) * detail * (0.55 + 1.3 * fres);
+      glow += str * farK * (1.0 - lit * glassC);
+    }
     // contact darkening at the pavement
     alb *= 0.6 + 0.4 * smoothstep(0.0, 0.9, y + (1.0 - ground) * 9.0);
   }
@@ -1141,7 +1177,10 @@ vec4 diffuseColor = vec4( diffuse, opacity );
   // pastel boxes); roofs take less sky fill so the canyon floor, not the roofscape, holds the light
   { float la = dot(alb, vec3(0.3, 0.59, 0.11)); float up = smoothstep(4.0, 14.0, vFacWY);
     alb = mix(alb, vec3(la) * vec3(0.85, 0.95, 1.15), 0.7 * up) * mix(1.0, 0.62, up);
-    if (N.y > 0.5) { alb *= 0.6; amb *= 0.45; } }
+    if (N.y > 0.5) { alb *= 0.6; amb *= 0.45; }
+    // detailer p1: faces turned toward the open haze take a little more fill than the ones turned away,
+    // so a tower has a lit and a shadow side instead of four identical black faces (mean-neutral)
+    else if (abs(N.y) < 0.5) amb *= 0.70 + 0.62 * smoothstep(-0.15, 1.0, dot(normalize(vFacNW), vec3(-0.6, 0.0, 0.8))); }
   glow += alb * amb * 0.42;
   diffuseColor.rgb = alb; facGlow = glow; facRough = rough; facMetal = metal;
 }`;
@@ -1161,7 +1200,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       }
       function apply(mat) {
         mat.onBeforeCompile = patch;
-        mat.customProgramCacheKey = () => 'facadeV3';
+        mat.customProgramCacheKey = () => 'facadeV4';
         return mat;
       }
       function update(t) {
@@ -2914,6 +2953,69 @@ float bldFog() {
       const pyrMat    = new THREE.MeshStandardMaterial({ color: 0x343040, metalness: 0.25, roughness: 0.5, flatShading: true });
       const brassMat  = new THREE.MeshStandardMaterial({ color: 0x7a5426, metalness: 0.9, roughness: 0.3, emissive: 0x0e0500 });
       const steelMat  = new THREE.MeshStandardMaterial({ color: 0x2c2a36, metalness: 0.8, roughness: 0.4 });
+      // ── detailer p1 (roof kits): the rooftop plant boxes and tanks were flat-shaded primitives. Plant
+      // boxes get a framed top with a fan well, louvred sides over a plinth, panel seams and rust at the
+      // foot; tanks get hoop bands, stave seams and streaking. Shader-only, per instance scale aware.
+      const roofKitPatch = (mat, cyl) => {
+        mat.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vRkL; varying vec3 vRkS; varying vec3 vRkN;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vRkS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+#else
+vRkS = vec3(1.0);
+#endif
+vRkL = position * vRkS; vRkN = normal;`);
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', `#include <common>
+varying vec3 vRkL; varying vec3 vRkS; varying vec3 vRkN;
+float rkH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float rkN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rkH(i), rkH(i + vec2(1.0, 0.0)), f.x), mix(rkH(i + vec2(0.0, 1.0)), rkH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+            .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
+{ vec3 an = abs(vRkN); float rkNear = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition));
+  float rkK = 1.0;
+  ${cyl ? `
+  float ang = atan(vRkN.z, vRkN.x);
+  if (an.y < 0.5 && vRkS.x > 0.5) {
+    float hf = fwidth(vRkL.y) + 1e-4;
+    float hoop = 1.0 - smoothstep(0.035, 0.035 + hf, abs(fract(vRkL.y / 0.62 + 0.5) - 0.5) * 0.62);
+    float stave = 1.0 - smoothstep(0.02, 0.06, abs(fract(ang * 14.0 / 6.2832) - 0.5));
+    rkK *= 1.0 - 0.4 * stave * rkNear;
+    rkK = mix(rkK, 1.35, hoop * rkNear);
+    rkK *= 0.72 + 0.5 * rkN(vec2(ang * 3.0, vRkL.y * 0.7));
+    rkK *= 1.0 - 0.4 * smoothstep(0.55, 0.9, rkN(vec2(ang * 11.0, vRkL.y * 0.25)));
+  }
+  rkK *= 0.7;` : `
+  vec3 hs = 0.5 * vRkS;
+  if (an.y > 0.5) {
+    vec2 q = vRkL.xz; vec2 e = hs.xz - abs(q);
+    float m = max(min(hs.x, hs.z), 1e-3);
+    vec2 c = hs.x > hs.z ? vec2(fract(q.x / (2.0 * m) + 0.5) - 0.5, q.y / (2.0 * m)) : vec2(q.x / (2.0 * m), fract(q.y / (2.0 * m) + 0.5) - 0.5);
+    float r = length(c);
+    float well = 1.0 - smoothstep(0.34, 0.37, r), hub = 1.0 - smoothstep(0.07, 0.09, r);
+    float blade = smoothstep(0.35, 0.5, abs(fract(atan(c.y, c.x) * 5.0 / 6.2832 + r * 0.8) - 0.5) * 2.0);
+    rkK *= mix(1.0, mix(0.22 + 0.3 * blade, 0.8, hub), well * rkNear * step(0.5, m));
+    rkK *= mix(0.6, 1.0, smoothstep(0.03, 0.07, min(e.x, e.y)));
+    rkK *= 0.6 + 0.35 * rkN(q * 2.3);
+  } else {
+    float y01 = vRkL.y / max(vRkS.y, 1e-3) + 0.5;
+    float u = an.x > 0.5 ? vRkL.z : vRkL.x;
+    float lf = fwidth(vRkL.y * 9.0);
+    float lou = mix(0.7, 0.4 + 0.6 * smoothstep(0.5 - lf, 0.5 + lf, fract(vRkL.y * 9.0)), rkNear * (1.0 - smoothstep(0.3, 0.8, lf)));
+    if (y01 > 0.22 && y01 < 0.9) rkK *= lou;
+    rkK *= 1.0 - 0.5 * rkNear * (1.0 - smoothstep(0.0, 0.035, abs(fract(u / 1.1) - 0.5) * 1.1));
+    rkK *= 0.75 + 0.4 * rkN(vec2(u * 1.7, vRkL.y * 0.6));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.055, 0.03), rkNear * 0.55 * smoothstep(0.3, 0.0, y01) * rkN(vec2(u * 5.0, 3.0)));
+  }
+  rkK *= 0.62;`}
+  diffuseColor.rgb *= rkK;
+}`);
+        };
+        mat.customProgramCacheKey = () => 'roofKit' + (cyl ? 'C' : 'B');
+      };
+      roofKitPatch(darkMat, false); roofKitPatch(steelMat, true);
       const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x2a2833, metalness: 0.45, roughness: 0.5, emissive: 0x05040a });
 
       // Skyway deck (r1/B): dark wet composite deck, plank joints, standing-water puddles that
@@ -12717,7 +12819,7 @@ ${SPILL_GLSL}`)
 
       const C = {
         kerb: col(0x6a6a70, 0.55), gutter: col(0x101014, 0.6), bollard: col(0x2a2a30), band: col(0xffc060, 0.25),
-        ac: col(0x8f8d86, 0.42), acDk: col(0x2a2a2c), grille: col(0x18181a), iron: col(0x2a2622, 0.8), rust: col(0x5a3020, 0.5),
+        ac: col(0x55565a, 0.42), acDk: col(0x2a2a2c), grille: col(0x18181a), iron: col(0x2a2622, 0.8), rust: col(0x5a3020, 0.5),
         pipe: col(0x3a3d42, 0.7), bag: col(0x0b0d0c), bag2: col(0x151a22), bag3: col(0x1d1a12), vend: col(0x23252c),
         cab: col(0x3a4a42, 0.6), tank: col(0x2d2c30, 0.8), roof: col(0x202024),
         vendC: [col(0x40d8ff, 0.35), col(0xff3a6a, 0.35), col(0xffe0b0, 0.35), col(0x9aff5a, 0.3)],
@@ -13067,7 +13169,10 @@ void main(){
   // in irregular lit pockets instead of a uniform random scatter.
   vec3 R = reflect(-V, n);
   float F = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  float BW = 1.5, FH = 3.6;
+  // detailer p1: four tower skins per seed (0 curtain wall, 1 fin tower, 2 banded ribbon, 3 punched concrete megablock)
+  float arch = floor(fract(seed * 0.618 + 0.13) * 4.0);
+  // (module halved: 1 unit ~ 1.75 m and these towers are only 4-18 units across, so 1.5 x 3.6 panes read as giant windows)
+  float BW = arch < 0.5 ? 0.75 : arch < 1.5 ? 0.6 : arch < 2.5 ? 0.9 : 1.05, FH = 1.8;
   vec2 gq = vec2(u / BW, hy / FH);
   vec2 cid = floor(gq); vec2 f = fract(gq);
   float fw = fwidth(u) + fwidth(hy);
@@ -13135,6 +13240,47 @@ void main(){
   vec3 win = wc * lit * mix(shape, 0.32, far) * bright * 1.15 * flick * (1.0 - roof);
   win += wc * (litF + 0.06) * 0.07 * far * (1.0 - roof);
   col += win;
+  // ── detailer p1: per-archetype relief, drawn over the shared grid (fins / bands / concrete hide the
+  // panes they cover, so the lit pattern above is untouched). Everything is near-black: it only has
+  // to break the flat slab into piers, floors and stained panels, like the reel's towers.
+  if (roof < 0.5) {
+    float gfx = fwidth(gq.x), gfy = fwidth(gq.y);
+    float gn = rh(floor(vec2(u * 0.35, hy * 0.06)) + seed * 3.0);
+    if (arch > 0.5 && arch < 1.5) {
+      // fin tower: a projecting pier every 4th bay, lit on its edge, with a contact shadow beside it
+      float fq = gq.x / 2.0 + 0.5 * fract(seed * 2.3); float ff = fract(fq); float fd = min(ff, 1.0 - ff) * 2.0;
+      float fin = 1.0 - smoothstep(0.22, 0.22 + gfx * 1.5, fd);
+      float edge = (1.0 - smoothstep(0.0, 0.05 + gfx * 1.5, abs(fd - 0.22))) * mid;
+      col *= 1.0 - 0.55 * (1.0 - smoothstep(0.22, 0.9, fd)) * step(ff, 0.5) * (1.0 - fin);
+      col = mix(col, vec3(0.0035, 0.0045, 0.007) * (0.6 + 0.8 * gn), fin * (0.55 + 0.45 * mid));
+      col += vec3(0.014, 0.032, 0.058) * edge * (0.35 + 0.65 * F) * (0.5 + 0.5 * exp(-max(vW.y, 0.0) / 90.0));
+    } else if (arch > 1.5 && arch < 2.5) {
+      // banded ribbon tower: deep matte spandrel band under every ribbon, slab nosing catching the haze
+      float band2 = 1.0 - smoothstep(0.46, 0.46 + gfy * 1.5, f.y);
+      vec3 bc = vec3(0.0055, 0.0065, 0.0085) * (0.55 + 0.9 * rh(vec2(floor(gq.x / 3.0), cid.y) + seed)) * wet;
+      col = mix(col, bc, band2 * (0.5 + 0.5 * mid));
+      float nose = (1.0 - smoothstep(0.0, 0.03 + gfy * 1.5, abs(f.y - 0.46))) * mid;
+      col += vec3(0.012, 0.028, 0.05) * nose * (0.3 + 0.7 * F);
+      col *= 1.0 - 0.4 * mid * (1.0 - smoothstep(0.0, 0.10, f.y - 0.46)) * step(0.46, f.y);          // shadow under the head of the ribbon
+    } else if (arch > 2.5) {
+      // punched concrete megablock: small openings in a stained board-marked wall, balcony slab lines
+      float open = smoothstep(0.2, 0.2 + gfx * 1.5, f.x) * (1.0 - smoothstep(0.8, 0.8 + gfx * 1.5, f.x))
+                 * smoothstep(0.3, 0.3 + gfy * 1.5, f.y) * (1.0 - smoothstep(0.84, 0.84 + gfy * 1.5, f.y));
+      float drip = smoothstep(0.35, 0.9, rh(vec2(floor(u * 3.1), cid.y + seed))) * (1.0 - smoothstep(0.0, 0.3, f.y)) * step(0.2, f.x) * step(f.x, 0.8);
+      vec3 wc2 = vec3(0.0075, 0.008, 0.0095) * (0.55 + 0.75 * gn) * (0.7 + 0.5 * pv) * (1.0 - 0.45 * drip * mid);
+      wc2 += vec3(0.004, 0.011, 0.02) * exp(-max(vW.y, 0.0) / 60.0) * (0.4 + 0.6 * F);
+      float slabL = (1.0 - smoothstep(0.0, 0.03 + gfy * 1.5, abs(f.y - 0.05))) * mid;
+      wc2 += vec3(0.008, 0.016, 0.028) * slabL;
+      col = mix(col, wc2, mix(0.5, 1.0 - open, mid));
+    }
+    // all skins: the faces turned toward the open haze take a faint blue fill (gives the slab a lit and a
+    // shadow side), weathering streaks hang from the crown and every mechanical ledge
+    float sideK = smoothstep(-0.15, 1.0, dot(n, vec3(-0.6, 0.0, 0.8)));
+    col += vec3(0.0040, 0.0105, 0.0200) * sideK * (0.55 + 0.6 * pv) * wet * (0.35 + 0.65 * exp(-max(vW.y, 0.0) / 150.0)) * (1.0 - 0.45 * spandrel * mid);
+    float below = min(H - hy, mf * FH + (1.0 - f.y) * FH);
+    float sk = smoothstep(0.5, 0.92, rh(vec2(floor(u * 1.7), seed * 9.0 + floor((hy + below) * 0.1))));
+    col *= 1.0 - 0.5 * sk * exp(-below / (5.0 + 14.0 * rh(vec2(floor(u * 1.7), seed)))) * (0.4 + 0.6 * mid);
+  }
   // vertical edge LEDs (pixel-width aware so they never vanish or alias), with occasional gaps
   if (vT.z > 0.5 && cyl < 0.5) {
     float w = max(0.07, fwidth(e) * 1.0);
@@ -13273,6 +13419,7 @@ void main(){
         const beacons = new THREE.Points(bg, beaconMat); beacons.name = 'reelBeacons'; beacons.frustumCulled = false; root.add(beacons);
         if (window.__cityLOD && window.__cityLOD.register) for (const o of [mb, mc]) window.__cityLOD.register(o, { cull: 2400 });
         api.stats.towers = towers.length; api.stats.cylTowers = cyl.length; api.stats.beacons = ph.length;
+        api.towersList = towers; api.towersGen = (api.towersGen || 0) + 1;   // detailer p1: facade-relief module reads these
       }
 
       // ── 2. drifting mist banks ────────────────────────────────────────────
@@ -13774,6 +13921,351 @@ void main(){
       return api;
     })();
     // ========== END S2-R3/B REEL MODULE ==========
+    // ========== BEGIN FACADE-RELIEF MODULE (model detailer pass 1: facades) ==========
+    // Real geometry on top of the painted facades, so slabs stop reading as flat boxes at close and
+    // mid range: tower mechanical-floor ledges (on the same floors the tower shader paints its
+    // louvre bands), crown parapets / plant penthouses / masts, and for the street buildings roof
+    // parapet upstands, cornices, shop-front canopy slabs, corner downpipes with brackets and
+    // through-wall AC condensers hung under apartment windows (same bay / floor grid as FACADE).
+    // Two instanced meshes (box, cylinder), one shared unlit-ish shader (near-black, blue rim on
+    // upward faces, street bounce low down, the towers' fog-ceiling dissolve), registered with
+    // __cityLOD as size-culled props.  API: window.__cityFacadeRelief = { stats, rebuild() }
+    window.__cityFacadeRelief = (() => {
+      const api = { stats: {} };
+      const root = new THREE.Group(); root.name = 'facadeRelief'; scene.add(root);
+      const uT = { value: 0 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uSkyC: FACADE.uniforms.uSky }), fog: true,
+        vertexShader: `
+attribute vec4 aRC;           // albedo rgb, kind (0 plain, 1 louvred plant, 2 ribbed metal, 3 glossy top, 4 balcony)
+varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec3 vL; varying vec3 vS;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vW = wp.xyz; vC = aRC; vL = position;
+  vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; uniform vec3 uSkyC;
+varying vec3 vW; varying vec3 vN; varying vec4 vC; varying vec3 vL; varying vec3 vS;
+#include <fog_pars_fragment>
+float rh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rh(i), rh(i + vec2(1.0, 0.0)), f.x), mix(rh(i + vec2(0.0, 1.0)), rh(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main(){
+  vec3 n = normalize(vN);
+  vec3 Vv = cameraPosition - vW; float dist = length(Vv); vec3 V = Vv / dist;
+  float up = max(n.y, 0.0), kind = floor(vC.a + 0.5);
+  float near = 1.0 - smoothstep(30.0, 90.0, dist);
+  vec3 alb = vC.rgb;
+  // weathering: blotchy tone, vertical dirt runs on the sides, rust creeping up from the lower edge
+  vec2 sp = abs(n.x) > 0.5 ? vW.zy : abs(n.z) > 0.5 ? vW.xy : vW.xz;
+  alb *= 0.7 + 0.6 * vn(sp * 1.3 + vC.r * 40.0);
+  if (up < 0.5) alb *= 1.0 - 0.35 * near * smoothstep(0.55, 0.9, vn(vec2(sp.x * 9.0, sp.y * 0.6)));
+  float ly = (vL.y + 0.5) * vS.y;
+  if (kind > 0.5 && kind < 1.5) {                                   // plant penthouse: louvre blades + panel joints
+    float lf = fwidth(vW.y * 2.2);
+    float lou = mix(0.7, 0.42 + 0.58 * smoothstep(0.5 - lf, 0.5 + lf, fract(vW.y * 2.2)), 1.0 - smoothstep(0.25, 0.8, lf));
+    float pj = smoothstep(0.03, 0.06, abs(fract(sp.x / 2.4) - 0.5) * 2.4 - 0.0) ;
+    alb *= up > 0.5 ? 1.0 : lou * (0.45 + 0.55 * pj) * step(0.35, ly) + step(ly, 0.35) * 0.8;
+  } else if (kind > 1.5 && kind < 2.5) {                            // condenser / ribbed metal: fan grille + fins
+    if (up < 0.5) { vec2 q = vec2(fract(sp.x * 7.0), fract(sp.y * 16.0));
+      alb *= mix(1.0, 0.55 + 0.45 * step(0.4, q.y), near);
+      vec2 c = (abs(n.x) > 0.5 ? vL.zy : vL.xy); float rr = length(c * vec2(vS.x > vS.z ? vS.x : vS.z, vS.y)) / max(vS.y, 1e-3);
+      alb *= 1.0 - 0.6 * near * (1.0 - smoothstep(0.30, 0.36, rr)) * (0.5 + 0.5 * step(0.5, fract(rr * 14.0))); }
+    alb = mix(alb, vec3(0.11, 0.05, 0.025), near * 0.5 * smoothstep(0.45, 0.05, ly / max(vS.y, 1e-3)) * vn(sp * 6.0));
+  } else if (kind > 3.5) {                                          // balcony: slab edge, slatted balustrade, top rail
+    if (abs(n.y) < 0.5) { float band = step(0.08, ly) * step(ly, vS.y - 0.07);
+      float sw = fwidth(sp.x * 8.0);
+      float slat = smoothstep(0.3 + sw, 0.3 - sw, abs(fract(sp.x * 8.0) - 0.5));
+      alb *= mix(1.0, mix(0.62, mix(0.1, 1.0, slat), near), band);
+      alb *= 1.0 - 0.3 * (1.0 - band) * step(ly, 0.08) * vn(vec2(sp.x * 5.0, 1.0)); }
+    else if (n.y > 0.5) alb *= 0.35;                                // looking down into the balcony well
+  }
+  float bounce = exp(-max(vW.y, 0.0) / 16.0);
+  float sideK = smoothstep(-0.15, 1.0, dot(n, vec3(-0.6, 0.0, 0.8)));
+  vec3 Lg = vec3(0.030, 0.050, 0.085) * (0.35 + 0.65 * sideK)             // sky / haze fill
+          + vec3(0.050, 0.120, 0.215) * up * (0.5 + 0.5 * exp(-max(vW.y, 0.0) / 140.0))   // wet tops catch the blue rim
+          + vec3(0.055, 0.135, 0.250) * bounce * (1.0 - 0.6 * up);         // cyan street bounce
+  if (n.y < -0.5) Lg = vec3(0.012, 0.03, 0.055) * bounce + vec3(0.004, 0.006, 0.01);
+  // sunset preset: the sky is no longer near-black, so the relief takes the sky colour like the walls do
+  { float day = smoothstep(0.02, 0.12, dot(uSkyC, vec3(0.3, 0.55, 0.15)));
+    Lg = mix(Lg, uSkyC * (0.45 + 0.5 * sideK + 0.8 * up) * (n.y < -0.5 ? 0.4 : 1.0), day); }
+  vec3 col = alb * Lg;
+  float F = pow(1.0 - max(dot(n, V), 0.0), 4.0);
+  col += vec3(0.005, 0.012, 0.022) * F * (0.25 + up + (kind > 2.5 && kind < 3.5 ? 1.5 : 0.0)) * (0.4 + 0.6 * exp(-max(vW.y, 0.0) / 120.0));
+  // the towers' drifting fog ceiling (same function as the tower skin, so ledges dissolve with their tower)
+  { vec2 fq = vW.xz * 0.012 + vec2(uTime * 0.02, -uTime * 0.008) + vW.y * 0.01;
+    vec2 fi = floor(fq), ff = fract(fq); ff = ff * ff * (3.0 - 2.0 * ff);
+    float fnz = mix(mix(rh(fi), rh(fi + vec2(1.0, 0.0)), ff.x), mix(rh(fi + vec2(0.0, 1.0)), rh(fi + vec2(1.0, 1.0)), ff.x), ff.y);
+    float ceilK = smoothstep(95.0 + 50.0 * fnz, 290.0, vW.y) * (0.55 + 0.45 * fnz);
+    col = mix(col, vec3(0.012, 0.04, 0.075) * (0.8 + 0.5 * fnz), clamp(ceilK, 0.0, 0.88)); }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      mat.extensions = { derivatives: true };
+      const boxG = new THREE.BoxGeometry(1, 1, 1);
+      const cylG = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1);
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const fr = (x) => x - Math.floor(x);
+      // FACADE's GLSL hash in JS (float32 steps), to land on the same bay / floor grid as the shader
+      const f32 = Math.fround;
+      const fcH = (x, y) => { let a = fr(f32(x * 0.1031)), b = fr(f32(y * 0.1031)), c = a; const d = f32(a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33)); a += d; b += d; c += d; return fr(f32((a + b) * c)); };
+      const C = { conc: [0.20, 0.20, 0.21], dark: [0.10, 0.105, 0.115], steel: [0.16, 0.17, 0.19], ac: [0.20, 0.21, 0.22], rust: [0.22, 0.12, 0.07], pipe: [0.12, 0.13, 0.14] };
+      let meshes = [];
+      function build(towers) {
+        for (const m of meshes) { root.remove(m); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(m); m.geometry.dispose(); if (m.dispose) m.dispose(); }
+        meshes = [];
+        const B = { m: [], c: [] }, Y = { m: [], c: [] };
+        // small near-range detail (condensers, downpipes, roof clutter) goes into a 3 x 3 grid of cell
+        // batches that are only drawn within ~110 units of the camera (tier-scaled), see update()
+        const SC = new Map();
+        const sm = (x, z) => { const k = Math.min(2, Math.max(0, Math.floor((x + 260) / 174))) * 3 + Math.min(2, Math.max(0, Math.floor((z + 260) / 174)));
+          let L = SC.get(k); if (!L) SC.set(k, L = { m: [], c: [], x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y1: 0 });
+          return L; };
+        const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3(0, 1, 0);
+        const put = (L, x, y, z, sx, sy, sz, col, kind, ry) => {
+          Q.setFromAxisAngle(AX, ry || 0); M.compose(P.set(x, y, z), Q, S.set(sx, sy, sz));
+          for (let i = 0; i < 16; i++) L.m.push(M.elements[i]);
+          L.c.push(col[0], col[1], col[2], kind || 0);
+          if (L.x0 !== undefined) { L.x0 = Math.min(L.x0, x); L.x1 = Math.max(L.x1, x); L.z0 = Math.min(L.z0, z); L.z1 = Math.max(L.z1, z); L.y1 = Math.max(L.y1, y + sy); }
+        };
+        const st = { ledges: 0, crowns: 0, masts: 0, parapets: 0, canopies: 0, pipes: 0, ac: 0 };
+        // ── colossal towers ──
+        const towerAt = new Set();
+        for (const t of towers || []) {
+          towerAt.add(Math.round(t.x * 4) + ':' + Math.round(t.z * 4));
+          const H = t.top - t.y, seed = Math.round(t.seed * 8) / 8;
+          const mechN = 9 + Math.floor(fr(f32(seed * 3.71)) * 7), off = Math.floor(fr(f32(seed * 1.9)) * mechN);
+          const R = Math.min(t.w, t.d);
+          const r1 = hh(t.x, t.z, 21), r2 = hh(t.x, t.z, 22), r3 = hh(t.x, t.z, 23);
+          for (let cy = 0; cy * 1.8 < H - 6; cy++) {
+            if ((cy + off) % mechN !== 0 || cy * 1.8 < 8) continue;
+            const y = t.y + (cy + 1) * 1.8 - 0.06;
+            if (t.cyl) put(Y, t.x, y, t.z, R + 0.45, 0.16, R + 0.45, C.conc, 3);
+            else { put(B, t.x, y, t.z, t.w + 0.45, 0.16, t.d + 0.45, C.conc, 3);
+              put(B, t.x, y - 1.7, t.z, t.w + 0.24, 0.09, t.d + 0.24, C.dark, 0); }                       // sill of the louvre band
+            st.ledges++;
+          }
+          // crown: parapet upstand, set-back plant penthouse, condensers, masts with cross-arms
+          // (sizes follow the tower's width: these towers are 4-18 units across)
+          const ty = t.top, k = THREE.MathUtils.clamp(R / 12, 0.35, 1);
+          if (t.cyl) {
+            put(Y, t.x, ty + 0.25, t.z, R + 0.2, 0.5, R + 0.2, C.dark, 0);
+            put(Y, t.x, ty + (1.6 + 1.6 * r1) * k, t.z, R * 0.62, (3.2 + 3.2 * r1) * k, R * 0.62, C.dark, 1);
+            put(Y, t.x, ty + (3.3 + 3.2 * r1) * k, t.z, R * 0.66, 0.16, R * 0.66, C.conc, 3);
+            if (r2 > 0.4) { const mh = (8 + 10 * r3) * k; put(B, t.x + R * 0.12, ty + (3.3 + 3.2 * r1) * k + mh / 2, t.z, 0.16, mh, 0.16, C.steel, 0); st.masts++; }
+          } else {
+            const th = 0.22, ph = 0.55;
+            put(B, t.x, ty + ph / 2, t.z - t.d / 2 + th / 2, t.w, ph, th, C.conc, 0); put(B, t.x, ty + ph / 2, t.z + t.d / 2 - th / 2, t.w, ph, th, C.conc, 0);
+            put(B, t.x - t.w / 2 + th / 2, ty + ph / 2, t.z, th, ph, t.d, C.conc, 0); put(B, t.x + t.w / 2 - th / 2, ty + ph / 2, t.z, th, ph, t.d, C.conc, 0);
+            const pw = t.w * (0.42 + 0.2 * r1), pd = t.d * (0.42 + 0.2 * r2), pH = (3.0 + 3.5 * r3) * k;
+            const px = t.x + (r2 - 0.5) * Math.max(t.w - pw - 1, 0) * 0.7, pz = t.z + (r1 - 0.5) * Math.max(t.d - pd - 1, 0) * 0.7;
+            put(B, px, ty + pH / 2, pz, pw, pH, pd, C.dark, 1);
+            put(B, px, ty + pH + 0.07, pz, pw + 0.3, 0.14, pd + 0.3, C.conc, 3);
+            const nA = 2 + Math.floor(r1 * 4);
+            for (let j = 0; j < nA; j++) {
+              const a = hh(t.x + j, t.z, 31), b = hh(t.x, t.z + j, 32);
+              const x = t.x + (a - 0.5) * (t.w - 1.2), z = t.z + (b - 0.5) * (t.d - 1.2);
+              if (Math.abs(x - px) < pw / 2 + 0.6 * k && Math.abs(z - pz) < pd / 2 + 0.6 * k) continue;
+              put(B, x, ty + 0.4 * k, z, (1.1 + 0.5 * a) * k, 0.8 * k, (0.7 + 0.5 * b) * k, C.ac, 2, a > 0.5 ? 0 : Math.PI / 2);
+            }
+            if (r3 > 0.3) { const mh = (7 + 11 * r2) * k, mx = px + (r1 - 0.5) * pw * 0.6, mz = pz + (r2 - 0.5) * pd * 0.6;
+              put(B, mx, ty + pH + mh / 2, mz, 0.16, mh, 0.16, C.steel, 0);
+              for (let j = 1; j <= 3; j++) put(B, mx, ty + pH + mh * (0.35 + 0.2 * j), mz, (2.2 - 0.5 * j) * k, 0.07, 0.07, C.steel, 0, j * 1.1);
+              st.masts++; }
+          }
+          st.crowns++;
+        }
+        // ── street buildings (FACADE boxes) ──
+        // some named shots / overlook cameras sit INSIDE a building box (back faces are culled, so they
+        // look out through it): those buildings get no full-footprint slabs, which would roof the camera in
+        const camPts = (window.__cityShots || []).map((v) => v.pos).filter(Boolean);
+        const camIn = (x, z, w, d, H) => camPts.some((c) => Math.abs(c[0] - x) < w / 2 + 1.5 && Math.abs(c[2] - z) < d / 2 + 1.5 && c[1] < H + 3);
+        const env = window.__cityscapeEnv, slum = env && env.slum;
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.visible || o.material !== BUILDING_MATERIAL || !o.geometry || !o.geometry.parameters || o.userData.r2SlumHidden || o.userData.facType === undefined) continue;
+          const p = o.geometry.parameters; if (p.width === undefined) continue;
+          const H = p.height * o.scale.y, w = p.width * o.scale.x, d = p.depth * o.scale.z, x = o.position.x, z = o.position.z;
+          if (o.position.y - H / 2 > 1 || H < 4 || w < 3 || d < 3) continue;
+          let type = o.userData.facType; const seed = o.userData.facSeed;
+          if (slum && H < 9.5 && Math.hypot(x - slum.x, z - slum.z) < slum.r) continue;                 // shacks: env module owns them
+          const hasTower = towerAt.has(Math.round(x * 4) + ':' + Math.round(z * 4));
+          const cin = camIn(x, z, w, d, H);
+          const r1 = hh(x, z, 41), r2 = hh(x, z, 42);
+          const top = type === 0 ? 0.65 : type === 1 ? 0.9 : type === 2 ? 0.95 : 0.75;
+          const wallC = type === 2 ? C.rust : type === 0 ? C.conc : C.dark;
+          // roof parapet upstand (four thin walls) + coping overhang
+          if (!hasTower) { const th = 0.16, ph = 0.34;
+            put(B, x, H + ph / 2, z - d / 2 + th / 2, w, ph, th, wallC, 0); put(B, x, H + ph / 2, z + d / 2 - th / 2, w, ph, th, wallC, 0);
+            put(B, x - w / 2 + th / 2, H + ph / 2, z, th, ph, d - 2 * th, wallC, 0); put(B, x + w / 2 - th / 2, H + ph / 2, z, th, ph, d - 2 * th, wallC, 0);
+            st.parapets++; }
+          // cornice at the painted cornice line, canopy / fascia slab over the shop fronts
+          if (!cin) put(B, x, H - top + 0.09, z, w + 0.26, 0.11, d + 0.26, wallC, 3);
+          if (r1 < 0.7 && !cin) { put(B, x, 2.23, z, w + 0.36 + 0.3 * r2, 0.12, d + 0.36 + 0.3 * r2, type === 4 ? C.steel : wallC, 3); st.canopies++; }
+          if (H > 30) {
+            // FACADE towers: ledges on the shader's mechanical floors, corner piers (masonry) or
+            // projecting mullion fins on every fifth bay line (ribbon / curtain wall)
+            const mega = H > 38, hB = fcH(f32(seed * 517.3), 3.7), hB2 = fcH(f32(seed * 211.9), 9.1);
+            const fh = (type === 0 ? 1.55 : type === 2 ? 2.3 : 1.6) * (mega ? 0.55 : 1);
+            const avail = H - 2.3 - top, nF = Math.max(Math.floor(avail / fh), 0); if (nF < 1) continue;
+            const fhh = Math.min(avail / nF, fh * 1.3), mechN = 14 + Math.floor(hB2 * 10), offs = Math.floor(hB * mechN), mechW = mega ? 2 : 1;
+            if (nF > mechN && !cin) for (let fl = 4; fl < nF - 3.5; fl++) {
+              const mm = (fl + offs) % mechN;
+              if (mm === mechW - 1 && fl - (mechW - 1) >= 4) { put(B, x, 2.3 + (fl + 1) * fhh + 0.02, z, w + 0.4, 0.13, d + 0.4, wallC, 3); st.ledges++; }
+            }
+            const yT = 2.3 + nF * fhh;
+            if (type === 0 || type === 2) {
+              for (let c = 0; c < 4; c++) put(B, x + (c & 1 ? 1 : -1) * (w / 2 - 0.08), (H + 0.34 + 2.3) / 2, z + (c & 2 ? 1 : -1) * (d / 2 - 0.08), 0.3, H + 0.34 - 2.3, 0.3, wallC, 0);
+              st.piers = (st.piers || 0) + 4;
+            } else if (r2 < 0.6) {
+              const bay = type === 1 ? (0.62 + 0.2 * hB) * (mega ? 0.5 : 1) : (0.55 + 0.12 * hB) * (mega ? 0.55 : 1), cm = type === 1 ? 0.32 * (mega ? 0.6 : 1) : 0.28;
+              for (let face = 0; face < 4; face++) {
+                const xf = face < 2, fw = xf ? d : w, sgn = face & 1 ? -1 : 1;
+                const nB = Math.max(Math.floor((fw - 2 * cm) / bay), 0); if (nB < 4) continue;
+                const bw = (fw - 2 * cm) / nB;
+                for (let c = 0; c <= nB; c += 5) {
+                  const u = cm + c * bw - fw / 2;
+                  if (xf) put(B, x + sgn * (w / 2 + 0.06), (yT + 2.5) / 2, z - sgn * u, 0.16, yT - 2.5, 0.055, C.steel, 0);
+                  else put(B, x + sgn * u, (yT + 2.5) / 2, z + sgn * (d / 2 + 0.06), 0.055, yT - 2.5, 0.16, C.steel, 0);
+                  st.fins = (st.fins || 0) + 1;
+                }
+              }
+            }
+            continue;
+          }
+          // roof clutter on the low / mid roofs (they were bare tar from the skyway and overlook cameras):
+          // stair bulkhead with a coping and a door, a row of condensers on a plinth, a duct run on
+          // sleepers, vent stacks with caps, a TV mast with cross-arms
+          if (!hasTower && !cin && w > 3.6 && d > 3.6) {
+            const SL = sm(x, z), q = (k) => hh(x + k * 1.3, z - k * 0.7, 50 + k);
+            const inx = (v, m) => x + (v - 0.5) * Math.max(w - 2 * m, 0), inz = (v, m) => z + (v - 0.5) * Math.max(d - 2 * m, 0);
+            const bx = inx(q(1) < 0.5 ? 0.12 : 0.88, 1.2), bz = inz(q(2), 1.4);
+            if (q(3) < 0.75) { put(SL, bx, H + 0.75, bz, 1.25, 1.5, 1.6, wallC, 0); put(SL, bx, H + 1.54, bz, 1.45, 0.08, 1.8, C.conc, 3);
+              put(SL, bx + (q(1) < 0.5 ? 0.635 : -0.635), H + 0.56, bz, 0.03, 1.02, 0.5, C.steel, 2); }
+            const nA = 1 + Math.floor(q(4) * 4.99), alongX = w > d, ax0 = inx(0.5 + (q(5) - 0.5) * 0.5, 1.6), az0 = inz(q(2) < 0.5 ? 0.82 : 0.18, 1.0);
+            for (let i = 0; i < nA; i++) {
+              const cx = alongX ? ax0 + (i - (nA - 1) / 2) * 0.92 : inx(q(1) < 0.5 ? 0.85 : 0.15, 1.0), cz = alongX ? az0 : inz(0.5, 1.6) + (i - (nA - 1) / 2) * 0.92;
+              if (Math.abs(cx - x) > w / 2 - 0.6 || Math.abs(cz - z) > d / 2 - 0.6) continue;
+              put(SL, cx, H + 0.3, cz, 0.72, 0.6, 0.5, C.ac, 2, alongX ? 0 : Math.PI / 2);
+            }
+            if (q(6) < 0.6) { const L = (alongX ? w : d) * (0.35 + 0.3 * q(7)), dx = inx(0.5, 1), dz = inz(0.5 + (q(8) - 0.5) * 0.4, 1.2);
+              put(SL, dx, H + 0.34, dz, alongX ? L : 0.3, 0.22, alongX ? 0.3 : L, C.steel, 0);
+              for (const f of [-0.3, 0.3]) put(SL, dx + (alongX ? f * L : 0), H + 0.12, dz + (alongX ? 0 : f * L), 0.1, 0.24, 0.1, C.dark, 0);
+              put(SL, dx + (alongX ? L / 2 : 0), H + 0.42, dz + (alongX ? 0 : L / 2), 0.42, 0.5, 0.42, C.ac, 2); }
+            for (let i = 0; i < 3; i++) { if (q(9 + i) < 0.4) continue; const vx = inx(q(12 + i), 0.9), vz = inz(q(15 + i), 0.9);
+              put(SL, vx, H + 0.3, vz, 0.13, 0.6, 0.13, C.pipe, 0, 0.785); }
+            if (q(18) < 0.35) { const mx = inx(q(19), 1), mz = inz(q(20), 1), mh = 2.2 + 2.5 * q(21);
+              put(SL, mx, H + mh / 2, mz, 0.05, mh, 0.05, C.steel, 0);
+              for (let j = 0; j < 3; j++) put(SL, mx, H + mh * (0.62 + 0.14 * j), mz, 0.9 - 0.2 * j, 0.03, 0.03, C.steel, 0, q(22));
+              st.masts++; }
+            st.roofKits = (st.roofKits || 0) + 1;
+          }
+          // corner downpipes with wall brackets (inside the windowless corner pier)
+          if (type === 0 || type === 2) {
+            for (let k = 0; k < 4; k++) {
+              if (hh(x + k, z, 43) > 0.45) continue;
+              const sx = k & 1 ? 1 : -1, sz = k & 2 ? 1 : -1, onX = hh(x, z + k, 44) > 0.5;
+              const px = x + sx * (w / 2 + (onX ? 0.07 : -0.17)), pz = z + sz * (d / 2 + (onX ? -0.17 : 0.07));
+              const SL = sm(x, z);
+              put(SL, px, (H - 0.2) / 2 + 0.1, pz, 0.075, H - 0.4, 0.075, C.pipe, 0, 0.785);
+              for (let y = 1.4; y < Math.min(H - 0.6, 9); y += 5.4) put(SL, px, y, pz, 0.15, 0.05, 0.15, C.pipe, 0);
+              put(SL, px, H - 0.32, pz, 0.2, 0.22, 0.2, C.pipe, 0);                                      // hopper head
+              st.pipes++;
+            }
+          }
+          // low / mid-rise ribbon and curtain-wall blocks: projecting mullion fins on every other bay line
+          if ((type === 1 || type === 4) && H > 7.5 && r2 < 0.65) {
+            const hB = fcH(f32(seed * 517.3), 3.7);
+            const fh = type === 1 ? 1.9 : 1.85, bay = type === 1 ? 0.95 + 0.3 * hB : 0.75 + 0.2 * hB, cm = type === 1 ? 0.32 : 0.28, gH = 2.3;
+            const avail = H - gH - top, nF = Math.max(Math.floor(avail / fh), 0);
+            if (nF >= 2) { const yT = gH + nF * Math.min(avail / nF, fh * 1.3);
+              for (let face = 0; face < 4; face++) {
+                const xf = face < 2, fw = xf ? d : w, sgn = face & 1 ? -1 : 1;
+                const nB = Math.max(Math.floor((fw - 2 * cm) / bay), 0); if (nB < 2) continue;
+                const bw = (fw - 2 * cm) / nB;
+                for (let c = 0; c <= nB; c += 2) {
+                  const u = cm + c * bw - fw / 2;
+                  if (xf) put(sm(x, z), x + sgn * (w / 2 + 0.05), (yT + 2.4) / 2, z - sgn * u, 0.13, yT - 2.4, 0.05, C.steel, 0);
+                  else put(sm(x, z), x + sgn * u, (yT + 2.4) / 2, z + sgn * (d / 2 + 0.05), 0.05, yT - 2.4, 0.13, C.steel, 0);
+                  st.fins = (st.fins || 0) + 1;
+                }
+              } }
+          }
+          // AC condensers under apartment windows, on FACADE's own bay / floor grid (type 0, non-tower)
+          if (type === 0) {
+            const hB = fcH(f32(seed * 517.3), 3.7);
+            const fh = 1.8, bay = 1.10 + 0.25 * hB, cm = 0.5, gH = Math.min(2.3, Math.max(H - 0.5, 0));
+            const avail = H - gH - top, nF = Math.max(Math.floor(avail / fh), 0); if (nF < 1) continue;
+            const fhh = Math.min(avail / nF, fh * 1.3), ww = hB > 0.6 ? 0.78 : 0.62;
+            for (let face = 0; face < 4; face++) {
+              const xf = face < 2, fw = xf ? d : w, sgn = face & 1 ? -1 : 1;
+              const nB = Math.max(Math.floor((fw - 2 * cm) / bay), 0); if (nB < 1) continue;
+              const bw = (fw - 2 * cm) / nB;
+              // one stack of solid-fronted balconies on some faces (same bay, every floor)
+              const bc = hh(x + face * 3.7, z - face * 1.9, 47) < 0.42 ? Math.floor(hh(x - face * 2.1, z + face * 4.3, 48) * nB * 0.999) : -1;
+              if (bc >= 0) { const bu = cm + (bc + 0.5) * bw - fw / 2, bl = Math.min(bw - 0.08, ww + 0.34), SL = sm(x, z);
+                for (let fl = 1; fl < Math.min(nF, 10); fl++) {
+                  const y = gH + fl * fhh + 0.27;
+                  if (xf) { put(SL, x + sgn * (w / 2 + 0.19), y, z - sgn * bu, 0.38, 0.6, bl, C.conc, 4); }
+                  else { put(SL, x + sgn * bu, y, z + sgn * (d / 2 + 0.19), bl, 0.6, 0.38, C.conc, 4); }
+                  st.balconies = (st.balconies || 0) + 1;
+                } }
+              for (let fl = 0; fl < Math.min(nF, 12); fl++) for (let col = 0; col < nB; col++) {
+                if (col === bc || hh(x + col * 1.7 + face * 9.1, z + fl * 2.3, 45) > 0.13) continue;
+                const u = cm + (col + 0.5) * bw + (hh(col, fl, 46) > 0.5 ? 1 : -1) * (ww * 0.5 - 0.2) - fw / 2;
+                const y = gH + fl * fhh + 0.27;
+                // FACADE: u runs along -z*sign on x faces, +x*sign on z faces
+                if (xf) put(sm(x, z), x + sgn * (w / 2 + 0.11), y, z - sgn * u, 0.22, 0.26, 0.4, C.ac, 2);
+                else put(sm(x, z), x + sgn * u, y, z + sgn * (d / 2 + 0.11), 0.4, 0.26, 0.22, C.ac, 2);
+                st.ac++;
+              }
+            }
+          }
+        }
+        const mk = (geo, L, name) => {
+          const n = L.c.length / 4; if (!n) return null;
+          const g = geo.clone(); g.setAttribute('aRC', new THREE.InstancedBufferAttribute(new Float32Array(L.c), 4));
+          const m = new THREE.InstancedMesh(g, mat, n); m.name = name;
+          m.instanceMatrix.array.set(L.m); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.matrixAutoUpdate = false;
+          root.add(m); meshes.push(m);
+          if (window.__cityLOD && window.__cityLOD.registerInstanced) { window.__cityLOD.registerInstanced(m, { kind: 'prop', pxMul: 0.8, cell: 110 }); if (m.userData.lodPolicy) m.userData.lodPolicy.budget = 1; }
+          return m;
+        };
+        mk(boxG, B, 'facReliefBox'); mk(cylG, Y, 'facReliefCyl');
+        cells = []; let nSmall = 0;
+        for (const L of SC.values()) {
+          const n = L.c.length / 4; if (!n) continue; nSmall += n;
+          const g = boxG.clone(); g.setAttribute('aRC', new THREE.InstancedBufferAttribute(new Float32Array(L.c), 4));
+          const m = new THREE.InstancedMesh(g, mat, n); m.name = 'facReliefSmall';
+          m.instanceMatrix.array.set(L.m); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.userData.lodSkip = true;
+          root.add(m); meshes.push(m);
+          cells.push({ m, box: new THREE.Box3(new THREE.Vector3(L.x0 - 1, 0, L.z0 - 1), new THREE.Vector3(L.x1 + 1, L.y1 + 1, L.z1 + 1)) });
+        }
+        st.small = nSmall; st.smallCells = cells.length;
+        api.stats = Object.assign(st, { boxes: B.c.length / 4, cyls: Y.c.length / 4, tris: B.c.length / 4 * 12 + Y.c.length / 4 * 80 });
+      }
+      let gen = -1, cells = [];
+      api.root = root;
+      api.rebuild = () => { const rb = window.__cityReelB; try { build(rb && rb.towersList); } catch (e) { console.warn('[facadeRelief] build', e); } };
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t;
+        const rb = window.__cityReelB;
+        if (rb && rb.towersGen !== undefined && rb.towersGen !== gen) { gen = rb.towersGen; api.rebuild(); }
+        // near-range cells: on within 110 units (scaled by the LOD tier), off beyond (10% hysteresis)
+        const lod = window.__cityLOD, lim = 110 * (lod && lod.settings && lod.settings.dist ? lod.settings.dist : 1), on = !lod || lod.enabled !== false;
+        for (const c of cells) { const dd = c.box.distanceToPoint(camera.position); c.m.visible = !on || dd < (c.m.visible ? lim * 1.1 : lim); }
+      });
+      return api;
+    })();
+    // ========== END FACADE-RELIEF MODULE ==========
     // ========== BEGIN S2-R4/B STREET-GLOW MODULE ==========
     // Season-2 round-4 fixer B (street / skyway / slum vs the owner's reel):
     //   * Street traffic river: every straight street run (read from the life-districts road mesh)
