@@ -23694,10 +23694,10 @@ void main() {
         // candidate faces: tall towers, wide face, open air in front of it
         const faces = [];
         for (const b of B) {
-          if (b.h < 52 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
+          if (b.h < 46 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
           for (let k = 0; k < 4; k++) {
             const n = NRM[k], fw = n[0] ? b.d : b.w, off = n[0] ? b.w / 2 : b.d / 2;
-            if (fw < 10) continue;
+            if (fw < 9) continue;
             const fx = b.x + n[0] * off, fz = b.z + n[1] * off;
             const yMid = Math.min(b.top - 14, 150);
             // clearance: no building rising into the 45 m in front of the face at screen height
@@ -23710,19 +23710,21 @@ void main() {
               if (dx + half < 0 || lat > fw / 2 + latHalf) continue;
               clr = Math.min(clr, Math.max(0, dx - half));
             }
-            if (clr < 12) continue;
+            if (clr < 6) continue;
             let vis = 0;
             for (const c of cams) { const dx = c[0] - fx, dz = c[2] - fz, l = Math.hypot(dx, dz) || 1; const dt = (dx * n[0] + dz * n[1]) / l; if (dt > 0.25) vis += dt * (l < 420 ? 1 : 0.5); }
-            faces.push({ b, n, fw, fx, fz, clr, vis, score: vis * 1.2 + clr / 45 + Math.min(fw, 40) / 40 + Math.min(b.h, 160) / 160 });
+            faces.push({ b, n, fw, fx, fz, clr, vis, low: clr < 12 || b.h < 52 || fw < 10, score: vis * 1.2 + clr / 45 + Math.min(fw, 40) / 40 + Math.min(b.h, 160) / 160 });
           }
         }
         faces.sort((a, c) => c.score - a.score);
         const screens = [], signs = [], used = [];
         const far = (f, r) => used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > r);
         for (const f of faces) {
-          if (screens.length >= 12) break;   // S3R4/A: was 6 (the wides had no big light source in frame)
-          const xs = screens.length >= 6;   // S3R4/A: screens 7-12 accept smaller faces (more lit elements at mid-distance)
+          if (screens.length >= 6) break;   // S3R4/A: was 6 (the wides had no big light source in frame)
+          if (f.low) continue;
+          const xs = false;
           if (f.fw < (xs ? 11 : 13) || f.b.h < (xs ? 60 : 85) || f.clr < (xs ? 12 : 18) || !far(f, xs ? 42 : 55)) continue;
+          if (xs && f.n[1] < 0.5) continue;   // the extra screens face south: both wide cameras (SE corner, SW telephoto) see them
           // the city's towers are slim (13-19 m faces): the screen spans the whole face; every other one is a tall portrait wall
           const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)), h = Math.min(w * (screens.length % 2 ? 1.9 : 0.62), f.b.h * 0.3);
           const y = Math.max(52, Math.min(f.b.top - h / 2 - 12, 150 - 40 * hs(f.fz, f.fx)));
@@ -23734,6 +23736,43 @@ void main() {
             const wi = (screens.length - 1) % 3, nG = [...WORDS[wi]].length, gs = Math.min((f.fw - 0.5) / (nG + 0.7), 6.5, (f.b.top - (y + h / 2) - 2) / 2);
             signs.push({ f, row: wi, n: nG, vert: 0, gs, y: y + h / 2 + gs * 1.05, lat: 0, c: [0.62, 0.95, 1.0], seed: hs(f.fz, 3.3) });
           }
+        }
+        // S3R4/A: 6 more screens chosen by LINE OF SIGHT from the wide cameras (SE corner, SW telephoto, avenue look-down):
+        // the first six sit deep in the north canyons and no wide saw a large lit element (reel full-01: 2-3 big screens)
+        {
+          const WC = [[250, 175, 250], [-220, 140, 220], [-140, 120, 114]];
+          const sees = (f, y, c) => {
+            const ox = f.fx + f.n[0], oz = f.fz + f.n[1], dx = c[0] - ox, dz = c[2] - oz, l = Math.hypot(dx, dz) || 1;
+            if ((dx * f.n[0] + dz * f.n[1]) / l < 0.3) return false;
+            for (const o of B) {
+              if (o === f.b || o.top < y + 2) continue;
+              let t0 = 0, t1 = 1;
+              for (const [p, d, c0, hf] of [[ox, dx, o.x, o.w / 2], [oz, dz, o.z, o.d / 2]]) {
+                if (Math.abs(d) < 1e-6) { if (Math.abs(p - c0) > hf) { t0 = 2; break; } continue; }
+                let a = (c0 - hf - p) / d, b = (c0 + hf - p) / d; if (a > b) { const s = a; a = b; b = s; }
+                t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+              }
+              if (t0 < t1 && y + (c[1] - y) * t0 < o.top) return false;
+            }
+            return true;
+          };
+          const ex = [];
+          for (const f of faces) {
+            if (f.used || f.fw < 9 || f.b.h < 46) continue;
+            const w = Math.min(f.fw - 0.8, 26), h = Math.min(w * (ex.length % 2 ? 1.7 : 0.62), f.b.h * 0.35), y = f.b.top - h / 2 - 5 - 10 * hs(f.fx, f.fz + 3);
+            if (y - h / 2 < 30) continue;
+            let v = 0; for (const c of WC) if (sees(f, y, c)) v++;
+            if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + f.b.h / 200 });
+          }
+          ex.sort((a, c) => c.sc - a.sc);
+          let nx = 0;
+          for (const e of ex) {
+            if (nx >= 6) break;
+            if (!far(e.f, 44)) continue;
+            used.push(e.f); e.f.used = true; nx++;
+            screens.push({ f: e.f, w: e.w, h: e.h, y: e.y, seed: hs(e.f.fx * 1.9, e.f.fz * 0.7) });
+          }
+          api.stats.wideScreens = nx;
         }
         // giant screens on the megatower wall around the city (30-46 m: the towers there are wide enough), facing
         // the centre; from inside the city they are the big soft rectangles of light dissolving in the haze
@@ -23765,6 +23804,7 @@ void main() {
         let nH = 0, nV = 0;
         for (const f of faces) {
           if (nH + nV >= 6) break;
+          if (f.low) continue;
           if (f.used || !far(f, 26) || f.vis < 0.3) continue;
           const wantV = nV < 8 && (f.fw < 22 || nH >= 3);
           if (!wantV && (nH >= 3 || f.fw < 22)) continue;
