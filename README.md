@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.76)
+## Current State (v0.77)
+
+Model detail pass: street kit (new STREET-KIT block, window.__cityStreetKit: shared merged geometry for lamp, trunk, crown, lantern, bench):
+- Street lamps (about 1,000 instances): cast plinth, tapered post, swept tubular arm with tie strut and a lofted cobra-head housing over a lens tray, still 94 triangles each.
+- Park: lamps get a plinth, collared post and lathe-turned post-top lantern; trees get flared S-bent trunks with forking limbs and noise-displaced crowns with a brighter leaf albedo that catches lamp light (placement unchanged); hedge clumps are lumpy; benches are slatted with raked backs, cast side frames and armrests.
+- Platform-deck benches use the same kit bench as one instanced batch (spBenches) with a prop LOD policy.
+- Vending machines get a top cap, side bezels, a payment column with a lit slot and red indicator, a dispensing-tray recess and a kick plate.
+
+## Previous State (v0.76)
 
 Season 3 round 3 fixers merged (grade, light-shaped fog, depth of field, rain on glass, interior kits):
 - Grade: the four stacked composite grade stages are one stage. Warm hues skip the desaturation and cyan tint, so the amber avenue reads amber. Deeper toe, less cobalt in deep shadows, half the blue floor. Tunable through uGr.
