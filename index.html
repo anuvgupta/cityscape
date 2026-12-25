@@ -10018,12 +10018,13 @@ void main(){
   float lph = cyc + (side > 0.0 ? 0.0 : 3.1416);
   float idle = 1.0 - walk;
   // legs
-  float A = walk * 0.46 * sin(lph) + sit * 1.5;
-  float B = -walk * 0.95 * pow(max(cos(lph - 0.25), 0.0), 1.5) - sit * 1.5;
+  float relax = idle * (1.0 - sit) * step(0.0, side * (fract(aA.y * 9.7) - 0.5));        // one easy leg when standing
+  float A = walk * 0.46 * sin(lph) + sit * 1.5 + relax * 0.16;
+  float B = -walk * 0.95 * pow(max(cos(lph - 0.25), 0.0), 1.5) - sit * 1.5 - relax * 0.34;
   // arms (opposite to the same-side leg); idle figures hold one forearm up (phone, bag, cup) by variety
   float hold = step(0.55, fract(aA.y * 5.3 + side * 0.21)) * idle;
   float FA = -walk * 0.36 * sin(lph) + hold * 0.35 + sit * 0.35;
-  float FB = walk * (0.28 + 0.22 * max(-sin(lph), 0.0)) + hold * 1.45 + sit * 0.9 + 0.08;
+  float FB = walk * (0.28 + 0.22 * max(-sin(lph), 0.0)) + hold * 1.45 + sit * 0.9 + 0.2 + 0.2 * fract(aA.y * 3.3 + side * 0.4) * idle;
   if (part > 1.5 && part < 2.5) { p = rotX(p, 0.27, B); n = rotN(n, B); }
   if (part > 0.5 && part < 2.5) { p = rotX(p, 0.51, A); n = rotN(n, A); }
   if (part > 3.5) { p = rotX(p, 0.61, FB); n = rotN(n, FB); }
@@ -10032,7 +10033,8 @@ void main(){
   if (part < 0.5) {                                     // torso: lean into the walk, idle weight shift, a little counter-rotation
     float tw = walk * 0.09 * sin(cyc) * smoothstep(0.5, 0.8, p.y) + idle * 0.3 * sin(uT * (0.23 + aA.y * 0.2) + ph * 2.3) * smoothstep(0.84, 0.88, p.y);
     float ct = cos(tw), st = sin(tw); p.xz = mat2(ct, -st, st, ct) * p.xz; n.xz = mat2(ct, -st, st, ct) * n.xz;
-    p.z += walk * 0.03 * (p.y - 0.5);
+    p.z += walk * 0.03 * (p.y - 0.5) + idle * (fract(aA.y * 6.1) - 0.3) * 0.05 * max(p.y - 0.55, 0.0) * (1.0 - sit);
+    p.x += relax * side * 0.0 + idle * (fract(aA.y * 9.7) - 0.5) * 0.03 * smoothstep(0.45, 0.6, p.y) * (1.0 - sit);
   }
   p.x += idle * sin(uT * (0.6 + aA.y * 0.5) + ph) * 0.022 * h * h * (1.0 - sit);
   p.y += walk * 0.014 * cos(2.0 * cyc) - sit * 0.235;
@@ -10071,11 +10073,11 @@ void main(){
     warm += vec3(1.0, 0.55, 0.24) * I * dif; rimW += I * rim;
   }
   float up = n.y * 0.5 + 0.5;
-  vec3 amb = vec3(0.016, 0.03, 0.07) * (0.35 + 0.65 * up);
+  vec3 amb = vec3(0.01, 0.02, 0.05) * (0.3 + 0.7 * up);
   float fr = pow(1.0 - max(dot(n, V), 0.0), 3.0);
   vec3 alb = vAlb * (1.0 + 0.25 * vSkin);
   vec3 c = alb * (amb + warm) + vec3(1.0, 0.5, 0.2) * rimW * 0.3 * (0.3 + alb * 3.0)
-         + vec3(0.03, 0.09, 0.22) * fr * 0.16 * (0.4 + 0.6 * up)
+         + vec3(0.03, 0.09, 0.22) * fr * 0.12 * (0.4 + 0.6 * up)
          + uFill * vGain * (alb * (0.35 + 0.65 * (1.0 - up)) + fr * 0.1 * (0.3 + alb * 3.0));     // light off the wet road, from below
   c = mix(c, uFogC, 1.0 - exp(-uFogD * uFogD * vFogZ * vFogZ));
   gl_FragColor = vec4(c, 1.0);${OUT}
@@ -10158,6 +10160,7 @@ void main(){
         tap: new THREE.CylinderGeometry(0.5, 0.37, 1, 8).toNonIndexed(),                 // limb: wider at the top
         tapI: new THREE.CylinderGeometry(0.36, 0.5, 1, 10).toNonIndexed(),               // hem: wider at the bottom
         tapT: new THREE.CylinderGeometry(0.5, 0.4, 1, 12).toNonIndexed(),                // torso
+        cyl16: new THREE.CylinderGeometry(0.5, 0.5, 1, 18).toNonIndexed(),
         umb: new THREE.ConeGeometry(0.5, 1, 10).toNonIndexed(),
         cylT: new THREE.CylinderGeometry(0.5, 0.47, 1, 12).toNonIndexed(),
       };
@@ -10207,14 +10210,14 @@ void main(){
           P(G.tap, e * 0.06, 0.385, 0, 0.118, 0.27, 0.128, 1, e, 1);                         // thigh  (hip 0.51 -> knee 0.27)
           P(G.tap, e * 0.06, 0.155, -0.004, 0.09, 0.25, 0.098, 2, e, 6);                     // shin
           P(G.box, e * 0.062, 0.022, 0.034, 0.07, 0.044, 0.165, 2, e, 4);                    // shoe
-          P(G.sphS, e * 0.132, 0.795, 0, 0.092, 0.085, 0.1, 3, e, 0);                         // shoulder cap
-          P(G.tap, e * 0.137, 0.705, 0, 0.074, 0.21, 0.082, 3, e, 0, 0, { rz: e * 0.03 });   // upper arm (shoulder 0.80 -> elbow 0.61)
-          P(G.tap, e * 0.141, 0.525, 0.002, 0.06, 0.2, 0.066, 4, e, 7);                      // forearm
-          P(G.sphS, e * 0.142, 0.412, 0.006, 0.046, 0.076, 0.06, 4, e, 2);                    // hand
+          P(G.sphS, e * 0.118, 0.795, 0, 0.09, 0.085, 0.1, 3, e, 0);                          // shoulder cap
+          P(G.tap, e * 0.126, 0.705, 0, 0.072, 0.21, 0.08, 3, e, 0, 0, { rz: e * 0.03 });    // upper arm (shoulder 0.80 -> elbow 0.61)
+          P(G.tap, e * 0.13, 0.525, 0.002, 0.058, 0.2, 0.064, 4, e, 7);                      // forearm
+          P(G.sphS, e * 0.131, 0.412, 0.006, 0.044, 0.074, 0.058, 4, e, 2);                   // hand
         }
         P(G.cylT, 0, 0.555, 0, 0.215, 0.14, 0.14, 0, 0, 1);                                  // pelvis
-        P(G.tapT, 0, 0.71, 0, 0.25, 0.2, 0.148, 0, 0, 0);                                    // chest
-        P(G.sphH, 0, 0.795, 0, 0.255, 0.085, 0.15, 0, 0, 0);                                 // upper chest / trapezius
+        P(G.tapT, 0, 0.71, 0, 0.228, 0.2, 0.144, 0, 0, 0);                                   // chest
+        P(G.sphH, 0, 0.795, 0, 0.232, 0.085, 0.146, 0, 0, 0);                                 // upper chest / trapezius
         P(G.cyl, 0, 0.845, 0.002, 0.05, 0.08, 0.055, 0, 0, 2);                               // neck
         P(G.sphH, 0, 0.925, 0.008, 0.108, 0.138, 0.126, 0, 0, 2);                            // head
         P(G.sphH, 0, 0.946, -0.014, 0.119, 0.116, 0.13, 0, 0, 3);                            // hair cap
@@ -10319,7 +10322,7 @@ void main(){
         sg.setAttribute('aLit', new THREE.BufferAttribute(lit, 1));
         return sg;
       }
-      const TOPS = [[0.34, 0.34, 0.33], [0.26, 0.28, 0.31], [0.04, 0.04, 0.05], [0.05, 0.065, 0.12], [0.22, 0.05, 0.045], [0.07, 0.12, 0.09], [0.3, 0.21, 0.07], [0.08, 0.17, 0.22], [0.24, 0.19, 0.18], [0.11, 0.11, 0.13], [0.32, 0.27, 0.2], [0.05, 0.05, 0.065], [0.035, 0.035, 0.045], [0.06, 0.06, 0.08]];
+      const TOPS = [[0.26, 0.26, 0.25], [0.2, 0.22, 0.25], [0.04, 0.04, 0.05], [0.05, 0.065, 0.12], [0.22, 0.05, 0.045], [0.07, 0.12, 0.09], [0.3, 0.21, 0.07], [0.08, 0.17, 0.22], [0.24, 0.19, 0.18], [0.11, 0.11, 0.13], [0.32, 0.27, 0.2], [0.05, 0.05, 0.065], [0.035, 0.035, 0.045], [0.06, 0.06, 0.08]];
       const BOTS = [[0.04, 0.05, 0.085], [0.07, 0.1, 0.18], [0.03, 0.03, 0.035], [0.11, 0.105, 0.09], [0.13, 0.17, 0.25], [0.05, 0.04, 0.038], [0.2, 0.19, 0.18]];
       const HAIRS = [[0.012, 0.01, 0.01], [0.02, 0.014, 0.01], [0.012, 0.01, 0.012], [0.07, 0.04, 0.02], [0.2, 0.14, 0.07], [0.05, 0.05, 0.055], [0.14, 0.03, 0.04]];
       // a random wardrobe: variant bits, colours, build
@@ -10482,15 +10485,16 @@ void main(){
           for (let k = 0; k < 5; k++) {
             const pv = -5.4 + k * PITCH, lit = rnd();
             if (lit < 0.75) {
-              const ww = rr(0.9, 1.7), wh = rr(0.5, 0.9), lc = pick(WARMS);
-              add(E, G.plane, gs * (XB + 0.04), GY + 0.12 + wh / 2 + rr(0.05, 0.25), pv + rr(-0.3, 0.3), ww, wh, 1, lc, { ry: -gs * Math.PI / 2, kind: 2, seed: 60 + k * 3.7, g: rr(0.35, 0.7) });
+              const ww = rr(1.3, 2.1), wh = rr(0.62, 0.8), lc = pick(WARMS);
+              add(E, G.plane, gs * (XB + 0.04), GY + 1.5 - wh / 2, pv + rr(-0.15, 0.15), ww, wh, 1, lc, { ry: -gs * Math.PI / 2, kind: 2, seed: 60 + k * 3.7, g: rr(0.6, 0.95) });
+              add(E, G.box, gs * (XF + 0.6), GY + 1.55, pv, 0.04, 0.03, ww * 0.7, 0xffb870, { g: 1.0 });
               lights.push([gs * (XF + 0.5), GY + 0.7, pv, 0.22, lc]);
             }
             add(S, G.box, gs * (XB - 0.2), GY + 0.3, pv + SW / 2, 0.4, 0.6, 0.5, 0x15161c);                // AC / cabinets against the wall
           }
           // white sign boxes on the gallery roof fascia: two long boards, each with two glyph panels
           for (const [c0, n] of [[-2.7, 2], [2.9, 2]]) {
-            const bw = 1.9, bh = 0.46, sy = GY + 1.62 - bh / 2 - 0.05;
+            const bw = 1.9, bh = 0.46, sy = GY + 1.66 + bh / 2 + 0.06;
             add(S, G.box, gs * (XF - 0.26), sy, c0 + (bw * (n - 1)) / 2 - bw / 2 + bw / 2, 0.12, bh + 0.06, bw * n + 0.08, FRAME);
             for (let k = 0; k < n; k++) add(E, G.plane, gs * (XF - 0.325), sy, c0 + k * bw, bw - 0.03, bh, 1, SIGN_W, { ry: -gs * Math.PI / 2, kind: 1, seed: 80 + k + c0, uvr: signUV((signRow++) % SIGN_ROWS, false), g: 1.15 });
             lights.push([gs * (XF - 0.5), sy, c0 + bw / 2, 0.7, 0xffc880]);
@@ -10572,7 +10576,7 @@ void main(){
         const chair = (cx, cz, a, col) => {
           // a = direction the sitter faces; the back is behind (-a)
           const ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca, ry = -a + Math.PI / 2;
-          const at = (f, l, y, w, h, d, o) => add(S, G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: 2.6 }, o || {}));
+          const at = (f, l, y, w, h, d, o) => add(S, G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: 1.15 }, o || {}));
           at(0, 0, 0.245, 0.27, 0.018, 0.27);                                              // seat
           for (const [f, l] of [[0.115, 0.115], [0.115, -0.115], [-0.125, 0.12], [-0.125, -0.12]]) at(f * 1.12, l * 1.12, 0.122, 0.024, 0.245, 0.024);   // legs
           for (const l of [-0.123, 0.123]) { at(-0.135, l, 0.36, 0.022, 0.25, 0.026); at(0.0, l, 0.345, 0.24, 0.018, 0.03); at(0.11, l, 0.295, 0.02, 0.1, 0.026); }   // back stiles, armrests
@@ -10585,7 +10589,7 @@ void main(){
         for (const [tx, tz] of tables) {
           add(S, G.cyl, tx, 0.2, tz, 0.035, 0.4, 0.035, 0x1a1c20);
           add(S, G.cyl, tx, 0.015, tz, 0.26, 0.02, 0.26, 0x1a1c20);
-          add(S, G.cyl, tx, 0.405, tz, 0.44, 0.02, 0.44, 0x8a92a0);
+          add(S, G.cyl16, tx, 0.405, tz, 0.44, 0.02, 0.44, 0x59606c);
           for (let i = 0; i < 3; i++) if (rnd() < 0.6) { const a = rr(0, 6.28), r = rr(0.03, 0.15); add(S, G.cyl, tx + Math.cos(a) * r, 0.445, tz + Math.sin(a) * r, 0.035, 0.06, 0.035, pick([0xd8c8a0, 0x3a6a5a, 0xc23a3a])); }
           const nc = 2 + Math.floor(rnd() * 3), a0 = rr(0, 6.28);
           for (let c = 0; c < nc; c++) { const a = a0 + (c * 6.283) / nc + rr(-0.3, 0.3), r = rr(0.36, 0.44); chair(tx + Math.cos(a) * r, tz + Math.sin(a) * r, a + Math.PI, c % 3 === 2 ? 0x7a9ac0 : 0xe0e8f4); }
@@ -10676,7 +10680,9 @@ void main(){
         const reg = (o, name, order, cull) => {
           o.name = name; o.userData.reelKeep = true; if (order !== undefined) o.renderOrder = order;
           root.add(o); built.push(o);
-          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(o, { near: o, cull: cull || 560 });
+          // (a `near: object` level re-shows a batch that starts beyond its cull range; instanced batches pass their geometry instead)
+          if (o.geometry && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(o, o.isInstancedMesh ? { near: o.geometry, cull: cull || 560 } : { cull: cull || 560 });
           return o;
         };
         reg(new THREE.Mesh(sg, solidMat), 'tmSolid', undefined, 330);
@@ -10691,7 +10697,7 @@ void main(){
         bm.instanceMatrix.needsUpdate = true; if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
         bm.computeBoundingSphere(); reg(bm, 'tmBulbs', undefined, 260);
         for (const q of ppl) if (q.pose === 1) q.ry = 0;
-        const pm = peopleMesh(ppl, peopleMat, false); pm.frustumCulled = false; reg(pm, 'tmPeople', undefined, 170);
+        const pm = peopleMesh(ppl, peopleMat, false); pm.frustumCulled = false; reg(pm, 'tmPeople', undefined, 88);
         reg(halosMesh(halos), 'tmHalos', 6);
         {
           const g = new THREE.PlaneGeometry(uHalf.value.x * 2, uHalf.value.y * 2); g.rotateX(-Math.PI / 2); g.translate(0, 0.02, 1.2);
@@ -10708,8 +10714,9 @@ void main(){
         api.site = { plaza: p.name, y: Y, center: W(0, 0, 0), rot: st.rot, halfU: HU, halfV: HV, free: +st.free.toFixed(2), trestle: st.trestle, yaw: root.rotation.y };
         api.shots = {
           aisle: { p: W(0.5, 0.84, 9.9), t: W(-0.1, 0.92, 0), fov: 55 },
-          reel: { p: W(-3.9, 0.8, 11.9), t: W(2.4, 1.3, 2.2), fov: 48, portrait: true },          // full-08: under the canopy, across the terrace to the two-storey row
-          stall: { p: W(-0.9, 0.82, 1.9), t: W(3.6, 0.95, 0.6), fov: 60 },
+          reel: { p: W(-GAL * 3.9, 0.8, 11.9), t: W(GAL * 2.4, 1.3, 2.2), fov: 48, portrait: true },          // full-08: under the canopy, across the terrace to the two-storey row
+          stall: { p: W(-GAL * 0.9, 0.82, 1.9), t: W(GAL * 3.6, 0.95, 0.6), fov: 60 },
+          crowd: { p: W(0.2, 0.86, 4.6), t: W(-0.3, 0.8, -2), fov: 42 },
           high: { p: W(-6.4, 4.4, -12.5), t: W(0.8, 0.9, 1.5), fov: 55 },
           top: { p: W(0.01, 20, 0.5), t: W(0, 0, 0), fov: 50 },
         };
@@ -22122,7 +22129,7 @@ void main(){
   for (int i = 0; i < ${NPL}; i++) {
     vec4 L = uLamp[i]; if (L.z <= 0.0) continue;
     vec2 d = L.xy - vW.xz; float dd = dot(d, d) + 5.0;
-    lit += (L.w < 0.5 ? vec3(1.0, 0.95, 0.08) : vec3(1.0, 0.55, 0.15)) * L.z * 9.0 / (1.0 + dd * dd * 0.09);
+    lit += (L.w < 0.5 ? vec3(1.0, 0.95, 0.08) : vec3(1.0, 0.55, 0.15)) * L.z * 3.0 / (1.0 + dd * dd * 0.008);
   }
   vec3 V = normalize(cameraPosition - vW);
   float fr = pow(1.0 - max(V.y, 0.0), 5.0);
@@ -22169,7 +22176,8 @@ void main(){
         o.name = name; o.userData.reelKeep = true; if (order !== undefined) o.renderOrder = order;
         if (c) recenter(o, c);
         root.add(o); built.push(o);
-        if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(o, { near: o, cull });
+        if (o.geometry && !o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(o, o.isInstancedMesh ? { near: o.geometry, cull } : { cull });
         return o;
       };
 
@@ -22234,7 +22242,7 @@ void main(){
             add(S, G.cyl, x, Y + hgt / 2, z, 0.07, hgt, 0.07, 0x1a1c22);
             add(S, G.box, x, Y + hgt + 0.06, z, 0.34, 0.05, 0.34, 0x1a1c22);
             add(E, G.cyl, x, Y + hgt - 0.08, z, 0.2, 0.2, 0.2, hex, { g: 1.5 });
-            halo(x, Y + hgt - 0.08, z, hex, 0.55, 3.0);
+            halo(x, Y + hgt - 0.08, z, hex, 0.8, 3.2);
             lights.push([x, Y + hgt - 0.3, z, 1.1, hue]);
             uLamp.value[i].set(x, z, 1.0, hue);
           });
@@ -22340,7 +22348,7 @@ void main(){
               let a = -len / 2 + rr(0.3, 0.9);
               while (a < len / 2 - 1.4) {
                 const r = rnd(), room = len / 2 - a;
-                if (r < 0.42 && room > 2.6) {                                                  // lit shopfront under a tarp awning + sign box
+                if (r < 0.5 && room > 2.6) {                                                  // lit shopfront under a tarp awning + sign box
                   const w = Math.min(rr(2.0, 3.4), room - 0.3), lc = pick(WARMS), tarp = pick(TARPS), ac = a + w / 2, sd = 20 + nFaces * 1.7 + a;
                   glow(ac, 0.66, 0.035, w - 0.16, 1.02, lc, { kind: 2, seed: sd, g: 0.8 });
                   box(ac, 0.07, 0.05, w, 0.14, 0.1, 0x1a1c22); box(ac, 1.24, 0.05, w, 0.12, 0.1, 0x1a1c22);
@@ -22357,7 +22365,7 @@ void main(){
                     for (let i = 0; i < n; i++) { const an = a0 + (i * 6.283) / n + rr(-0.3, 0.3), r2 = rr(0.24, 0.36), [x, z] = Wp(ga + Math.cos(an) * r2, gd + Math.sin(an) * r2 * 0.7); if (inB(x, z, 0.1)) continue; const o = kit.outfitOf(rnd); if (rnd() < 0.3) { o.bits |= 128; stats.umbrellas++; } const [cx2, cz2] = Wp(ga, gd); ppl.push(Object.assign(o, { u: x, y: YS, v: z, ry: Math.atan2(cx2 - x, cz2 - z) + rr(-0.3, 0.3), pose: 0, ph: rnd(), gain: 1.5 })); }
                     stats.groups++;
                   }
-                } else if (r < 0.6 && room > 1.6) {                                            // vending machines
+                } else if (r < 0.66 && room > 1.6) {                                            // vending machines
                   const n = 1 + Math.floor(rnd() * 3);
                   for (let k = 0; k < n && a < len / 2 - 0.7; k++) {
                     const col = pick([0xa8d8ff, 0xa8d8ff, 0xff5a40, 0xd8f0ff]);
