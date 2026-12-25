@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.81)
+## Current State (v0.82)
+
+Detail pass p8 (steampunk) merged:
+- New `P8 STEAMWORKS` block in the steampunk rebuild, one merged mesh / one draw (`spSteamworks`, LOD cull 620 m): 13 rooftop boiler sets (lathe drum with dished ends, straps, saddles, steam dome, safety valve, firebox with ember glow, banded flue strapped up the facade to a rain cap, guy wires, feed pipe and handwheel, vent stubs) and 12 octagonal tapered brick chimneys (stone plinth, corbelled crown, iron straps, caged ladder, lightning rod, red blinking beacon). Plate seams, rivets, rust and soot-cooled running-bond brick are drawn in the fragment shader (fwidth-faded). Sited only on clear roof slabs (checked against setback tiers / pyramids and neighbours) with its own RNG, so the rest of the layout is unchanged. `__cityscapeSteampunk._p8Sites`, `stats.boilers/chimneys/steamworksTris`.
+- Pipe bridges end in a wall plate, flange, packing gland and knee brace at both walls (extra instances in existing batches, no new draws); pipe rim 0.04 -> 0.11.
+- Gear tooth tips: dull bronze / cool sheen at under half the old gain (no orange "gold teeth"). Clock dials inside gears (`spClocks`) at about 0.6 of the old opal falloff.
+- Steam sprites cooled to blue-grey / cyan-grey; 38 new vents on chimneys, flues and safety valves (steamVents 240 -> 278).
+
+## Previous State (v0.81)
 
 Season 3 performance / LOD audit (iPad Safari). Only invisible cost was cut; fog, bloom, emissive and detail at normal viewing distances are unchanged (same-frame A/B on Medium: 0 to 3 pixels differ by more than 32/255 per 960x540 frame).
 - `__cityLOD.gate(obj, fn)` / `gateInstanced(mesh, r)`: exact per-frame visibility gates for shader-placed or moving batches drawn with `frustumCulled = false`. Run in `__cityLOD.frame()` with the final camera pose; a gated object is parked on the hidden layer (its `.visible` is untouched). `gateStats()`, `gatesOn = false` for A/B.
