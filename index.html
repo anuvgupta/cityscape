@@ -466,10 +466,27 @@
       { name: '04 Jellyfish over the fog city', pos: [-200, 140, -200], look: [0, 20, 0], fov: 50 },
       { name: '05 Dutch tower drop', pos: [140, 70, 120], look: [0, 40, 0], fov: 58, roll: -10 },
       { name: '06 Rainy skyway deck (ref 3)', pos: [-62, 15.4, 4], look: [-80, 19, -37], fov: 58 },
-      { name: '07 Cliff-top overlook', pos: [345.6, 139.9, -155.4], look: [36.3, 18, -15.4], fov: 50 },
-      { name: '08 Cliff-top telephoto on the megatowers', pos: [338, 152, -150], look: [30.8, 70, -23], fov: 32 },
-      { name: '09 Rain on the window, canyon below (reel)', pos: [140, 120, -170], look: [85, 15, -125], fov: 42, reelGlass: 'round' },
-      { name: '10 Under the skyway trusses', pos: [-62, 12, 20], look: [-62, 40, -60], fov: 66 },
+      // S3R3/B (gap 23): the cliff-top presets (terrain is hidden by default), the old look-down window and the
+      // subject-less truss shot left the menu (hidden: true). They stay in this array because the city generator
+      // keeps the sightlines of everything listed here open, and removing them would reshuffle the layout.
+      { name: '07 Cliff-top overlook', pos: [345.6, 139.9, -155.4], look: [36.3, 18, -15.4], fov: 50, hidden: true },
+      { name: '08 Cliff-top telephoto on the megatowers', pos: [338, 152, -150], look: [30.8, 70, -23], fov: 32, hidden: true },
+      { name: '09 Rain on the window, canyon below (reel)', pos: [140, 120, -170], look: [85, 15, -125], fov: 42, reelGlass: 'round', hidden: true },
+      { name: '10 Under the skyway trusses', pos: [-62, 12, 20], look: [-62, 40, -60], fov: 66, hidden: true },
+    ];
+    // Season 3 shot list (menu only; NOT read by the generator, so adding presets here never moves a building).
+    // Optional per-shot flags, applied by __cityProd.goShot / __cityCamKit.applyShot: kit ('round' | 'rect' | 'cabin' |
+    // 'apartment' | 'balcony'), wet (0..1), dim ({ holo: 0|1, clock: 0..1 }), portrait (compose / capture at 9:16).
+    // '10 Terrace market, eye level' and '13 Terrace market (9:16)' are added by the CAMERA-KIT module once the market has a site.
+    window.__cityShotsB = [
+      { name: '07 West telephoto on the megatowers', pos: [-300, 120, -60], look: [100, 90, 0], fov: 35, dim: { holo: 0, clock: 0.3 } },
+      { name: '08 Sign canyon from the north-east', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: { holo: 0, clock: 0.3 } },
+      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [130, 114, -150], look: [60, 106, -84], fov: 42, kit: 'round', dim: { holo: 0, clock: 0.3 } },
+      { name: '11 Warm avenue look-down (reel)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 40, dim: { holo: 0, clock: 0.3 } },
+      { name: '12 Rain on the window (reel, 9:16)', pos: [130, 114, -150], look: [60, 106, -84], fov: 42, kit: 'round', portrait: true, dim: { holo: 0, clock: 0.3 } },
+      { name: '14 Cabin, jellyfish hologram (reel, 9:16)', pos: [-200, 108, -95], look: [-25.9, 98, -158.1], fov: 52, kit: 'cabin', portrait: true, dim: { holo: 0, clock: 0.3 } },
+      { name: '15 Apartment window over the warm avenue (reel, 9:16)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 46, kit: 'apartment', portrait: true, dim: { holo: 0, clock: 0.3 } },
+      { name: '16 Balcony rail, canyon look-down (reel, 9:16)', pos: [120, 180, -200], look: [60, 0, -120], fov: 50, kit: 'balcony', portrait: true, dim: { holo: 0, clock: 0.3 } },
     ];
 
     const MIN_DISTANCE = 2;
@@ -15033,55 +15050,54 @@ void main(){
       }
 
       // ── 4. rain on glass (camera pane, for shots / clips) ────────────────
+      // S3R3/B (gap 9 / 22): the drops, trickles and the defocus of the city behind the pane now live in the
+      // composite (uGlass pane mode, refracting the real frame); this overlay is only the dark padded window
+      // FRAME: opaque, drawn first at the near plane (so nothing behind it costs fill and the volumetric mist
+      // skips it), alpha 0 = "dry interior" for the composite. Camera-attached 3D kits: see CAMERA-KIT module.
       const glassMat = new THREE.ShaderMaterial({
         uniforms: { uTime: uT, uAsp: { value: 1.78 }, uFrame: { value: 1 } },
-        transparent: true, depthTest: false, depthWrite: false,
-        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }`,
+        transparent: false, depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true,
+        vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy * 2.0, -0.9995, 1.0); }`,
         fragmentShader: `
 uniform float uTime; uniform float uAsp; uniform float uFrame; varying vec2 vUv;
 float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5453); }
-vec3 drops(vec2 uv, float sc, float t, float keep){
-  vec2 g = uv * vec2(sc * uAsp, sc); vec2 id = floor(g), f = fract(g) - 0.5;
-  float r = gh(id); vec2 c = (vec2(gh(id + 1.3), gh(id + 2.7)) - 0.5) * 0.7;
-  float sz = 0.05 + 0.28 * pow(gh(id + 5.1), 2.5);
-  float slide = step(0.9, r);
-  c.y -= slide * (fract(t * (0.04 + 0.08 * gh(id + 9.0)) + r) * 1.4 - 0.7);
-  vec2 d = f - c; d.y *= 1.0 + 0.5 * slide; d.x *= 1.0 + 0.25 * sin(gh(id + 3.3) * 6.0 + d.y * 9.0);
-  float on = step(r, keep) + slide;
-  float L = length(d);
-  float m = (1.0 - smoothstep(sz * 0.75, sz, L)) * on;
-  float cres = m * smoothstep(0.1, 0.9, -d.y / sz) * smoothstep(sz * 0.35, sz * 0.9, L);   // lit lower lip
-  float hi = m * (1.0 - smoothstep(0.0, sz * 0.22, length(d - vec2(-0.3, 0.35) * sz)));       // tiny specular
-  float trail = slide * (1.0 - smoothstep(0.01, 0.04, abs(f.x - c.x))) * smoothstep(c.y, c.y + 0.7, f.y) * (0.4 + 0.6 * gh(id + floor(f.y * 6.0)));
-  return vec3(m, cres + hi, trail);
-}
 void main(){
-  vec2 uv = vUv;
-  vec3 a = drops(uv, 7.0, uTime, 0.45), b = drops(uv + 0.37, 15.0, uTime * 1.3, 0.5), c = drops(uv + 0.71, 34.0, uTime * 0.7, 0.55);
-  float m = max(a.x, max(b.x * 0.85, c.x * 0.6)), rim = max(a.y, max(b.y * 0.9, c.y * 0.6)), tr = max(a.z, b.z);
-  vec3 col = vec3(0.03, 0.06, 0.10) * m + vec3(0.45, 0.70, 1.0) * rim * 0.30 + vec3(0.25, 0.40, 0.60) * tr * 0.10;
-  float al = m * 0.22 + rim * 0.45 + tr * 0.22 + 0.05;
-  if (uFrame > 0.5) {
-    vec2 q = (uv - 0.5) * vec2(uAsp, 1.0);
-    vec2 hb = uFrame < 1.5 ? vec2(0.5 * uAsp - 0.09, 0.40) : vec2(0.5 * uAsp - 0.05, 0.45);
-    float rad = uFrame < 1.5 ? 0.16 : 0.02;
-    vec2 e = abs(q) - hb + rad; float sd = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - rad;
-    float fr = smoothstep(-0.004, 0.004, sd);
-    float lip = (1.0 - smoothstep(0.0, 0.012, abs(sd - 0.006))) * 0.6;
-    vec3 fc = vec3(0.006, 0.008, 0.012) + vec3(0.06, 0.14, 0.24) * lip * smoothstep(0.2, -0.4, q.y);
-    col = mix(col, fc, fr); al = mix(al, 0.985, fr);
+  if (uFrame < 0.5) discard;
+  float port = step(uAsp, 1.0);
+  vec2 q = (vUv - 0.5) * vec2(uAsp, 1.0);
+  vec2 hb; float rad;
+  if (uFrame < 1.5) { hb = vec2(0.5 * uAsp - mix(0.10, 0.014, port), mix(0.395, 0.432, port)); rad = mix(0.17, 0.125, port); q.y -= mix(0.012, 0.03, port); }
+  else { hb = vec2(0.5 * uAsp - 0.05, 0.45); rad = 0.03; }
+  vec2 e = abs(q) - hb + rad; float sd = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - rad;
+  sd += (gh(gl_FragCoord.xy) - 0.5) * 0.0025;                                  // dithered edge instead of a razor line
+  if (sd < 0.0) discard;
+  // padded gasket: a soft rounded lip that picks up a breath of city light on its lower-inner curve, no hard rim
+  float lip = smoothstep(0.0, 0.012, sd) * (1.0 - smoothstep(0.012, 0.06, sd));
+  vec3 fc = vec3(0.0025, 0.003, 0.0045) + vec3(0.010, 0.019, 0.032) * lip * (0.35 + 0.65 * smoothstep(0.25, -0.45, q.y));
+  fc += vec3(0.004, 0.005, 0.007) * smoothstep(0.03, 0.2, sd) * (0.5 + 0.5 * gh(floor(gl_FragCoord.xy * 0.5)));   // padded vinyl grain
+  if (uFrame < 1.5) {                                                          // warm interior strip light in the header
+    vec2 sq = (vUv - 0.5) * vec2(uAsp, 1.0) - vec2(mix(0.30, 0.20, port) * uAsp, 0.5 - mix(0.035, 0.016, port));
+    sq.y -= sq.x * 0.05;
+    vec2 se = abs(sq) - vec2(mix(0.12, 0.2, port) * uAsp, 0.0035);
+    float ss = length(max(se, 0.0)) + min(max(se.x, se.y), 0.0);
+    vec3 warm = vec3(1.0, 0.50, 0.20);
+    fc += warm * (smoothstep(0.003, -0.002, ss) * 0.42 + 0.012 * exp(-max(ss, 0.0) * 30.0)) * (0.9 + 0.1 * sin(uTime * 11.0) * sin(uTime * 2.3));
   }
-  gl_FragColor = vec4(col, al);
+  gl_FragColor = vec4(fc, 0.0);
   #include <colorspace_fragment>
 }`,
       });
       const glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glassMat);
-      glassMesh.name = 'reelGlass'; glassMesh.frustumCulled = false; glassMesh.renderOrder = 999; glassMesh.visible = false;
+      glassMesh.name = 'reelGlass'; glassMesh.frustumCulled = false; glassMesh.renderOrder = -1000; glassMesh.visible = false;
       root.add(glassMesh);
-      api.glass = (on, frame) => {
-        glassMesh.visible = !!on;
-        glassMat.uniforms.uFrame.value = frame === 'none' ? 0 : frame === 'rect' ? 2 : 1;
-        return glassMesh.visible;
+      // glass(on, frame, wet): frame 'round' | 'rect' | 'none'; wet 0..1 = how wet the pane is (default 0.85)
+      api.glass = (on, frame, wet) => {
+        const none = frame === 'none';
+        glassMesh.visible = !!on && !none;
+        glassMat.uniforms.uFrame.value = none ? 0 : frame === 'rect' ? 2 : 1;
+        api.glassOn = !!on;
+        const bl = window.__cityBloom; if (bl && bl.setGlass) bl.setGlass(on ? 1.0001 + Math.max(0, Math.min(1, wet == null ? 0.85 : +wet)) * 0.9998 : null);
+        return !!on;
       };
 
       // ── 5. lamp-lit rain + splashes (rain only reads where light catches it) ──
@@ -15192,7 +15208,7 @@ void main(){
       if (window.__cityLOD && window.__cityLOD.onQuality) window.__cityLOD.onQuality(() => applyQ());
       api.rebuild = () => { try { build(); } catch (e) { console.warn('[reelB] build', e); } };
       if (Array.isArray(window.__cityShots)) window.__cityShots.push(
-        { name: 'Reel: canyon look-down from a tower window (glass on)', pos: [71, 150, -260], look: [71, 0, -150], fov: 55, reelGlass: 'round' },
+        { name: 'Reel: canyon look-down from a tower window (glass on)', pos: [71, 150, -260], look: [71, 0, -150], fov: 55, reelGlass: 'round', kit: 'round' },
         { name: 'Reel: monolith street canyon from 170 m', pos: [-60, 170, -23], look: [-170, 0, -23], fov: 55 },
         { name: 'Reel: street canyon look-up between megatowers (ref 2)', pos: [71, 1.7, -175], look: [71, 140, -118], fov: 62 });
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
@@ -19317,8 +19333,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         const out = [];
         const cs = window.__cityShots;
         if (Array.isArray(cs) && cs.length) {
-          cs.forEach((s, i) => { if (s && s.pos && s.look) out.push({ name: s.name || 'Shot ' + (i + 1), pos: s.pos, look: s.look, fov: s.fov || 55 }); });
+          cs.forEach((s, i) => { if (s && s.pos && s.look && !s.hidden) out.push({ name: s.name || 'Shot ' + (i + 1), pos: s.pos, look: s.look, fov: s.fov || 55 }); });
         }
+        const csB = window.__cityShotsB;   // S3R3/B: season 3 presets (menu only, see the list next to __cityShots)
+        if (Array.isArray(csB)) { csB.forEach((s) => { if (s && s.pos && s.look) out.push({ name: s.name, pos: s.pos, look: s.look, fov: s.fov || 55 }); }); out.sort((p, q) => { const a = /^\d\d /.test(p.name), b = /^\d\d /.test(q.name); return a && b ? (p.name < q.name ? -1 : 1) : 0; }); }
         // District framing hints follow the curated list (skipping names already present).
         const add = (prefix, shots) => { if (shots) for (const k of Object.keys(shots)) { const s = shots[k], name = prefix + k; if (s && s.p && s.t && !out.some((o) => o.name === name)) out.push({ name, pos: s.p, look: s.t, fov: s.fov || 55 }); } };
         out.push({ name: 'aerial', pos: [250, 175, 250], look: [0, 0, 0], fov: 55 });
@@ -19695,7 +19713,75 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           // r6/A rain on glass (reel window shots): two layers of procedural drops on the lens / window,
           // each a tiny lens refracting (and blurring) the city behind it; some slide down with a wet trail
           vec2 gOff = vec2(0.0); float gM = 0.0;
-          if (uGlass > 0.001) {
+          // S3R3/B (gap 9): uGlass in (1, 2] = a WINDOW PANE between the camera and the city (strength uGlass - 1):
+          // four drop layers with a size distribution, meandering trickles that leave a thinning beaded trail and
+          // wipe the condensation, and the scene behind the glass defocused by a condensation mask. Interior kits /
+          // window frames write alpha 0 into tScene (see CAMERA-KIT module) and stay dry and sharp.
+          float gPane = step(1.0001, uGlass), gFogK = 0.0, gIn = 1.0, gEdge = 0.0, gHi = 0.0, gStreak = 0.0, gMot = 0.0;
+          if (gPane > 0.5) {
+            vec2 rs = vec2(textureSize(tScene, 0)); float ar = rs.x / rs.y, gk = min(uGlass - 1.0, 1.0);
+            gIn = step(0.5, texture2D(tScene, vUv).a);
+            vec2 guv = vec2(vUv.x * ar, vUv.y);
+            float wipe = 0.0;
+            for (int T = 0; T < 2; T++) {                       // trickles: T=0 running now, T>=1 older, slower tracks
+              float csc = T == 0 ? 23.0 : 41.0;
+              float ci = floor(guv.x * csc + float(T) * 0.37), hA = h12(vec2(ci + float(T) * 57.0, 3.7 + float(T) * 9.1)), hB = h12(vec2(ci, 11.3 + float(T) * 5.3));
+              float act = step(T == 0 ? 0.62 : 0.5, hA);
+              float tt = uTime * (T == 0 ? 0.022 + 0.05 * hB : 0.006 + 0.01 * hB) + hA * 7.0;
+              float stop = 0.035 * sin(tt * 43.0 + hB * 6.0) * sin(tt * 17.0);          // stop-and-go
+              float yh = 1.25 - fract(tt + stop) * 1.7;
+              float len = T == 0 ? 0.10 + 0.30 * hB * hB : 0.22 + 0.45 * hA * hB;
+              float cx = (ci + 0.5 - float(T) * 0.37 + 0.42 * sin(vUv.y * (9.0 + 13.0 * hB) + hA * 6.283) + 0.20 * sin(vUv.y * 41.0 + hB * 40.0) + 0.08 * sin(vUv.y * 113.0 + hA * 17.0)) / csc;
+              float up = vUv.y - yh, k01 = clamp(up / len, 0.0, 1.0);
+              float w = (T == 0 ? 0.0042 : 0.0030) * (0.55 + 0.9 * hB) * (1.0 - 0.6 * k01) * (0.7 + 0.6 * h12(vec2(ci, floor(vUv.y * 37.0))));
+              float dx = guv.x - cx;
+              float bead = mix(1.0, smoothstep(0.4, 0.65, h12(vec2(ci * 7.0 + float(T) * 31.0, floor(vUv.y * 120.0)))), smoothstep(0.1, 0.7, k01));
+              float tr = act * smoothstep(w, w * 0.35, abs(dx)) * step(0.0, up) * (1.0 - k01) * bead;
+              vec2 hd = vec2(dx, up * 0.62) / (w * 2.3);                                   // the fat head of the trickle
+              float hm = act * smoothstep(1.0, 0.6, length(hd));
+              gOff += vec2(-dx / max(w, 1e-4) * 0.006, 0.004) * tr + (-hd) * hm * 0.02;
+              gM = max(gM, max(tr * 0.75, hm));
+              gEdge = max(gEdge, hm * smoothstep(0.55, 1.0, length(hd)));
+              gHi = max(gHi, max(tr * 0.3 * (0.4 + 0.6 * bead), hm * smoothstep(0.45, 0.0, length(hd - vec2(-0.3, 0.3)))));
+              wipe = max(wipe, act * smoothstep(w * 4.5, w * 1.2, abs(dx)) * step(0.0, up) * (1.0 - k01 * k01) * (T == 0 ? 1.0 : 0.55));
+            }
+            for (int L = 0; L < 4; L++) {                       // drops: mist-fine, fine, medium, a few fat ones
+              float sc = L == 0 ? 118.0 : L == 1 ? 61.0 : L == 2 ? 27.0 : 11.0;
+              vec2 p = guv * sc + float(L) * vec2(3.7, 1.9);
+              p += 0.35 * vec2(sin(guv.y * sc * 0.37 + float(L)), sin(guv.x * sc * 0.29 + 1.7));          // warp the lattice
+              p.x += 0.5 * step(0.5, fract(floor(p.y) * 0.5));                           // brick offset: no visible grid
+              vec2 id = floor(p), f = fract(p) - 0.5;
+              float hR = h12(id + float(L) * 17.0);
+              float pres = step(L == 0 ? 0.5 : L == 1 ? 0.58 : L == 2 ? 0.76 : 0.87, hR) * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
+              float sl = L >= 2 ? step(0.8, h12(id + 5.3)) : 0.0;
+              float sp = fract(uTime * (0.012 + 0.03 * h12(id + 9.1)) + h12(id + 2.2));
+              vec2 c = (vec2(h12(id + 3.1), h12(id + 7.7)) - 0.5) * (L < 2 ? 0.7 : 0.5);
+              c.y += sl * (0.3 - sp * 0.6);
+              float sz = h12(id + 1.3);
+              float r = mix(0.07, L < 2 ? 0.36 : 0.34, sz * sz * sz);                         // many small, few large
+              vec2 d = f - c; d.y *= 0.84 + 0.3 * sl; d.x *= 1.0 + 0.22 * sin(hR * 40.0 + d.y * 14.0);
+              float ln = length(d) / r;
+              float m = smoothstep(1.0, 0.7, ln) * pres * (L < 2 ? 1.0 - 0.85 * wipe : 1.0);
+              gOff += (-d / r) * m * (L == 0 ? 0.0028 : L == 1 ? 0.0052 : L == 2 ? 0.013 : 0.028);
+              gM = max(gM, m * (L == 0 ? 0.45 : L == 1 ? 0.6 : 1.0));
+              gEdge = max(gEdge, m * smoothstep(0.62, 1.0, ln) * (L < 2 ? 0.5 : 1.0));
+              gHi = max(gHi, m * (smoothstep(0.5, 0.0, length(d / r - vec2(-0.28, 0.32))) + 0.5 * smoothstep(0.1, 0.9, -d.y / r) * smoothstep(0.4, 0.9, ln)) * (L == 0 ? 0.55 : L == 1 ? 0.8 : 1.0));
+            }
+            {   // sheeting water: fine vertical rivulet texture in drifting patches; it mottles every light behind it
+              float nz[3];
+              for (int o = 0; o < 3; o++) {
+                vec2 q = guv * (o == 0 ? vec2(230.0, 46.0) : o == 1 ? vec2(96.0, 24.0) : vec2(4.3, 2.6)) + vec2(float(o) * 13.1, uTime * (o == 0 ? 0.035 : o == 1 ? 0.012 : 0.004));
+                vec2 qi = floor(q), qf = fract(q); qf = qf * qf * (3.0 - 2.0 * qf);
+                nz[o] = mix(mix(h12(qi), h12(qi + vec2(1.0, 0.0)), qf.x), mix(h12(qi + vec2(0.0, 1.0)), h12(qi + vec2(1.0, 1.0)), qf.x), qf.y);
+              }
+              float sheet = smoothstep(0.22, 0.6, nz[2]) * (1.0 - 0.5 * wipe);
+              gStreak = smoothstep(0.42, 0.9, nz[0] * 0.62 + nz[1] * 0.55) * sheet;
+              gOff.x += (nz[0] - 0.5) * 0.0075 * sheet; gOff.y += (nz[1] - 0.5) * 0.004 * sheet;
+              gMot = (nz[0] - 0.5) * sheet;
+            }
+            gOff *= gk * gIn; gM *= gk * gIn; gEdge *= gk * gIn; gHi *= gk * gIn; gStreak *= gk * gIn; gMot *= gk * gIn;
+            gFogK = gk * gIn * (1.0 - 0.8 * wipe);
+          } else if (uGlass > 0.001) {
             vec2 rs = vec2(textureSize(tScene, 0)); float ar = rs.x / rs.y;
             for (int L = 0; L < 2; L++) {
               float sc = L == 0 ? 7.0 : 17.0;
@@ -19716,7 +19802,38 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             gOff *= uGlass; gM *= uGlass;
           }
           vec3 c0 = texture2D(tScene, vUv + gOff).rgb;
-          if (gM > 0.01) {   // the view through a drop is defocused
+          if (gPane > 0.5) {
+            if (gIn > 0.5) {
+              // condensation defocus: 8 taps on a vertically stretched disc, radius by the (wiped) condensation mask
+              vec2 px = (vec2(1.0, 1.0) / vec2(textureSize(tScene, 0)) * (float(textureSize(tScene, 0).y) / 1080.0)) * (0.7 + 1.5 * gFogK + 2.0 * gM);
+              vec3 acc = c0; float wsum = 1.0;
+              for (int i = 0; i < 8; i++) {
+                float a = float(i) * 0.7854 + h12(gl_FragCoord.xy) * 0.7854;
+                float rr = i - (i / 2) * 2 == 0 ? 1.0 : 0.55;
+                vec2 uv2 = vUv + gOff + vec2(cos(a), sin(a) * 1.7) * rr * px;
+                vec4 t4 = texture2D(tScene, uv2); float wt = step(0.5, t4.a);                // never pull the dry interior in
+                acc += max(t4.rgb, 0.0) * wt; wsum += wt;
+              }
+              acc /= wsum;
+              c0 = mix(c0, acc, clamp(0.2 + 0.45 * gFogK + 0.3 * gM, 0.0, 1.0));
+              // lights smear down the wet pane as soft vertical streaks
+              vec3 vs = vec3(0.0);
+              for (int i = 0; i < 4; i++) {
+                float dy = (i == 0 ? 7.0 : i == 1 ? 16.0 : i == 2 ? -6.0 : 30.0) * (1.0 / 1080.0);
+                vec4 t4 = texture2D(tScene, vUv + gOff + vec2(0.0, dy)); vec3 tc = max(t4.rgb, 0.0) * step(0.5, t4.a);
+                vs += tc * smoothstep(0.25, 1.6, max(tc.r, max(tc.g, tc.b))) * (i == 3 ? 0.5 : 1.0);
+              }
+              c0 += vs * 0.028 * gFogK;
+              c0 *= 1.0 - 0.42 * gEdge;                                                        // dark meniscus rim
+              c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
+              c0 *= 1.0 + 0.5 * gMot + 0.15 * gStreak;                                           // rivulets mottle the lights
+              c0 += (vec3(0.012, 0.021, 0.032) + acc * 1.1 + vs * 0.3) * gHi + acc * 0.3 * gStreak;                         // each bead catches the city glow
+            }
+            else {                                                                             // dry interior foreground: soft focus
+              vec2 px = vec2(1.0, 1.0) / vec2(textureSize(tScene, 0)) * (float(textureSize(tScene, 0).y) / 1080.0) * 1.5;
+              c0 = (c0 * 2.0 + texture2D(tScene, vUv + px).rgb + texture2D(tScene, vUv - px).rgb + texture2D(tScene, vUv + vec2(px.x, -px.y)).rgb + texture2D(tScene, vUv + vec2(-px.x, px.y)).rgb) / 6.0;
+            }
+          } else if (gM > 0.01) {   // the view through a drop is defocused
             vec2 px = 3.0 / vec2(textureSize(tScene, 0));
             vec3 bl4 = texture2D(tScene, vUv + gOff + vec2(px.x, px.y)).rgb + texture2D(tScene, vUv + gOff + vec2(-px.x, px.y)).rgb + texture2D(tScene, vUv + gOff + vec2(px.x, -px.y)).rgb + texture2D(tScene, vUv + gOff - px).rgb;
             c0 = mix(c0, bl4 * 0.25, gM * 0.8) * (1.0 + 0.25 * gM);
@@ -20266,7 +20383,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           dof.tierOn = id === 'high' || id === 'ultra'; dof.taps = id === 'ultra' ? 20 : 12;   // S3R3/A: depth of field on high / ultra only (iPad medium keeps the cheap path)
         },
         dof,   // S3R3/A: { on, far, near, taps, focus (m | null = auto), aperture }; capture scripts may set taps = 24
-        setGlass(v) { glassK = v == null ? null : Math.max(0, Math.min(1, +v)); },   // r6/A rain on glass: null = auto (heavy rain), 0..1 forced
+        setGlass(v) { glassK = v == null ? null : Math.max(0, Math.min(2, +v)); },   // S3R3/B: (1, 2] = window pane mode (see uGlass block)   // r6/A rain on glass: null = auto (heavy rain), 0..1 forced
         mist: { mat: mistMat, comp: compMat, densK: 1.0, lightMap, lightAtlas, atlasStats, rebuildLightAtlas: () => buildLightAtlas(), get on() { return mistOn; }, set on(v) { mistOn = !!v; built = ''; }, rebuildLightMap: () => buildLightMap() },
       };
       window.__cityBloom = api;
@@ -24583,6 +24700,327 @@ void main(){
       window.__cityCapture = cap;
     })();
     // ========== END CAPTURE MODULE ==========
+    // ========== BEGIN S3R3/B CAMERA-KIT MODULE ==========
+    // Season 3 round 3, fixer B-camera (gaps 9, 15, 21, 22, 23). "The camera is INSIDE looking out."
+    //   * Camera-attached interior foreground kits (gap 22): 'cabin' (dashboard, boombox, green 7-segment clock,
+    //     two dark pillars, antenna: reel full-05), 'apartment' (deep jambs, sill, mullion, sill clutter: full-06/07),
+    //     'balcony' (wet handrail, post, parapet corner: full-03), plus the 2D padded 'round' / 'rect' window frames
+    //     of __cityReelB.glass. One merged opaque mesh per kit (1 draw call, < 1.5k tris), built in VIEW space, drawn
+    //     first with real depth (so the city behind it is early-z culled and the volumetric mist skips it) and with
+    //     alpha 0, which the composite's uGlass pane block reads as "dry interior": rain beads only on the glass.
+    //     The layout is authored for a 9:16 frame at 52 deg and re-fitted per fov / aspect in the vertex shader.
+    //   * Deterministic handheld float for capture (gap 15): ~0.15 deg, ~0.3 Hz sum of sines of the capture clock,
+    //     applied in __cityCapture.setCamera; the kit counter-sways a little, like a window frame seen by a held camera.
+    //     Mist drift (uWind) is sped up 1.5x (uniform only; shader untouched).
+    //   * Per-shot dim flags (gap 21): shot.dim = { holo: 0|1, clock: 0..1 } hides the rooftop hologram figures /
+    //     dims the gold clock dials for reel shots only.
+    //   * Shot list (gap 23): see window.__cityShots; shot.kit / shot.portrait / shot.dim are applied by goShot and
+    //     by __cityCamKit.applyShot (for capture scripts).
+    // API: window.__cityCamKit = { set(kit|null, {wet}), kit, kits, dim(flags), handheld(amp), fogDrift(k),
+    //                              applyShot(nameOrIndex), stats }
+    window.__citySeed.ctx('camkit');
+    window.__cityCamKit = (() => {
+      const api = { kit: null, kits: ['cabin', 'apartment', 'balcony', 'round', 'rect'], stats: {}, handheldAmp: 1 };
+      const REF_ASP = 9 / 16, REF_TAN = Math.tan(THREE.MathUtils.degToRad(26));
+      const nx = (xn, z) => xn * REF_ASP * REF_TAN * Math.abs(z), ny = (yn, z) => yn * REF_TAN * Math.abs(z);
+
+      // ── atlas: albedo + emissive (boombox face, clock face) ─────────────
+      const AW = 512, AH = 256;
+      const mkCanvas = () => { const c = document.createElement('canvas'); c.width = AW; c.height = AH; return c; };
+      const cA = mkCanvas(), cE = mkCanvas(), a = cA.getContext('2d'), e = cE.getContext('2d');
+      a.fillStyle = '#000'; a.fillRect(0, 0, AW, AH); e.fillStyle = '#000'; e.fillRect(0, 0, AW, AH);
+      {   // boombox face: (0,0)-(384,176)
+        const W = 384, H = 176;
+        const g = a.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#5a6068'); g.addColorStop(0.5, '#3a3f46'); g.addColorStop(1, '#22262b');
+        a.fillStyle = g; a.fillRect(0, 0, W, H);
+        a.fillStyle = '#14161a'; a.fillRect(0, 0, W, 6); a.fillRect(0, H - 8, W, 8);
+        a.fillStyle = '#c9c4b4'; a.fillRect(10, 14, W - 20, 20);                                   // tuner scale
+        a.fillStyle = '#2a2a2a'; for (let i = 0; i < 44; i++) a.fillRect(16 + i * 8, 16 + (i % 4 ? 8 : 2), 1, i % 4 ? 6 : 12);
+        a.fillStyle = '#d01828'; a.fillRect(10, 38, W - 20, 6); a.fillRect(236, 12, 2, 24);         // red stripe + needle
+        e.fillStyle = '#ff2030'; e.fillRect(236, 12, 2, 24);
+        const spk = (cx, cy, r) => {
+          a.fillStyle = '#0b0c0e'; a.beginPath(); a.arc(cx, cy, r, 0, 6.3); a.fill();
+          a.strokeStyle = '#8a9098'; a.lineWidth = 3; a.beginPath(); a.arc(cx, cy, r - 2, 0, 6.3); a.stroke();
+          a.strokeStyle = '#30343a'; a.lineWidth = 1; for (let k = 3; k < r - 6; k += 4) { a.beginPath(); a.arc(cx, cy, k, 0, 6.3); a.stroke(); }
+          a.fillStyle = '#3c4148'; a.beginPath(); a.arc(cx, cy, r * 0.3, 0, 6.3); a.fill();
+          a.fillStyle = '#6a7078'; a.beginPath(); a.arc(cx - r * 0.08, cy - r * 0.08, r * 0.12, 0, 6.3); a.fill();
+        };
+        spk(62, 112, 52); spk(322, 112, 52);
+        a.fillStyle = '#101216'; a.fillRect(132, 58, 120, 62);                                      // cassette door
+        a.strokeStyle = '#70767e'; a.lineWidth = 2; a.strokeRect(133, 59, 118, 60);
+        a.fillStyle = '#2c3036'; a.fillRect(150, 74, 84, 30);
+        a.fillStyle = '#0a0a0c'; a.beginPath(); a.arc(170, 89, 9, 0, 6.3); a.arc(214, 89, 9, 0, 6.3); a.fill();
+        a.fillStyle = '#08141c'; a.fillRect(138, 128, 108, 36);                                     // EQ display
+        for (let i = 0; i < 9; i++) { const h = 6 + ((i * 37 + 11) % 23); e.fillStyle = i % 3 === 0 ? '#30d0ff' : '#1890ff'; for (let y = 0; y < h; y += 4) e.fillRect(144 + i * 11, 158 - y, 8, 3); }
+        e.fillStyle = '#ff3040'; e.fillRect(262, 62, 5, 5); e.fillStyle = '#ff8020'; e.fillRect(262, 74, 5, 3);
+        a.fillStyle = '#8a9098'; for (let i = 0; i < 5; i++) a.fillRect(262 + i * 0, 90 + i * 7, 20, 3);       // keys
+        a.fillStyle = '#9aa0a8'; for (let i = 0; i < 3; i++) { a.beginPath(); a.arc(112, 62 + i * 18, 6, 0, 6.3); a.fill(); }
+      }
+      {   // clock face: (0,184)-(256,256): green 7-segment 21:34
+        const X0 = 0, Y0 = 184, W = 256, H = 72;
+        a.fillStyle = '#05080a'; a.fillRect(X0, Y0, W, H); a.strokeStyle = '#2a3036'; a.lineWidth = 3; a.strokeRect(X0 + 2, Y0 + 2, W - 4, H - 4);
+        const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
+        const dig = (ctx, d, x, y, w, h, col) => {
+          const t = 5, on = SEG[d]; ctx.fillStyle = col;
+          const R = { a: [x + t, y, w - 2 * t, t], g: [x + t, y + h / 2 - t / 2, w - 2 * t, t], d: [x + t, y + h - t, w - 2 * t, t], f: [x, y + t, t, h / 2 - t * 1.5], b: [x + w - t, y + t, t, h / 2 - t * 1.5], e: [x, y + h / 2 + t / 2, t, h / 2 - t * 1.5], c: [x + w - t, y + h / 2 + t / 2, t, h / 2 - t * 1.5] };
+          for (const k of on) ctx.fillRect(...R[k]);
+        };
+        const ds = [2, 1, 3, 4], xs = [38, 82, 142, 186];
+        ds.forEach((d, i) => { dig(a, 8, X0 + xs[i], Y0 + 14, 32, 44, '#07140c'); dig(e, d, X0 + xs[i], Y0 + 14, 32, 44, '#28ff70'); });
+        e.fillStyle = '#28ff70'; e.fillRect(X0 + 125, Y0 + 26, 5, 5); e.fillRect(X0 + 125, Y0 + 42, 5, 5);
+      }
+      const mkTex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; return t; };
+      const tAlb = mkTex(cA), tEm = mkTex(cE);
+      const UV_BOOM = [0, 1 - 176 / AH, 384 / AW, 1], UV_CLOCK = [0, 0, 256 / AW, 72 / AH], UV_NONE = [0.98, 0.3, 0.99, 0.31];
+
+      // ── merged view-space geometry builder ───────────────────────────────
+      const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _nm = new THREE.Matrix3();
+      function builder() {
+        const P = [], N = [], U = [], C = [], F = [], I = [];
+        const push = (geo, pos, rot, o) => {
+          o = o || {};
+          _m.compose(_v.set(pos[0], pos[1], pos[2]), _q.setFromEuler(_e.set(rot ? rot[0] : 0, rot ? rot[1] : 0, rot ? rot[2] : 0)), _s.set(1, 1, 1));
+          _nm.getNormalMatrix(_m);
+          const gp = geo.attributes.position, gn = geo.attributes.normal, gu = geo.attributes.uv, base = P.length / 3;
+          const col = o.col || [0.02, 0.022, 0.026], gloss = o.gloss == null ? 0.4 : o.gloss, uvr = o.uv || UV_NONE;
+          for (let i = 0; i < gp.count; i++) {
+            _v.fromBufferAttribute(gp, i).applyMatrix4(_m); P.push(_v.x, _v.y, _v.z);
+            _v.fromBufferAttribute(gn, i).applyMatrix3(_nm).normalize(); N.push(_v.x, _v.y, _v.z);
+            // only the local +z face of a textured part maps the atlas rect; the rest samples a black texel
+            const front = o.uv && gn.getZ(i) > 0.9;
+            if (front) U.push(uvr[0] + gu.getX(i) * (uvr[2] - uvr[0]), uvr[1] + gu.getY(i) * (uvr[3] - uvr[1])); else U.push(0.985, 0.305);
+            C.push(col[0], col[1], col[2], gloss); F.push(o.anc || 0, front ? (o.em == null ? 1 : o.em) : 0, front ? 1 : 0);
+          }
+          const gi = geo.index; for (let i = 0; i < gi.count; i++) I.push(base + gi.getX(i));
+          geo.dispose();
+        };
+        const B = {
+          box: (c, sz, rot, o) => push(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), c, rot, o),
+          // tube between two points (rounded, so rails and pillars catch a soft highlight)
+          tube: (p0, p1, r, o) => {
+            const d = new THREE.Vector3(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]), L = d.length();
+            const g = new THREE.CylinderGeometry(r, r, L, (o && o.seg) || 14, 1, false);
+            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), eu = new THREE.Euler().setFromQuaternion(q);
+            push(g, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2], [eu.x, eu.y, eu.z], o);
+          },
+          cyl: (c, r, h, rot, o) => push(new THREE.CylinderGeometry(r, (o && o.r2) || r, h, (o && o.seg) || 16), c, rot, o),
+          done: () => {
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+            g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 4));
+            g.setAttribute('aFx', new THREE.Float32BufferAttribute(F, 3)); g.setIndex(I);
+            g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+            return g;
+          },
+        };
+        return B;
+      }
+
+      const DARK = [0.016, 0.018, 0.022], VINYL = [0.022, 0.024, 0.03], METAL = [0.05, 0.055, 0.065];
+      const KITS = {
+        // reel full-05: aircraft / cable-car cabin. Dashboard low in frame, boombox bottom-left, clock to its right.
+        cabin: { key: [0.10, 0.26, 0.62], pane: 0.8, rot: [0.0, 0.09, -0.055], build(b) {
+          b.tube([nx(-0.58, 0.85), -1.2, -0.85], [nx(-0.54, 0.85), 1.2, -0.86], 0.015, { col: DARK, gloss: 0.5, anc: -1 });       // near pillar
+          b.tube([nx(-0.30, 0.95), -1.2, -0.95], [nx(-0.27, 0.95), 1.2, -0.96], 0.019, { col: DARK, gloss: 0.5, anc: -1 });       // second pillar
+          b.box([0, -0.60, -1.02], [7, 0.1, 1.5], [0.03, 0, 0], { col: DARK, gloss: 0.6 });                                      // dashboard top
+          b.tube([-3.5, -0.535, -1.74], [3.5, -0.535, -1.74], 0.032, { col: DARK, gloss: 0.85, seg: 12 });                          // cowl roll (gasket highlight)
+          b.box([0, -0.495, -1.80], [7, 0.02, 0.05], [0.5, 0, 0], { col: METAL, gloss: 0.9 });                                       // glazing bead
+          b.box([-0.115, -0.375, -1.02], [0.33, 0.145, 0.095], [-0.3, 0.52, -0.05], { col: [0.03, 0.032, 0.036], gloss: 0.5, uv: UV_BOOM, em: 1.0 });   // boombox
+          b.box([-0.115, -0.295, -1.05], [0.25, 0.011, 0.028], [-0.3, 0.52, -0.05], { col: METAL, gloss: 0.8 });                         // its handle
+          b.tube([-0.24, -0.30, -1.12], [-0.13, 0.06, -1.14], 0.0026, { col: [0.2, 0.21, 0.23], gloss: 0.9, seg: 6 });               // antenna
+          b.box([0.20, -0.40, -1.02], [0.125, 0.05, 0.065], [-0.3, -0.3, 0.05], { col: [0.035, 0.038, 0.044], gloss: 0.7, uv: UV_CLOCK, em: 0.6 });   // clock
+          b.box([0.20, -0.43, -1.02], [0.145, 0.014, 0.085], [-0.3, -0.3, 0.05], { col: DARK, gloss: 0.6 });
+          b.box([0, 0.70, -1.1], [7, 0.16, 0.7], [-0.05, 0, 0], { col: DARK, gloss: 0.3 });                                           // roof header
+          b.tube([-3.5, 0.70, -1.42], [3.5, 0.70, -1.42], 0.022, { col: DARK, gloss: 0.7, seg: 10 });
+        } },
+        // reel full-06 / 07: a high apartment window. Deep jambs, glossy sill, one mullion, a mug and books on the sill.
+        apartment: { key: [0.07, 0.24, 0.36], pane: 0.55, build(b) {
+          const z = -1.3, xi = nx(0.84, z);
+          b.box([-xi - 0.2, 0, z + 0.14], [0.4, 3, 0.34], null, { col: DARK, gloss: 0.35, anc: -1 });
+          b.box([xi + 0.2, 0, z + 0.14], [0.4, 3, 0.34], null, { col: DARK, gloss: 0.35, anc: 1 });
+          b.box([0, ny(0.84, z) + 0.25, z + 0.14], [8, 0.5, 0.34], null, { col: DARK, gloss: 0.3 });
+          b.box([0, ny(-0.74, z) - 0.3, -0.95], [8, 0.6, 1.1], null, { col: VINYL, gloss: 0.75 });                                   // deep sill
+          b.box([-xi + 0.012, 0, z - 0.03], [0.024, 3, 0.03], null, { col: METAL, gloss: 0.8, anc: -1 });                             // sash
+          b.box([xi - 0.012, 0, z - 0.03], [0.024, 3, 0.03], null, { col: METAL, gloss: 0.8, anc: 1 });
+          b.box([0, ny(-0.74, z) + 0.012, z - 0.03], [8, 0.024, 0.03], null, { col: METAL, gloss: 0.8 });
+          b.box([0, ny(0.84, z) - 0.012, z - 0.03], [8, 0.024, 0.03], null, { col: METAL, gloss: 0.8 });
+          b.box([nx(-0.36, z), 0, z - 0.03], [0.03, 3, 0.04], null, { col: DARK, gloss: 0.6, anc: -0.62 });                           // mullion
+          const sy = ny(-0.74, z);
+          b.cyl([0.13, sy + 0.048, -1.08], 0.038, 0.095, null, { col: [0.05, 0.05, 0.055], gloss: 0.8, r2: 0.032 });                 // mug
+          b.tube([0.166, sy + 0.07, -1.08], [0.166, sy + 0.03, -1.08], 0.008, { col: [0.05, 0.05, 0.055], gloss: 0.8, seg: 6 });
+          b.box([-0.14, sy + 0.012, -1.12], [0.17, 0.024, 0.12], [0, 0.3, 0], { col: [0.03, 0.02, 0.02], gloss: 0.3 });               // books
+          b.box([-0.135, sy + 0.034, -1.12], [0.15, 0.02, 0.11], [0, 0.12, 0], { col: [0.02, 0.026, 0.034], gloss: 0.3 });
+          b.cyl([-0.12, sy + 0.075, -1.11], 0.022, 0.06, null, { col: [0.03, 0.045, 0.04], gloss: 0.9, seg: 10 });                    // small jar
+        } },
+        // reel full-03 / 04: leaning over a balcony rail, looking down the canyon. Outdoors: no pane.
+        balcony: { key: [0.07, 0.2, 0.42], pane: 0, build(b) {
+          const A = [-0.62, -0.60, -0.72], Bq = [0.95, -0.16, -1.75];
+          b.tube(A, Bq, 0.034, { col: METAL, gloss: 0.9 });                                                                           // wet handrail
+          b.tube([A[0] + 0.02, A[1] - 0.16, A[2] - 0.02], [Bq[0] + 0.02, Bq[1] - 0.26, Bq[2] - 0.02], 0.016, { col: DARK, gloss: 0.8, seg: 10 });
+          b.tube([0.30, -0.36, -1.32], [0.22, -1.6, -1.20], 0.024, { col: DARK, gloss: 0.6, seg: 10 });                                // post
+          b.tube([-0.30, -0.53, -0.93], [-0.36, -1.6, -0.86], 0.022, { col: DARK, gloss: 0.6, seg: 10 });
+          b.box([-0.75, -0.95, -0.9], [1.3, 0.5, 0.9], [0.5, 0.5, 0.2], { col: VINYL, gloss: 0.65 });                                  // parapet corner
+        } },
+      };
+
+      // ── material ────────────────────────────────────────────────────────
+      const uT = { value: 0 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uTime: uT, uS: { value: 1 }, uTanA: { value: 0 }, uRot: { value: new THREE.Matrix3() }, uKey: { value: new THREE.Color(0.1, 0.26, 0.62) }, uAmb: { value: 0.045 }, uKeyK: { value: 1 }, tAlb: { value: tAlb }, tEm: { value: tEm } },
+        vertexShader: `
+attribute vec4 aCol; attribute vec3 aFx;
+uniform float uS, uTanA; uniform mat3 uRot;
+varying vec3 vP, vN, vFx; varying vec2 vUv; varying vec4 vCol;
+void main(){
+  vec3 p = position; p.xy *= uS; p.x += aFx.x * (-p.z) * uTanA;     // re-fit the 9:16 @ 52 deg layout to this fov / aspect
+  p = uRot * p; vN = uRot * normal; vP = p; vUv = uv; vCol = aCol; vFx = aFx;
+  gl_Position = projectionMatrix * vec4(p, 1.0);
+}`,
+        fragmentShader: `
+uniform float uTime, uAmb, uKeyK; uniform vec3 uKey; uniform sampler2D tAlb, tEm;
+varying vec3 vP, vN, vFx; varying vec2 vUv; varying vec4 vCol;
+void main(){
+  vec3 n = normalize(vN), V = normalize(-vP);
+  vec3 alb = mix(vCol.rgb, texture2D(tAlb, vUv).rgb * 0.5, vFx.z);
+  // the only light is the city beyond the glass: it rakes the tops of things and dies toward the camera
+  vec3 L1 = normalize(vec3(0.1, 0.72, -0.68));
+  float reach = smoothstep(0.3, 2.0, -vP.z);
+  vec3 key = uKey * uKeyK;
+  vec3 col = alb * (uAmb * (0.6 + 0.4 * n.y) * vec3(0.7, 0.85, 1.0) * (1.0 + 13.0 * vFx.z) + key * max(dot(n, L1), 0.0) * (0.03 + 0.97 * reach * reach * reach) * 0.16);
+  vec3 R = reflect(-V, n);
+  float sp = pow(max(dot(R, normalize(vec3(0.0, 0.22, -1.0))), 0.0), mix(8.0, 140.0, vCol.a));
+  col += key * sp * vCol.a * (0.15 + 0.85 * reach * reach) * 0.3;
+  col += key * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.05 * vCol.a;
+  float fl = 0.9 + 0.1 * step(0.5, fract(uTime * 0.5));                         // displays breathe
+  col += texture2D(tEm, vUv).rgb * vFx.y * 0.9 * fl;
+  gl_FragColor = vec4(col, 0.0);                                                // alpha 0 = dry interior (composite uGlass pane)
+  #include <colorspace_fragment>
+}`,
+      });
+      const group = new THREE.Group(); group.name = 'camKit'; scene.add(group);
+      const meshes = {};
+      function meshFor(name) {
+        if (meshes[name]) return meshes[name];
+        const K = KITS[name]; if (!K) return null;
+        const b = builder(); K.build(b);
+        const m = new THREE.Mesh(b.done(), mat); m.name = 'camKit:' + name; m.frustumCulled = false; m.renderOrder = -999; m.visible = false;
+        m.userData.lodSkip = true;                      // camera-attached, never distance-culled; toggled by set()
+        group.add(m); meshes[name] = m;
+        api.stats[name] = { tris: m.geometry.index.count / 3 };
+        return m;
+      }
+      api.set = (name, o) => {
+        o = o || {};
+        const RB = window.__cityReelB, bl = window.__cityBloom;
+        for (const k in meshes) meshes[k].visible = false;
+        if (!name || name === 'none') { api.kit = null; if (RB && RB.glass) RB.glass(false, 'none'); return null; }
+        if (name === 'round' || name === 'rect') { api.kit = name; if (RB && RB.glass) RB.glass(true, name, o.wet); return name; }
+        const m = meshFor(name); if (!m) return null;
+        const K = KITS[name]; m.visible = true; api.kit = name;
+        mat.uniforms.uKey.value.setRGB(K.key[0], K.key[1], K.key[2]);
+        const wet = o.wet == null ? K.pane : o.wet;
+        if (RB && RB.glass) { if (wet > 0) RB.glass(true, 'none', wet); else RB.glass(false, 'none'); }
+        return name;
+      };
+
+      // ── handheld float (deterministic in the capture clock) ─────────────
+      const hand = { yaw: 0, pitch: 0, roll: 0 };
+      function handAt(t, amp) {
+        const D = Math.PI / 180 * 0.15 * amp;
+        hand.yaw = D * (0.62 * Math.sin(t * 1.83 + 0.7) + 0.31 * Math.sin(t * 3.11 + 2.1) + 0.12 * Math.sin(t * 6.7 + 4.0));
+        hand.pitch = D * (0.55 * Math.sin(t * 1.57 + 3.9) + 0.34 * Math.sin(t * 2.71 + 0.4) + 0.12 * Math.sin(t * 7.3 + 1.2));
+        hand.roll = D * 0.6 * Math.sin(t * 1.21 + 5.2);
+        return hand;
+      }
+      api.handheld = (amp) => { api.handheldAmp = amp === false ? 0 : amp == null || amp === true ? 1 : +amp; return api.handheldAmp; };
+      const cap = window.__cityCapture;
+      if (cap && cap.setCamera && !cap._camKitWrapped) {
+        const set0 = cap.setCamera, _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+        cap._camKitWrapped = true; cap.setCameraExact = set0;
+        cap.setCamera = (pos, look, fov) => {
+          const amp = api.handheldAmp;
+          if (!(amp > 0) || !pos || !look) return set0(pos, look, fov);
+          const t = cap.time ? cap.time() : (window.__cityProd ? window.__cityProd.time() : 0), h = handAt(t, amp);
+          _f.set(look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]); const d = _f.length() || 1; _f.multiplyScalar(1 / d);
+          _r.crossVectors(_f, UP); if (_r.lengthSq() < 1e-6) _r.set(1, 0, 0); _r.normalize(); _u.crossVectors(_r, _f);
+          const tx = Math.tan(h.yaw) * d, ty = Math.tan(h.pitch) * d, bx = 0.02 * amp * Math.sin(t * 0.9 + 1.0), by = 0.015 * amp * Math.sin(t * 1.3 + 2.0);
+          return set0([pos[0] + _r.x * bx + _u.x * by, pos[1] + _r.y * bx + _u.y * by, pos[2] + _r.z * bx + _u.z * by],
+            [look[0] + _r.x * (tx + bx) + _u.x * (ty + by), look[1] + _r.y * (tx + bx) + _u.y * (ty + by), look[2] + _r.z * (tx + bx) + _u.z * (ty + by)], fov);
+        };
+        cap.setHandheld = api.handheld;
+      }
+
+      // ── fog drift (gap 15) ───────────────────────────────────────────────
+      let wind0 = null;
+      api.fogDrift = (k) => {
+        const bl = window.__cityBloom, u = bl && bl.mist && bl.mist.mat && bl.mist.mat.uniforms.uWind; if (!u) return false;
+        if (!wind0) wind0 = u.value.clone();
+        u.value.copy(wind0).multiplyScalar(k == null ? 1.5 : +k); api.stats.fogDrift = k == null ? 1.5 : +k; return true;
+      };
+
+      // ── per-shot dim flags (gap 21) ──────────────────────────────────────
+      const dimState = { holo: 1, clock: 1 }; let glow0 = null;
+      api.dim = (f) => {
+        f = f || {};
+        dimState.holo = f.holo == null ? 1 : +f.holo; dimState.clock = f.clock == null ? 1 : +f.clock;
+        applyDim(); return { ...dimState };
+      };
+      function applyDim() {
+        const h = scene.getObjectByName('skyHolograms');
+        if (h) { if (dimState.holo < 0.5) h.layers.set(7); else h.layers.set(0); }
+        const d = scene.getObjectByName('spClockDials'), u = d && d.material && d.material.uniforms && d.material.uniforms.uGlow;
+        if (u) { if (glow0 == null) glow0 = u.value; u.value = glow0 * dimState.clock; }
+      }
+
+      // ── shots: kit / dim / portrait flags ────────────────────────────────
+      const findShot = (which) => { const L = (window.__cityShotsB || []).concat(window.__cityShots || []); return typeof which === 'number' ? L[which] : L.find((s) => s && (s.name === which || (s.id && s.id === which))); };
+      function applyFlags(s) { api.set(s && (s.kit || s.reelGlass) || null, s && s.wet != null ? { wet: s.wet } : null); api.dim(s && s.dim); }
+      api.applyShot = (which) => {
+        const s = findShot(which); if (!s || !s.pos) return null;
+        applyFlags(s); window.__cityCam.set(s.pos.slice ? s.pos.slice() : s.pos.toArray(), s.look.slice ? s.look.slice() : s.look.toArray(), s.fov || 55);
+        return { name: s.name, pos: s.pos, look: s.look, fov: s.fov || 55, portrait: !!s.portrait, kit: s.kit || s.reelGlass || null };
+      };
+      const PT = window.__cityProd;
+      if (PT && PT.goShot && !PT._camKitWrapped) {
+        const go0 = PT.goShot; PT._camKitWrapped = true;
+        PT.goShot = (which, mode) => {
+          let name = which; if (typeof which === 'number' && PT.shots) { const l = PT.shots()[which]; name = l && l.name; }
+          const ok = go0(which, mode); if (ok) applyFlags(findShot(name)); return ok;
+        };
+      }
+
+      // late-bound shot positions (the terrace market / traffic river publish their sites after their first build)
+      let lateSig = '';
+      function lateShots() {
+        const L = window.__cityShotsB; if (!Array.isArray(L)) return;
+        const TM = window.__cityTerraceMarket, q = TM && TM.shots && TM.shots.reel, ai = TM && TM.shots && TM.shots.aisle;
+        const sig = (q ? q.p.toArray ? q.p.toArray().join() : String(q.p) : '') + '|' + (ai ? '1' : '');
+        if (sig === lateSig) return; lateSig = sig;
+        const arr = (v) => v.toArray ? v.toArray() : v.slice();
+        const put = (id, name, src, extra) => { if (!src) return; const e2 = Object.assign({ id, name, pos: arr(src.p), look: arr(src.t), fov: src.fov }, extra || {}); const i = L.findIndex((x) => x && x.id === id); if (i >= 0) L[i] = e2; else L.push(e2); };
+        put('marketEye', '10 Terrace market, eye level (reel)', ai, { dim: { holo: 0, clock: 0.3 } });
+        put('marketReelV', '13 Terrace market under the canopy (reel, 9:16)', q, { portrait: true, dim: { holo: 0, clock: 0.3 } });
+      }
+
+      const sz = new THREE.Vector2();
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t; lateShots();
+        if (dimState.holo < 1 || dimState.clock < 1) applyDim();
+        if (!api.kit || !meshes[api.kit]) return;
+        renderer.getSize(sz);
+        const asp = sz.x / Math.max(1, sz.y), tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+        mat.uniforms.uS.value = tan / REF_TAN; mat.uniforms.uTanA.value = tan * (asp - REF_ASP);
+        // the kit hangs back a little from the handheld float (and breathes on its own when live)
+        const c = window.__cityCapture, live = !(c && c.active), h = live ? handAt(t, 0.35) : handAt(c.time ? c.time() : t, api.handheldAmp);
+        const k = live ? 1 : -0.6, ry = h.yaw * k, rx = h.pitch * k, rz = h.roll * (live ? 1 : 1);
+        const kr = KITS[api.kit].rot || [0, 0, 0];
+        _m.makeRotationFromEuler(_e.set(rx + kr[0], ry + kr[1], rz + kr[2])); mat.uniforms.uRot.value.setFromMatrix4(_m);
+      });
+      api.fogDrift();
+      api.mat = mat; api.kitsDef = KITS;
+      return api;
+    })();
+    // ========== END S3R3/B CAMERA-KIT MODULE ==========
   </script>
 </body>
 </html>
