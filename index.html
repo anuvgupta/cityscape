@@ -10318,7 +10318,9 @@ void main(){
         const WARMS = [0xffa040, 0xff9632, 0xff8a2c, 0xffa848, 0xff9030];   // deep amber: the scene grade pulls pale warm whites to cyan-white
         const SIGN_W = 0xffd49a, SIGN_R = 0xff6a4a;                          // gains for the white / red sign boxes (texture carries the hue)
         const SW = 2.4, PITCH = 2.7, XF = 2.95, XB = 4.35;       // stall width, pitch, counter-front / back-wall distance from the aisle axis
-        const GAL = 1;                                           // the row that carries the upper gallery
+        // the gallery row stands on the side nearer the plaza edge, so the open deck (and anyone on it) looks over the
+        // low row's dressed backs to the two tiers of sign boxes
+        const GAL = (() => { const lx = (p.x0 + p.x1) / 2 - st.cx, lz = (p.z0 + p.z1) / 2 - st.cz, uC = st.rot ? -lz : lx; return uC > 0 ? -1 : 1; })();
         const stalls = [];
         let signRow = 0;
         for (const s of [-1, 1]) for (let j = 0; j < 5; j++) {
@@ -10358,6 +10360,28 @@ void main(){
           }
           if (rnd() < 0.7) { const cv = v + (rnd() < 0.5 ? -1 : 1) * (SW / 2 + 0.14), n = 1 + Math.floor(rnd() * 3); for (let i = 0; i < n; i++) add(S, G.box, s * (XF - 0.15 + rr(-0.05, 0.05)), 0.11 + i * 0.22, cv, 0.3, 0.2, 0.24, pick([0x5a4630, 0x2a4a6a, 0x6a2a2a]), { ry: rr(-0.2, 0.2) }); }
           lights.push([s * (XF + 0.3), 1.05, v, 1.0, lc]);
+          // outward face of the row (what the open deck sees): service hatch, a board on the roof edge, plant, crates
+          {
+            const xo = s * (XB + 0.035), out = s * Math.PI / 2, low = s !== GAL;
+            if (low || j % 2 === 0) {
+              const r2 = (j + (s > 0 ? 1 : 0)) % 2 === 0, bw = low ? SW - 0.5 : 1.5, by = low ? 1.62 + 0.24 : 2.35;
+              add(S, G.box, s * (XB - 0.02), by, v, 0.12, 0.5, bw + 0.08, FRAME);
+              add(E, G.plane, s * (XB + 0.045), by, v, bw, 0.44, 1, r2 ? SIGN_R : SIGN_W, { ry: out, kind: 1, seed: sd * 3.1, uvr: signUV((signRow + 3) % SIGN_ROWS, r2), g: r2 ? 1.0 : 0.9 });
+              lights.push([s * (XB + 0.5), by, v, 0.5, r2 ? 0xff5a30 : 0xffc070]);
+              halo(s * (XB + 0.1), by, v, r2 ? 0xff4a22 : 0xffb060, 0.04, 2.4);
+            }
+            if (rnd() < 0.7) {                                                             // lit hatch with a little sill
+              const hw = rr(0.6, 1.0), hv = v + rr(-0.5, 0.5);
+              add(E, G.plane, xo + s * 0.004, 0.98, hv, hw, 0.42, 1, lc, { ry: out, kind: 2, seed: sd + 211, g: 0.75 });
+              add(S, G.box, xo + s * 0.07, 0.75, hv, 0.14, 0.03, hw + 0.1, 0x3a3c46);
+              add(S, G.box, xo + s * 0.12, 1.24, hv, 0.3, 0.02, hw + 0.2, tarp, { rz: -s * 0.35 });
+              lights.push([xo + s * 0.4, 0.95, hv, 0.45, lc]);
+            }
+            add(S, G.box, xo + s * 0.14, rr(0.9, 1.25), v + SW / 2 - 0.4, 0.26, 0.24, 0.42, 0x30343e);                 // condenser
+            add(S, G.cyl, xo + s * 0.04, 0.78, v - SW / 2 + 0.12, 0.04, 1.56, 0.04, 0x1c1e26);                           // downpipe
+            const nb2 = Math.floor(rnd() * 4);
+            for (let i = 0; i < nb2; i++) add(S, G.box, xo + s * rr(0.2, 0.34), 0.11 + (i % 2) * 0.22, v + rr(-0.9, 0.9), 0.3, 0.2, 0.26, pick([0x5a4630, 0x2a4a6a, 0x6a2a2a, 0x3a3c46]), { ry: rr(-0.3, 0.3) });
+          }
           halo(s * (XF + 0.5), 0.95, v, lc, 0.05, 3.2);
           halo(s * (sx - 0.08), sy, v, red ? 0xff4a22 : 0xffb060, 0.05, 2.4);
         }
@@ -10431,6 +10455,15 @@ void main(){
           for (const u of [-2.6, 1.4]) add(S, G.cyl, u, CYY - 0.12, cvc, 0.09, cl, 0.09, 0x3a4252, { rx: Math.PI / 2, g: 5 });           // duct runs
           add(S, G.box, 3.1, CYY - 0.13, CV0 + 1.3, 0.9, 0.16, 0.5, 0x101116);                             // junction box
           add(E, G.box, -3.3, CYY - 0.07, CV0 + 2.1, 0.7, 0.02, 0.05, 0x7fb8ff, { g: 0.5 });               // one weak cold tube far back
+          add(S, G.box, 0, CYY - 0.14, CV1 - 0.02, 9.7, 0.34, 0.07, 0x1c212c, { g: 5 });                   // outer fascia: the market's entrance
+          for (const [u, red, row, bw] of [[-1.6, false, 0, 2.6], [1.75, true, 7, 2.2], [3.75, false, 4, 1.5]]) {
+            add(S, G.box, u, CYY - 0.2, CV1 + 0.05, bw + 0.08, 0.52, 0.1, FRAME);
+            add(E, G.plane, u, CYY - 0.2, CV1 + 0.105, bw, 0.46, 1, red ? SIGN_R : SIGN_W, { kind: 1, seed: 90 + u, uvr: signUV(row, red), g: red ? 1.0 : 0.95 });
+            lights.push([u, CYY - 0.3, CV1 + 0.5, 0.6, red ? 0xff5a30 : 0xffc070]);
+            halo(u, CYY - 0.2, CV1 + 0.12, red ? 0xff4a22 : 0xffb060, 0.045, 3.0);
+          }
+          for (let k = 0; k < 7; k++) { const u = -4.2 + k * 1.4, lh = rr(0.1, 0.15); add(S, G.box, u, CYY - 0.4, CV1 - 0.05, 0.008, 0.2, 0.008, FRAME); add(E, G.cyl, u, CYY - 0.5 - lh / 2, CV1 - 0.05, 0.09, lh, 0.09, pick([0xff7a30, 0xff3a2a, 0xffa040]), { g: 1.2 }); }
+          for (const u of [-3.4, 0.4, 3.0]) { add(E, G.box, u, CYY - 0.06, CV0 + 3.4, 0.9, 0.025, 0.06, 0xffb060, { g: 1.0 }); lights.push([u, CYY - 0.1, CV0 + 3.4, 0.5, 0xffa850]); }   // warm tubes under the canopy
         }
         // string lights: poles between the stalls, zig-zag catenaries over the aisle + runs along both awning lines
         const bulbs = [];
@@ -10641,6 +10674,10 @@ void main(){
           high: { p: W(-6.4, 4.4, -12.5), t: W(0.8, 0.9, 1.5), fov: 55 },
           top: { p: W(0.01, 20, 0.5), t: W(0, 0, 0), fov: 50 },
         };
+        if (Array.isArray(window.__cityShots)) for (const k of ['aisle', 'reel', 'stall']) {
+          const q = api.shots[k], name = 'Terrace market: ' + k + (q.portrait ? ' (9:16)' : ''), i = window.__cityShots.findIndex((x) => x.name === name), e = { name, pos: q.p, look: q.t, fov: q.fov };
+          if (i >= 0) window.__cityShots[i] = e; else window.__cityShots.push(e);
+        }
         api.stats = { stalls: stalls.length, gallery: galOK, people: ppl.length, walkers: ppl.filter((q) => q.pose === 1).length, sitters: ppl.filter((q) => q.pose === 2).length, bulbs: nb, chairs, tables: tables.length, planters, halos: halos.length / 8, drawCalls: built.length, solidTris: sg.attributes.position.count / 3, peopleTris: (getPersonGeo().attributes.position.count / 3) * ppl.length };
       }
       api.rebuild = rebuild;
