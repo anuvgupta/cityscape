@@ -187,14 +187,14 @@
     },
     {
      "pos": [
-      -41.85,
+      -41.753,
       22.84,
-      -25.0
+      -23.6
      ],
      "look": [
-      -42.45,
+      -42.353,
       22.92,
-      -34.9
+      -33.5
      ],
      "fov": 55
     }
@@ -204,7 +204,8 @@
     1920,
     1080
    ],
-   "quality": "high"
+   "quality": "high",
+   "captureNote": "Retake: key B shortened from z=-25.0 to z=-23.6 (0.22 m/s). Crossing z~-23.85 drops a full-frame teal haze veil in a single frame (about -10% luma pop at frame 193 of take 1)."
   },
   {
    "id": "s3v02",
