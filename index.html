@@ -4943,6 +4943,7 @@ void main() {
             let prev = null;
             for (let i = 4; i < P.length - 4; i += 2) {
               if (river.depth[i] < 2.6 || Math.abs(P[i].x - ccx) > halfX * 1.12 || Math.abs(P[i].y - ccz) > halfZ * 1.12) { prev = null; continue; }
+              if (bridges.some((b) => Math.hypot(P[i].x - b.x, P[i].y - b.z) < 3.6)) { prev = null; continue; }   // the guard rail breaks where a bridge lands
               const hw = river.halfW[i], q = at(i, s, hw + 0.95), ryT = Math.atan2(-q[3], q[2]);
               deckList.push({ x: q[0], y: 1.12, z: q[1], sx: 0.08, sy: 1.05, sz: 0.08, ry: ryT });
               if (prev) {
@@ -14423,7 +14424,7 @@ void main(){
         for (let i = 0; i < boats.length; i++) { boatLights.setColorAt(i * 2, i % 3 === 1 ? cB : cA); boatLights.setColorAt(i * 2 + 1, cR); }
         boatRoot.add(boatMesh, boatLights);
         api.stats.boats = boats.length;
-        window.__cityBoatPos = (moored) => { if (!boatMesh) return null; window.__cityBoatMesh = boatMesh; const m = new THREE.Matrix4(); let best = null; for (let i = 0; i < boats.length; i++) { if (!!boats[i].moored !== !!moored) continue; boatMesh.getMatrixAt(i, m); const e = m.elements, d = Math.hypot(e[12], e[14]); if (!best || d < best.d) best = { x: e[12], y: e[13], z: e[14], d, i }; } return best; };   // detailer p7: framing helper (nearest barge to the centre)
+        window.__cityBoatPos = (moored) => { if (!boatMesh) return null; const m = new THREE.Matrix4(); let best = null; for (let i = 0; i < boats.length; i++) { if (!!boats[i].moored !== !!moored) continue; boatMesh.getMatrixAt(i, m); const e = m.elements, d = Math.hypot(e[12], e[14]); if (!best || d < best.d) best = { x: e[12], y: e[13], z: e[14], d, i }; } return best; };   // detailer p7: framing helper (nearest barge to the centre)
         return true;
       }
       function sail(t, dt) {
