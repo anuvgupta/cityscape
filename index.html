@@ -481,7 +481,7 @@
     window.__cityShotsB = [
       { name: '07 West telephoto on the megatowers', pos: [-300, 120, -60], look: [100, 90, 0], fov: 35, dim: { holo: 0, clock: 0.3 } },
       { name: '08 Sign canyon from the north-east', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: { holo: 0, clock: 0.3 } },
-      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-120, 45, -30], look: [0, 20, -60], fov: 42, kit: 'round',   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3 } },
+      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-100, 38, -20], look: [0, 24, 6], fov: 42, kit: 'round',   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3 } },
       { name: '11 Warm avenue look-down (reel)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 40, dim: { holo: 0, clock: 0.3 } },
       { name: '12 Rain on the window (reel, 9:16)', pos: [-100, 38, -20], look: [0, 22, 10], fov: 42, kit: 'round',   /* S3R4/B: re-aimed (full-11: bridges and the train line crossing below, small signs) */ portrait: true, dim: { holo: 0, clock: 0.3 } },
       { name: '14 Cabin, jellyfish hologram (reel, 9:16)', pos: [60, 100, -300], look: [-25.9, 100, -158.1], fov: 52, kit: 'cabin', portrait: true, dim: { holo: 0, clock: 0.3, jelly: 0.3 } },   // S3R4/B: towers under and behind the jellyfish; its halo cards off so the line-drawn bell reads (full-05)
@@ -10905,8 +10905,19 @@ void main(){
           // S3R4/B (full-08): light is scarce. One open, brightly stocked stall per row (hero) with a sign box; one more
           // sign on the far row; the rest are dark: shuttered, or a single tired tube over an unlit shelf.
           const hero = s === GAL ? j === 4 : j === 1, sign2 = s !== GAL && j === 3, shut = !hero && rnd() < 0.4, dimK = hero ? 1 : shut ? 0 : rr(0.05, 0.11);
-          stalls.push({ s, v, hero, shut });
+          // the two bays of the gallery row farthest from the canopy are open: posts and a barrier under the gallery slab,
+          // so the 'reel' camera sees the blue city through the structure beside the lit stall (full-08, left half)
+          const openBay = s === GAL && j < 2;
+          stalls.push({ s, v, hero, shut, open: openBay });
           if (hero) heroV[s] = v;
+          if (openBay) {
+            for (const e of [-1, 1]) add(S, G.box, s * (XB - 0.1), 0.8, v + e * (SW / 2 - 0.03), 0.07, 1.6, 0.07, 0x0e0f13);
+            for (const yb of [0.45, 0.95]) add(S, G.box, s * (XB - 0.1), yb, v, 0.04, 0.05, SW, 0x2a2e38);                // barrier rails at the deck edge
+            add(S, G.box, s * (XB - 0.1), 0.7, v, 0.02, 0.44, SW * 0.5, 0x8a7a2a, { g: 0.5 });                               // a hazard board on the barrier
+            for (let i = 0; i < 2; i++) add(S, G.box, s * (XF + rr(0.3, 1.0)), 0.11 + i * 0.22, v + rr(-0.8, 0.8), 0.34, 0.2, 0.28, pick([0x5a4630, 0x2a4a6a, 0x3a3c46]), { ry: rr(-0.4, 0.4) });
+            add(E, G.box, s * (XF + 0.7), 1.5, v, 0.03, 0.02, 0.5, 0x7fb8ff, { g: 0.35 });                                   // one cold work light under the slab
+            continue;
+          }
           add(S, G.box, s * (XF + 0.19), 0.26, v, 0.38, 0.52, SW, DARK);                                  // counter
           add(S, G.box, s * (XF + 0.19), 0.535, v, 0.46, 0.03, SW + 0.06, 0x3a3c46);
           add(S, G.box, s * XB, 0.76, v, 0.06, 1.52, SW, FRAME);                                          // back wall
@@ -10989,7 +11000,7 @@ void main(){
         if (galOK) {
           add(S, G.box, gs * (XF + 0.72), GY + 0.05, gvc, 1.9, 0.1, gl, 0x1a1c22);                         // slab
           add(S, G.box, gs * (XF - 0.2), GY + 0.02, gvc, 0.08, 0.16, gl, 0x0e0f13);                        // edge beam
-          add(S, G.box, gs * (XB + 0.1), GY + 0.85, gvc, 0.1, 1.6, gl, 0x101116);                          // upper back wall
+          { const w0 = -5.4 + 2 * PITCH - SW / 2 - 0.15; add(S, G.box, gs * (XB + 0.1), GY + 0.85, (w0 + gv1) / 2, 0.1, 1.6, gv1 - w0, 0x101116); }   // upper back wall (S3R4/B: only over the closed bays)
           add(S, G.box, gs * (XF + 0.75), GY + 1.62, gvc, 2.0, 0.08, gl + 0.3, 0x0c0d10);                  // upper roof
           for (let k = 0; k <= 5; k++) {
             const pv = gv0 + 0.05 + (k * (gl - 0.1)) / 5;
@@ -11001,6 +11012,7 @@ void main(){
           // shopfront on the gallery: lit windows / doorways, small warm pane rows
           for (let k = 0; k < 5; k++) {
             const pv = -5.4 + k * PITCH, lit = rnd();
+            if (k < 2) continue;
             if (k === 4 || lit < 0.25) {                                                          // S3R4/B: one lit shop under the cream sign, the rest dark
               const ww = rr(1.3, 2.1), wh = rr(0.62, 0.8), lc = k === 4 ? 0xdfe8ff : pick(WARMS), gk = k === 4 ? 0.8 : rr(0.12, 0.25);
               add(E, G.plane, gs * (XB + 0.04), GY + 1.5 - wh / 2, pv + rr(-0.15, 0.15), ww, wh, 1, lc, { ry: -gs * Math.PI / 2, kind: 2, seed: 60 + k * 3.7, g: gk });
@@ -11152,6 +11164,7 @@ void main(){
         // pose: 0 stand, 1 walk, 2 sit
         const person = (u, v, ry, pose, force, o) => {
           if (ppl.length >= 84) return false;
+          if (pose !== 1 && Math.hypot(u - 0.5, v - 9.9) < 2.3) return false;   // S3R4/B: nobody parked in front of the aisle camera
           if (pose !== 1 && !force) {
             if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.2)) return false;
             if (Math.abs(u - 0.45) < 0.7 && v > 4.6) return false;        // keep the aisle shot's sight line open
@@ -11163,7 +11176,7 @@ void main(){
           return true;
         };
         for (const st2 of stalls) {
-          const s = st2.s;
+          const s = st2.s; if (st2.open || st2.shut) continue;
           person(s * (XF + 0.82), st2.v + rr(-0.6, 0.6), -s * Math.PI / 2 + rr(-0.4, 0.4), 0, true, { gain: 0.8 });                 // vendor, backlit by the shelves
           const nc = 1 + Math.floor(rnd() * 3);
           for (let i = 0; i < nc; i++) person(s * (XF - rr(0.24, 0.7)), st2.v + rr(-1.1, 1.1), s * Math.PI / 2 + rr(-0.5, 0.5), 0);   // browsers at the counter
@@ -11183,7 +11196,7 @@ void main(){
 
         // S3R4/B: walkers on the open terrace between the canopy and the stalls, so one or two always cross close to the
         // 'reel' camera (full-08: a figure passes within 2-3 m), at varied depths
-        for (let k = 0; k < 10; k++) person(rr(-0.6, 0.6), 8.3 + rr(-0.3, 0.3), 0, 1, true, { a: rr(0.7, 2.4) * (k % 2 ? -1 : 1), b: rr(0.6, 1.3), sp: rr(0.4, 0.62), ph: (k + rnd() * 0.6) / 10 });
+        for (let k = 0; k < 3; k++) person(rr(-0.3, 0.3), 7.5 + rr(-0.1, 0.1), Math.PI / 2, 1, true, { keepRy: true, a: rr(0.3, 0.6) * (k % 2 ? -1 : 1), b: rr(0.4, 0.7), sp: rr(0.36, 0.62), ph: (k + rnd() * 0.7) / 3 });   // circuits run ACROSS the terrace (clear of the tables and of the aisle / crowd cameras)
         uRowC.value.set(heroV[1], heroV[-1]);
         // the plaza's own pacing figures would walk through the stalls: fold away the ones based inside the footprint
         scene.traverse((o) => {
@@ -11220,7 +11233,7 @@ void main(){
         }
         bm.instanceMatrix.needsUpdate = true; if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
         bm.computeBoundingSphere(); reg(bm, 'tmBulbs', undefined, 260);
-        for (const q of ppl) if (q.pose === 1) q.ry = 0;
+        for (const q of ppl) if (q.pose === 1 && !q.keepRy) q.ry = 0;
         const pm = peopleMesh(ppl, peopleMat, false); pm.frustumCulled = false; reg(pm, 'tmPeople', undefined, 88);
         reg(halosMesh(halos), 'tmHalos', 6);
         {
@@ -11239,7 +11252,7 @@ void main(){
         api.shots = {
           aisle: { p: W(0.5, 0.84, 9.9), t: W(-0.1, 0.92, 0), fov: 55, focus: 9, aperture: 0.45 },
           reel: { p: W(RC[0], 0.85, RC[1]), t: W(GAL * 3.0, 1.8, 5.0), fov: 48, portrait: true, focus: 9, aperture: 0.4 },          // full-08: under the canopy, across the terrace to the two-storey row
-          stall: { p: W(-GAL * 0.9, 0.82, 6.6), t: W(GAL * 3.6, 0.95, 5.3), fov: 60, focus: 4.2, aperture: 0.5 },
+          stall: { p: W(-GAL * 0.9, 0.82, 5.6), t: W(GAL * 3.6, 0.95, 5.2), fov: 60, focus: 4.2, aperture: 0.5 },
           crowd: { p: W(0.2, 0.86, 4.6), t: W(-0.3, 0.8, -2), fov: 42, focus: 6, aperture: 0.5 },
           high: { p: W(-6.4, 4.4, -12.5), t: W(0.8, 0.9, 1.5), fov: 55 },
           top: { p: W(0.01, 20, 0.5), t: W(0, 0, 0), fov: 50 },
@@ -20132,7 +20145,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 vs += tc * smoothstep(0.25, 1.6, max(tc.r, max(tc.g, tc.b))) * (i == 3 ? 0.5 : 1.0);
               }
               c0 += vs * 0.028 * gFogK;
-              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.27 + 0.68 * smoothstep(0.02, 0.34, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
+              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.24 + 0.76 * smoothstep(0.04, 0.5, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
               c0 *= 1.0 - 0.42 * gEdge;                                                        // dark meniscus rim
               c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
               c0 *= 1.0 + 0.5 * gMot + 0.15 * gStreak;                                           // rivulets mottle the lights
@@ -23960,7 +23973,7 @@ void main() {
             { float l = floor(sz / 2.4), d = mh11(l + floor(p.y / 84.0) * 5.0) > 0.5 ? 1.0 : -1.0;
               float q = p.x / 11.0 + d * uTime * 0.55 + mh11(l * 5.1) * 9.0; car += az * smoothstep(0.32, 0.1, abs(fract(q) - 0.5)) * step(0.35, mh11(floor(q) + l * 17.0)); }
             vec3 stc = mix(vec3(1.0, 0.36, 0.86), vec3(1.0, 0.9, 1.0), n);
-            col += stc * st * (1.0 + 1.0 * n) + vec3(1.0, 0.95, 1.0) * car * 1.2 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
+            col += stc * st * (0.7 + 0.75 * n) + vec3(1.0, 0.95, 1.0) * car * 1.1 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
             col += vec3(0.85, 0.2, 0.9) * lane * (0.6 + 0.7 * n);
             vec2 c = floor(p / 5.0); float h = mh21(c + 3.1);
             vec2 f = fract(p / 5.0) - 0.5;
