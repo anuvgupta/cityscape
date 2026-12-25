@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.84)
+## Current State (v0.85)
+
+Season 3 performance / LOD audit, part 2 (iPad Safari; only invisible cost cut, looks unchanged):
+- Flying craft levels: `__cityLOD.instanceLevels(mesh, { attrs, pos, ext, keep })` places every shader-animated instance on the CPU with the module's own path and packs it into the full hull or a vertex-cluster level (grid 16 / 8), each used only while its cluster cell projects under 0.75 px. Lamp, nozzle and beacon vertices are never merged (`simplify(geo, grid, keep)`). Applied to the reel craft bodies (`reelCraftBody`) and the sky-lane hulls (`r5bCraftHulls`): about 45k fewer triangles at the aerial camera, at most 2 extra draw calls. `__cityLOD.levelsOn = false` for A/B.
+- Prop compaction now intersects with the existing chunk-nearest-point cull (it can only ever draw fewer instances than before), and its rebuild test accounts for threshold changes (fov, tier, viewport). Moving-camera check (41-frame aerial-to-street descent, lagging vs eager rebuild): at most 12 pixels differ by more than 32/255.
+- Audit of the new season-3 assets: p8 `spSteamworks` (registered, 42k tris in one merged draw), p9 holograms / terrain (no new batches), terrace market, hero lights, magenta pocket and camera kits are all registered or lodSkip by design.
+- Medium, 960x540, v0.84 content without the audit -> with it (calls / triangles): wide aerial 357 / 1.76M -> 358 / 1.57M; mid skyline 368 / 2.15M -> 365 / 1.97M; street 417 / 2.35M -> 421 / 2.10M; market 353 / 2.40M -> 351 / 2.21M; magenta pocket 22 / 93k (unchanged). High: aerial 382 / 1.98M -> 384 / 1.78M; skyline 380 / 2.36M -> 378 / 2.18M; street 434 / 2.50M -> 438 / 2.32M; market 364 / 2.55M -> 363 / 2.39M. Screenshots at all five cameras match the baseline (Medium: at most 2 pixels differ by more than 32/255).
+
+## Previous State (v0.84)
 
 Detail pass p9 (holograms + terrain) merged:
 - Rooftop hologram figures (`skyHolograms`): robe, hanging sleeve, shoulder mantle, double halo and two projection rings in the same merged instanced draw; scan-row shader (crawling antialiased rows, faint meridians, fresnel silhouette, dropped rows, refresh band, dissolving feet, soft knee). Still somewhat brighter than the target faint glow.

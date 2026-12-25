@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.84</div>
+    <div class="title">Cityscape · v0.85</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -1331,7 +1331,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       // Vertex-clustering decimation (any attributes): vertices snapped to a grid of `grid` cells
       // across the largest extent, split by dominant normal axis and by custom per-vertex attribute
       // values (part colours / emissive flags never bleed); degenerate triangles dropped.
-      function simplify(src, grid) {
+      function simplify(src, grid, keep) {   // keep(i): vertex i is never merged (perf audit s3: lamps / emissive parts stay exact)
         if (!src || !src.attributes.position || src.groups.length > 1 || src.morphAttributes.position) return null;
         for (const k in src.attributes) if (src.attributes[k].isInterleavedBufferAttribute) return null;
         const pos = src.attributes.position, nor = src.attributes.normal, n = pos.count;
@@ -1348,7 +1348,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
             const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i), ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
             nk = ax >= ay && ax >= az ? (nx > 0 ? 1 : 2) : ay >= az ? (ny > 0 ? 3 : 4) : (nz > 0 ? 5 : 6);
           }
-          let key = (((Math.floor((x - bb.min.x) / cs) * 1031 + Math.floor((y - bb.min.y) / cs)) * 1031 + Math.floor((z - bb.min.z) / cs)) * 8 + nk) + '';
+          let key = keep && keep(i) ? 'k' + i : (((Math.floor((x - bb.min.x) / cs) * 1031 + Math.floor((y - bb.min.y) / cs)) * 1031 + Math.floor((z - bb.min.z) / cs)) * 8 + nk) + '';
           for (const a of extra) { const s = a.itemSize; for (let j = 0; j < s; j++) key += ',' + Math.round(a.array[i * s + j] * 16); }
           let r = keyMap.get(key);
           if (r === undefined) { r = reps.length; keyMap.set(key, r); reps.push(i); acc.push(0, 0, 0, 0); }
@@ -1804,8 +1804,15 @@ vec4 diffuseColor = vec4( diffuse, opacity );
             for (const [at, ar] of ch.srcA) { at.array.set(ar); at.clearUpdateRanges && at.clearUpdateRanges(); at.needsUpdate = true; }
             ch.pk = null;
           }
-          if (on && ch.pos && api.compactOn !== false) compact(ch, t.px * (pol.pxMul || 1) / K * 0.94, rec);
-          else if (on && ch.sizes) {
+          if (on && ch.pos && api.compactOn !== false) {
+            compact(ch, t.px * (pol.pxMul || 1) / K * 0.94, rec);
+            // the chunk-nearest-point cull below still applies on top (sorted prefix [0, lo) of the original order):
+            // ch.kc[lo] = how many of those survived the per-instance pass, i.e. the packed count to draw
+            const smin = d * t.px * (pol.pxMul || 1) / K * 0.94, sz = ch.sizes;
+            let lo = 1, hi = sz.length;
+            while (lo < hi) { const m = (lo + hi) >> 1; if (sz[m] >= smin) lo = m + 1; else hi = m; }
+            const c = ch.kc[lo]; if (ch.mesh.count !== c) ch.mesh.count = c;
+          } else if (on && ch.sizes) {
             // audit: per-instance screen-size cull inside the chunk (same px threshold as the chunk
             // cull, measured at the chunk's nearest point, so it only ever drops sub-threshold instances)
             const smin = d * t.px * (pol.pxMul || 1) / K * 0.94, sz = ch.sizes;
@@ -1833,18 +1840,26 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       const _cl = new THREE.Vector3(), _wi = new THREE.Matrix4();
       function compact(ch, thr, rec) {
         if (rec._camF !== frameNo) { rec._camF = frameNo; _wi.copy(rec.c.group.matrixWorld).invert(); rec._cl = (rec._cl || new THREE.Vector3()).copy(_cam).applyMatrix4(_wi); }
-        const cl = rec._cl, st = ch.pk;
-        if (st && st.thr === thr && Math.hypot(cl.x - st.x, cl.y - st.y, cl.z - st.z) < st.slack) return;
-        const F = 0.5, P = ch.pos, S = ch.sizes, n = S.length, src = ch.srcM, dst = ch.mesh.instanceMatrix.array, sc = ch.srcC;
+        const cl = rec._cl, st = ch.pk, F = 0.5;
+        if (st && !api.compactEager) {
+          // a dropped instance had size < dCut * thr0 * F; it stays under the full threshold while
+          // (dCut - moved) * thr >= dCut * thr0 * F, i.e. moved <= dCut * (1 - F / r) with r = thr / thr0 (used at half that, so the lag stays far below it)
+          const r = thr / st.thr;
+          if (r > F && r < 1.5 && Math.hypot(cl.x - st.x, cl.y - st.y, cl.z - st.z) < st.dCut * (1 - F / r) * 0.5) return;
+        }
+        const P = ch.pos, S = ch.sizes, n = S.length, src = ch.srcM, dst = ch.mesh.instanceMatrix.array, sc = ch.srcC;
         const thrF = thr * F;
         let k = 0, dCut = Infinity, h = 0;
+        const kc = ch.kc || (ch.kc = new Uint32Array(n + 1));
         for (let i = 0; i < n; i++) {
+          kc[i] = k;
           const dx = P[i * 4] - cl.x, dy = P[i * 4 + 1] - cl.y, dz = P[i * 4 + 2] - cl.z;
           const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - P[i * 4 + 3]);
           if (S[i] >= d * thrF) { h = (h * 31 + i + 1) | 0; k++; } else if (d < dCut) dCut = d;
         }
+        kc[n] = k;
         const changed = !st || st.k !== k || st.h !== h;
-        ch.pk = { x: cl.x, y: cl.y, z: cl.z, thr, k, h, slack: dCut === Infinity ? 1e9 : dCut * (1 - F) * 0.9 };
+        ch.pk = { x: cl.x, y: cl.y, z: cl.z, thr, k, h, dCut: dCut === Infinity ? 1e9 : dCut };
         if (!changed) return;
         if (k === n) { dst.set(src); if (sc) ch.mesh.instanceColor.array.set(sc); for (const [at, ar] of ch.srcA) at.array.set(ar); }
         else {
@@ -1863,7 +1878,6 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         im.needsUpdate = true;
         if (sc) { const ic = ch.mesh.instanceColor; if (ic.clearUpdateRanges) { ic.clearUpdateRanges(); ic.addUpdateRange(0, Math.max(1, k) * 3); } ic.needsUpdate = true; }
         for (const [at, , w] of ch.srcA) { if (at.clearUpdateRanges) { at.clearUpdateRanges(); at.addUpdateRange(0, Math.max(1, k) * w); } at.needsUpdate = true; }
-        ch.mesh.count = k;
       }
       function heroLod(rec) {
         const o = rec.src, h = rec.h, t = api.settings, n = o.count, a = o.instanceMatrix.array;
@@ -1923,7 +1937,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           if (!hudStat.t0) hudStat.t0 = now;
           if (now - hudStat.t0 >= 0.5) { hudStat.fps = hudStat.n / (now - hudStat.t0); hudStat.n = 0; hudStat.t0 = now; drawHud(); }
           auto.sample(now, dt);
-          if (!api.enabled) { runGates(); return; }
+          if (!api.enabled) { runGates(); runLevels(); return; }
           K = window.innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
           // r3/A: exp2 fog transmittance < ~0.15% beyond 2.55 / density: cull chunks / registered props there
           fogCap = scene.fog && scene.fog.isFogExp2 && scene.fog.density > 1e-4 ? 3.2 / scene.fog.density : Infinity;
@@ -1950,6 +1964,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           api._visibleChunks = s.visible;
           regLod();
           runGates();
+          runLevels();
         } finally { if (S) S.cur = prevCtx; }
       };
 
@@ -1987,6 +2002,64 @@ vec4 diffuseColor = vec4( diffuse, opacity );
           if (api.enabled && api.gatesOn !== false) { try { show = g.fn(_frus, _cam) !== false; } catch (e) { show = true; } }
           if (!show && !g.hid) { g.hid = true; g.mask = o.layers.mask; o.layers.mask = 1 << HIDDEN; }
           else if (show && g.hid) { g.hid = false; o.layers.mask = g.mask; }
+        }
+      }
+
+      // ── perf audit s3: screen-size levels for shader-animated instance batches ──
+      // instanceLevels(mesh, { attrs, pos(i, A, out) -> out.x/y/z (A = pristine per-instance arrays by name),
+      //   ext: largest instance extent (m), grids: [16, 8] })
+      // The flying-craft hulls are placed by their vertex shaders, so the chunker cannot see them. Each frame
+      // (final camera pose, the module's own time uniform already set) every instance is placed on the CPU
+      // with the same analytic path and packed into one of up to three batches: full geometry, or vertex-
+      // cluster levels of the same mesh, each used only while its cluster cell projects under ~0.75 px (stricter than the
+      // prop-level rule: rim light / lamps on a moving craft). The extra batches share the material: 1-2 more draw calls.
+      const ilv = [];
+      api.instanceLevels = (mesh, o) => {
+        const g = mesh.geometry, names = o.attrs, grids = o.grids || [16, 8];
+        const A = {}; for (const k of names) { const at = g.attributes[k]; A[k] = at.array.slice(); const own = new THREE.InstancedBufferAttribute(at.array.slice(), at.itemSize); own.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, own); }
+        const n = mesh.isInstancedMesh ? mesh.count : g.instanceCount;
+        const lv = [{ m: mesh, geo: g, px: Infinity }];
+        let prev = g;
+        for (const G of grids) {
+          const sg = simplify(g, G, o.keep); if (!sg || sg.index.count >= (prev.index ? prev.index.count : prev.attributes.position.count) * 0.8) { freeGeo(sg); continue; }
+          for (const k of names) { sg.deleteAttribute(k); const at = g.attributes[k]; const own = new THREE.InstancedBufferAttribute(new at.array.constructor(at.array.length), at.itemSize); own.setUsage(THREE.DynamicDrawUsage); sg.setAttribute(k, own); }
+          sg.userData.lodShared = (sg.userData.lodShared || []).filter((k) => !names.includes(k));
+          const m = mesh.isInstancedMesh ? new THREE.InstancedMesh(sg, mesh.material, Math.max(1, n)) : new THREE.Mesh(sg, mesh.material);
+          if (!mesh.isInstancedMesh) sg.instanceCount = 0; else m.count = 0;
+          m.name = mesh.name + ':lv' + G; m.frustumCulled = false; m.renderOrder = mesh.renderOrder; m.matrixAutoUpdate = mesh.matrixAutoUpdate;
+          m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale); m.userData.lodSkip = true; m.userData.reelKeep = mesh.userData.reelKeep;
+          mesh.parent.add(m); lv.push({ m, geo: sg, px: G * 0.75 }); prev = sg;
+        }
+        if (lv.length < 2) return null;
+        const rec = { mesh, lv, A, names, n, pos: o.pos, ext: o.ext, sig: '', out: { x: 0, y: 0, z: 0 } };
+        ilv.push(rec); return rec;
+      };
+      function runLevels() {
+        for (let q = ilv.length - 1; q >= 0; q--) {
+          const r = ilv[q], src = r.mesh;
+          if (!attached(src)) { for (const L of r.lv) if (L.m !== src && L.m.parent) { L.m.parent.remove(L.m); L.geo.dispose(); } ilv.splice(q, 1); continue; }
+          let vis = true; for (let p = src; p && p !== scene; p = p.parent) if (!p.visible) { vis = false; break; }
+          const n = r.n, cnt = r.lv.map(() => 0), lvOf = r.lvOf || (r.lvOf = new Uint8Array(n));
+          const on = vis && api.enabled && api.levelsOn !== false;
+          src.updateWorldMatrix(true, false);
+          let sig = on ? '' : 'off';
+          if (on) for (let i = 0; i < n; i++) {
+            r.pos(i, r.A, r.out); _v.set(r.out.x, r.out.y, r.out.z).applyMatrix4(src.matrixWorld);
+            const pxs = r.ext * K / Math.max(_v.distanceTo(_cam), 1e-3);
+            let l = 0; for (let k = 1; k < r.lv.length; k++) if (pxs < r.lv[k].px) l = k;
+            lvOf[i] = l; sig += l;
+          }
+          for (let k = 1; k < r.lv.length; k++) r.lv[k].m.visible = on && vis;
+          if (sig === r.sig) continue;
+          r.sig = sig;
+          for (let i = 0; i < n; i++) {
+            const l = on ? lvOf[i] : 0, L = r.lv[l], j = cnt[l]++;
+            for (const k of r.names) { const at = L.geo.attributes[k], w = at.itemSize; at.array.set(r.A[k].subarray(i * w, i * w + w), j * w); }
+          }
+          r.lv.forEach((L, l) => {
+            for (const k of r.names) L.geo.attributes[k].needsUpdate = true;
+            if (L.m.isInstancedMesh) L.m.count = cnt[l]; else L.geo.instanceCount = cnt[l];
+          });
         }
       }
 
@@ -16325,6 +16398,12 @@ void main(){
           for (const k of ['aA', 'aB', 'aC']) bg.setAttribute(k, g.attributes[k]);
           const bm = new THREE.InstancedMesh(bg, craftBodyMat, Math.max(1, n)); bm.count = n; bm.name = 'reelCraftBody';
           bm.frustumCulled = false; root.add(bm);   // path-animated in the vertex shader: no static bounds to cull or LOD by (~250 tris/craft)
+          // perf audit s3: screen-size levels (CPU copy of the shader path below; hull 4.75 m x 0.76, +15% margin)
+          if (window.__cityLOD && window.__cityLOD.instanceLevels) window.__cityLOD.instanceLevels(bm, { attrs: ['aA', 'aB', 'aC'], ext: 4.75 * 0.76 * 1.15, keep: ((bp) => (i) => bp[i] > 0.5 && Math.abs(bp[i] - 7) > 0.5)(bg.attributes.aBp.array), pos: (i, A, o) => {
+            const a = A.aA, b = A.aB, c = A.aC, t = uT.value, dx = b[i * 3] - a[i * 3], dy = b[i * 3 + 1] - a[i * 3 + 1], dz = b[i * 3 + 2] - a[i * 3 + 2], L = Math.hypot(dx, dy, dz) || 1;
+            const u = c[i * 4 + 1] + t * c[i * 4] / L, f = u - Math.floor(u), sl = Math.hypot(dz, dx) || 1, w = Math.sin(t * 0.21 + c[i * 4 + 1] * 40) * c[i * 4 + 2];
+            o.x = a[i * 3] + dx * f - dz / sl * w; o.y = a[i * 3 + 1] + dy * f + Math.sin(t * 0.37 + c[i * 4 + 1] * 23) * 1.2; o.z = a[i * 3 + 2] + dz * f + dx / sl * w;
+          } });
         }
         api.stats.craft = n; api.stats.corridors = corridors.length;
       }
@@ -17706,6 +17785,14 @@ void main(){
         { const th = T.root.children.find((o) => o.name === 'trafficHulls'); if (th) { th.visible = false; if (th.geometry) th.geometry.instanceCount = 0; } }
         root.add(hullMesh);
         if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(hullMesh, { near: hullMesh, cull: 4000 });
+        // perf audit s3: screen-size levels (CPU copy of the hull path: lane + drift + bob + weave; 4.7 m hull x 1.25 x 0.86, +15%)
+        if (window.__cityLOD && window.__cityLOD.instanceLevels) window.__cityLOD.instanceLevels(hullMesh, { attrs: ['aLane', 'aMove', 'aLook'], ext: 4.7 * 1.25 * 0.86 * 1.15, keep: ((bp) => (i) => bp[i] > 0.5 && Math.abs(bp[i] - 7) > 0.5)(hg.attributes.aBp.array), pos: (i, A, o) => {
+          const ln = A.aLane, mv = A.aMove, lk = A.aLook, t = uT.value, mx = mv[i * 4], mz = mv[i * 4 + 1], ml = Math.hypot(mx, mz) || 1, dx = mx / ml, dz = mz / ml;
+          const Ll = ln[i * 4 + 3] || 1, sv = mv[i * 4 + 3] + t * mv[i * 4 + 2], sm = sv - Math.floor(sv / Ll) * Ll, seed = lk[i * 4 + 3];
+          const wv = Math.sin(sm * 0.021 + seed * 17) * 2.2;
+          o.x = ln[i * 4] + dx * sm - dz * wv; o.z = ln[i * 4 + 2] + dz * sm + dx * wv;
+          o.y = ln[i * 4 + 1] + Math.sin(t * 0.6 + seed * 40) * 0.8 + Math.sin(sm * 0.05 + seed * 9) * 1.5;
+        } });
         api.stats.craft = { air, kept, streetCut: cut };
       }
 
