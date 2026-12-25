@@ -10706,6 +10706,7 @@ void main(){
     p.x += sin(uTime * 0.7 + aMove.w * 50.0) * 0.012 * p.y * (1.0 - moving);
   }
 #ifndef LD_METAL
+  p.z += max(position.y - 0.45, 0.0) * (0.05 + 0.06 * fract(aMove.w * 17.3)) * moving;   // detailer p2: walkers lean into the stride
   // detailer p2: per-person build (shoulder / hip width, depth) so a crowd is not one clone
   p.x *= 0.92 + 0.2 * fract(aMove.w * 57.3 + 0.21); p.z *= 0.92 + 0.22 * fract(aMove.w * 131.7 + 0.63);
   { float slim = step(0.5, fract(aMove.w * 211.3 + 0.11));   // half the crowd: narrower shoulders, a waist, slightly wider hips
@@ -11086,11 +11087,11 @@ void main(){
           // arm: wrist -> forearm -> elbow -> upper arm -> shoulder
           parts.push({ g: (lo ? taper(0.022, 0.036, 0.31, 0, 0, 3) : L([[0.019, -0.155], [0.025, -0.08], [0.026, 0.0], [0.034, 0.09], [0.037, 0.145], [0.012, 0.16]], 7)).rotateZ(sx * 0.05).rotateX(-0.06).translate(sx * 0.121, ELB, 0.004), c: cloth, sw: asw, bob: B, aux: ARM });
           parts.push({ g: Sp(0.023, 5, 3).scale(0.8, 1.3, 0.85).translate(sx * 0.113, 0.405, 0.014), c: skin, sw: asw, bob: B, small: 1, aux: HAND });
-          parts.push({ g: Sp(0.037, 6, 4).scale(1, 0.85, 0.95).translate(sx * 0.108, 0.727, 0), c: cloth, bob: B, small: 1, aux: TOP });   // shoulder cap
+          parts.push({ g: Sp(0.037, 6, 4).scale(1, 0.85, 0.95).translate(sx * 0.108, 0.716, 0), c: cloth, bob: B, small: 1, aux: TOP });   // shoulder cap
         }
         // pelvis (trousers) + torso (shirt): hem -> waist -> chest -> square shoulders -> collar
         parts.push({ g: L([[0.001, 0.405], [0.074, 0.425], [0.088, 0.47], [0.082, 0.525]], 10, 0.6), c: dark, bob: B, aux: PANT });
-        parts.push({ g: L([[0.093, 0.49], [0.085, 0.57], [0.098, 0.65], [0.115, 0.712], [0.113, 0.745], [0.08, 0.772], [0.026, 0.79]], 12, 0.64), c: cloth, bob: B, aux: TOP });
+        parts.push({ g: L([[0.093, 0.49], [0.085, 0.57], [0.098, 0.64], [0.115, 0.7], [0.113, 0.73], [0.078, 0.757], [0.026, 0.772]], 12, 0.64), c: cloth, bob: B, aux: TOP });
         parts.push({ g: taper(0.024, 0.021, 0.06, 0, 0.8, 6), c: skin, bob: B, small: 1, aux: SKIN });                                              // neck
         parts.push({ g: Sp(0.056, 10, 6).scale(0.9, 1.15, 1.0).translate(0, 0.848, 0.004), c: skin, bob: B, aux: SKIN });       // head
         parts.push({ g: Sp(0.012, 4, 3).scale(0.8, 1.3, 1).translate(0, 0.84, 0.056), c: skin, bob: B, small: 1, aux: SKIN });                       // nose
@@ -12452,15 +12453,29 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         // lone figure in a long coat + wide-brim hat, standing near the edge, facing the skyline
         {
           const [fr, ff] = Q(9.0, 0.8);
-          const coat = new THREE.LatheGeometry([new THREE.Vector2(0.0, 0.0), new THREE.Vector2(0.17, 0.0), new THREE.Vector2(0.2, 0.15), new THREE.Vector2(0.17, 0.42),
-            new THREE.Vector2(0.15, 0.62), new THREE.Vector2(0.2, 0.74), new THREE.Vector2(0.17, 0.8), new THREE.Vector2(0.07, 0.84), new THREE.Vector2(0.0, 0.85)], 12);
-          M.add(coat, mat4(fr, 0.2, ff, 1, 1, 0.75));
-          for (const s of [-1, 1]) rod(P(fr + s * 0.07, 0, ff), P(fr + s * 0.07, 0.25, ff), 0.05, true);
-          for (const s of [-1, 1]) rod(P(fr + s * 0.2, 0.86, ff), P(fr + s * 0.23, 0.48, ff + 0.03), 0.045, true);
-          M.add(sph, mat4(fr, 1.05, ff, 0.085, 0.1, 0.085));
-          M.add(cyl, mat4(fr, 1.12, ff, 0.17, 0.015, 0.17));
-          M.add(cyl, mat4(fr, 1.17, ff, 0.09, 0.09, 0.09));
-          M.add(box, mat4(fr, 0.74, ff - 0.13, 0.2, 0.26, 0.1));    // backpack
+          // detailer p2 (people): a proper silhouette for ref-1's lone figure (was a lathe bell with the
+          // head sunk into it): long coat with a waist, square shoulders and an upturned collar, legs
+          // with boots, arms that hang clear of the body with hands, a neck, and a fedora with a
+          // pinched crown and a real brim. Still one merged draw with the rooftop kit.
+          const V2 = (r, y) => new THREE.Vector2(r, y);
+          const coat = new THREE.LatheGeometry([V2(0.0, 0.0), V2(0.2, 0.0), V2(0.205, 0.03), V2(0.168, 0.24), V2(0.138, 0.42), V2(0.132, 0.5),
+            V2(0.148, 0.6), V2(0.174, 0.69), V2(0.17, 0.735), V2(0.13, 0.78), V2(0.07, 0.81), V2(0.0, 0.815)], 14);
+          M.add(coat, mat4(fr, 0.22, ff, 1, 1, 0.66));
+          M.add(new THREE.LatheGeometry([V2(0.075, 0.0), V2(0.1, 0.03), V2(0.088, 0.085), V2(0.07, 0.09)], 10), mat4(fr, 1.0, ff, 1, 1, 0.85));   // collar
+          for (const s of [-1, 1]) {
+            rod(P(fr + s * 0.075, 0.03, ff), P(fr + s * 0.075, 0.3, ff), 0.052, true);                    // leg
+            M.add(sph, mat4(fr + s * 0.075, 0.035, ff + 0.03, 0.055, 0.04, 0.1));                         // boot
+            rod(P(fr + s * 0.18, 0.93, ff), P(fr + s * 0.208, 0.7, ff - 0.01), 0.048, true);                // upper arm
+            rod(P(fr + s * 0.208, 0.7, ff - 0.01), P(fr + s * 0.2, 0.5, ff + 0.03), 0.04, true);       // forearm
+            M.add(sph, mat4(fr + s * 0.208, 0.7, ff - 0.01, 0.048, 0.048, 0.048));                           // elbow
+            M.add(sph, mat4(fr + s * 0.198, 0.465, ff + 0.035, 0.032, 0.046, 0.032));                     // hand
+            M.add(sph, mat4(fr + s * 0.165, 0.94, ff, 0.058, 0.048, 0.058));                                // shoulder
+          }
+          M.add(cyl, mat4(fr, 1.045, ff, 0.036, 0.08, 0.036));                                             // neck
+          M.add(sph, mat4(fr, 1.135, ff, 0.074, 0.09, 0.08));                                              // head
+          M.add(new THREE.LatheGeometry([V2(0.0, 0.0), V2(0.178, 0.0), V2(0.185, 0.012), V2(0.092, 0.02), V2(0.088, 0.095), V2(0.058, 0.125), V2(0.0, 0.118)], 14), mat4(fr, 1.185, ff, 1, 1, 1));   // fedora
+          M.add(sph, mat4(fr, 0.8, ff - 0.135, 0.11, 0.15, 0.06));    // backpack (rounded)
+          M.add(box, mat4(fr, 0.69, ff - 0.165, 0.14, 0.07, 0.03));   // pack pocket
           api.figure = P(fr, 0, ff);
         }
         // r2/B: AC condensers (box + fan shroud + grille ring) and a vent stack near the back
