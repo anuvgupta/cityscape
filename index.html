@@ -6121,9 +6121,16 @@ vec3 vkEnv(vec3 R){
 }
 // detailer p7: rim light from the city (world-space normal n, view dir V): a cold edge where a panel turns away,
 // cyan canyon glow on the faces that look down at the street, a wet sheen on the faces that look up
+// detailer p7: rain on the bodywork: splash rings popping on the faces that look up (fades out once a cell is sub-pixel)
+float vkRain(vec3 p, vec3 nL, float t){
+  vec2 g = p.xz * 34.0, c = floor(g), f = fract(g) - 0.5;
+  float h = fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453), ph = fract(t * (1.1 + h) + h * 7.0);
+  float ring = smoothstep(0.13, 0.0, abs(length(f) - ph * 0.42)) * (1.0 - ph) * (1.0 - ph);
+  return step(0.72, h) * ring * smoothstep(0.5, 0.9, nL.y) * (1.0 - smoothstep(0.25, 0.7, fwidth(g.x) + fwidth(g.y)));
+}
 vec3 vkRim(vec3 n, vec3 V){
   float f = 1.0 - clamp(dot(n, V), 0.0, 1.0);
-  return vec3(0.10, 0.30, 0.56) * pow(f, 4.0) * 0.45 * (0.55 + 0.45 * smoothstep(-0.6, 0.3, n.y))
+  return vec3(0.10, 0.30, 0.56) * pow(f, 4.0) * 0.34 * (0.55 + 0.45 * smoothstep(-0.6, 0.3, n.y))
        + vec3(0.006, 0.026, 0.04) * smoothstep(0.25, 1.0, -n.y) + vec3(0.004, 0.008, 0.014) * smoothstep(0.5, 1.0, n.y);
 }`;
       // per-instance variant attribute for InstancedMesh users (instance i -> variant), 64 slots
@@ -6160,6 +6167,7 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
   totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x);
   totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.2;
   totalEmissiveRadiance += vkRim(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(vkV, viewMatrix)) * vkLit * (1.0 - 0.6 * vkZ.y);
+  totalEmissiveRadiance += vec3(0.16, 0.34, 0.55) * vkRain(vVp, normalize(vVn), vkTime) * step(vVg, 0.5);
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
   { float vkB = 0.15 - 0.03 * vVp.z;   // cabin seen through the glass: warm instrument glow under the windscreen, a cold screen between the seats
     totalEmissiveRadiance += vkZ.x * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
@@ -6168,7 +6176,7 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
           if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 { float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
         };
-        mat.customProgramCacheKey = () => 'vehKit6' + (opts.nearFade || '');
+        mat.customProgramCacheKey = () => 'vehKit7' + (opts.nearFade || '');
         return mat;
       };
       return kit;
@@ -15586,6 +15594,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
   if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
+  if (vBp < 0.5) col += vec3(0.16, 0.34, 0.55) * vkRain(kp, kn, vkTime);
   col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
   col += acc * (0.9 * Z.z + 1.0 * Z.w);
   col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
@@ -16924,6 +16933,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.06;   // detailer p7: was 0.3; on the flat screen panel the lobe lit the whole pane
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
   if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
+  if (vBp < 0.5) col += vec3(0.16, 0.34, 0.55) * vkRain(kp, normalize(vLn), vkTime);
   vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
   em += acc * (0.9 * Z.z + 1.0 * Z.w);
   em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
@@ -22059,7 +22069,7 @@ void main() {
     float wave = 0.8 + 0.2 * sin(uTime * 1.25 - d * 5.0);          // contraction light wave apex -> margin
     float rim = smoothstep(0.25, 0.95, fr);
     float topK = smoothstep(0.45, 0.95, vV.y);                      // seen from above: a softly lit crown, no hard margin ring
-    margin *= 1.0 - 0.85 * topK;
+    margin *= (1.0 - 0.85 * topK) * (1.0 - 0.55 * smoothstep(0.55, 0.95, fr));   // detailer p7: edge-on the rolled lip stacked into flat white cards at the silhouette
     // detailer p6 (hero jellyfish): a living bell. Ribs get a soft glow skirt and are dimmer than the margin (they
     // read as a wire cage); four horseshoe gonads glow through the membrane; the margin carries 16 bright lappet
     // beads; a second, wider fresnel term gathers light at the silhouette (thickness cue).
@@ -22092,20 +22102,20 @@ void main() {
     float t = vJ.y, u = abs(side);
     float edgeN = jn(vec2(t * 26.0 - uTime * 0.5, vJ.z * 3.0 + sign(side) * 5.0));
     float cut = 0.5 + 0.5 * edgeN;                                  // ragged, lobed frill edge
-    float body = 1.0 - smoothstep(cut - 0.12, cut, u);
+    float body = 1.0 - smoothstep(cut - 0.2, cut, u);   // detailer p7: softer membrane edge (was a 0.12 band: hard ragged cards near the roots)
     float frill = smoothstep(cut - 0.32, cut - 0.1, u) * body;      // bright rolled edge
     float vein = 1.0 - smoothstep(0.0, 0.14, u);
     float folds = 0.5 + 0.5 * sin(u * 16.0 + t * 30.0 + edgeN * 6.0 - uTime * 1.2);
     // detailer p6: the four arms stacked into a white smear; the membrane is now thin (it only shows where the
     // helix turns edge-on, via fresnel), the ragged edge and the mid vein carry the light
     float thin = 0.35 + 0.65 * fr;
-    a = 1.5 * mix(1.0, 0.4, max(smoothstep(0.002, 0.008, fwidth(t)), smoothstep(0.5, 0.95, abs(vV.y)))) * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.06 + 0.11 * folds) * thin + frill * 0.36 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
-    tint = mix(vCol, vec3(0.2, 0.62, 1.5), frill * 0.6 + vein * 0.3);
+    a = 1.5 * mix(1.0, 0.4, max(smoothstep(0.002, 0.008, fwidth(t)), smoothstep(0.5, 0.95, abs(vV.y)))) * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.05 + 0.095 * folds) * thin + frill * 0.4 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
+    tint = mix(vCol, vec3(0.15, 0.52, 1.5), frill * 0.6 + vein * 0.3);
     tint = mix(tint, vec3(0.85, 0.45, 1.3), clamp(vein * 0.5 + frill * 0.12, 0.0, 1.0) * (1.0 - t));
     // detailer p7: at 60-90 m the four arms overlap into a white column: thin them with distance and keep them the
     // hologram's own blue there; from above they stack end-on under the bell
     float farK = smoothstep(40.0, 110.0, vDist);
-    a *= mix(1.0, 0.5 - 0.25 * (1.0 - smoothstep(0.0, 0.3, t)), farK) * (1.0 - 0.8 * smoothstep(0.5, 0.95, vV.y));
+    a *= mix(1.0, 0.5 - 0.25 * (1.0 - smoothstep(0.0, 0.3, t)), farK) * (1.0 - 0.8 * smoothstep(0.45, 0.92, abs(vV.y))) * (0.2 + 0.8 * smoothstep(0.04, 0.3, t)) * (1.0 + 0.4 * smoothstep(0.22, 0.5, t));   // along the axis (from above or below) the four helices stack into a hard white patch; their roots inside the bell stay dim
     tint = mix(tint, vCol, 0.6 * farK);
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
