@@ -7636,6 +7636,10 @@ void main() {
     float swing = sin(uTime * 7.0 + aWalk.w * 50.0);
     if (aPart > 3.5 && aPart < 4.5) p.z += swing * 0.11 * (p.x > 0.0 ? 1.0 : -1.0) * clamp((0.34 - p.y) / 0.34, 0.0, 1.0);
     if (aPart > 4.5) p.z -= swing * 0.07 * (p.x > 0.0 ? 1.0 : -1.0) * clamp((0.72 - p.y) / 0.3, 0.0, 1.0);
+    // detailer p2: knee fold + foot lift on the swing leg, a relaxed forearm bend that pumps with the arm
+    float sdx = p.x > 0.0 ? 1.0 : -1.0, kfold = max(0.0, cos(uTime * 7.0 + aWalk.w * 50.0) * sdx);
+    if (aPart > 3.5 && aPart < 4.5) { float lw = clamp((0.15 - position.y) / 0.15, 0.0, 1.0); p.z -= kfold * 0.055 * lw; p.y += kfold * 0.04 * lw; }
+    if (aPart > 4.5) p.z += (0.022 + 0.03 * max(0.0, -swing * sdx)) * clamp((0.57 - position.y) / 0.16, 0.0, 1.0);
     p.y += abs(sin(uTime * 7.0 + aWalk.w * 50.0)) * 0.012;
     p.x += sin(uTime * 3.5 + aWalk.w * 50.0) * 0.006 * smoothstep(0.3, 0.8, p.y);   // weight shift
   } else {
@@ -10660,9 +10664,9 @@ void main(){
         uniforms: fogU({}), fog: true, side: THREE.DoubleSide,
         vertexShader: `
 uniform float uTime;
-attribute vec3 aCol; attribute vec3 aTag; attribute vec4 aSwing;
+attribute vec3 aCol; attribute vec3 aTag; attribute vec4 aSwing; attribute vec2 aAux;
 attribute vec4 aRect; attribute vec4 aMove; attribute vec4 aKit; attribute vec4 aTint;
-varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp; varying vec2 vBit;
+varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp; varying vec2 vBit; varying float vPart;
 ${VS_FOG_PARS}
 ${GLSL_PATH}
 vec3 ldHue(float h){ return h < 0.2 ? vec3(0.0, 0.8, 1.0) : h < 0.4 ? vec3(1.0, 0.1, 0.2) : h < 0.6 ? vec3(1.0, 0.65, 0.2) : h < 0.8 ? vec3(0.1, 0.5, 1.0) : vec3(0.3, 0.4, 1.0); }
@@ -10674,7 +10678,23 @@ void main(){
   float hover = step(aKit.w, 0.0);
   float cyc = dist * abs(aKit.w);
   if (aTag.x > 0.5 && mod(floor(aKit.x / exp2(aTag.x - 1.0) + 0.001), 2.0) < 0.5) { p = vec3(0.0, 0.4, 0.0); n = vec3(0.0, 1.0, 0.0); }
+  else if (aAux.y > 8.5) {                 // detailer p2: drone props spin about their motor (pivot in aSwing.zw, direction in aSwing.y)
+    float pa = (uTime * 38.0 + aMove.w * 20.0) * aSwing.y; float pc = cos(pa), ps = sin(pa);
+    vec2 pq = p.xz - aSwing.zw; p.xz = aSwing.zw + vec2(pc * pq.x - ps * pq.y, ps * pq.x + pc * pq.y);
+  }
   else {
+    // detailer p2: knees and elbows. The swing leg folds at the knee as the thigh comes forward;
+    // forearms carry a relaxed bend that pumps with the arm swing (was a rigid pendulum per limb).
+    if (aAux.x > 0.0 && position.y < aAux.x - 0.001) {
+      float jp = 6.2832 * (cyc + aSwing.y);
+      float ja = aAux.y < 5.5 ? -(0.10 + 0.95 * max(0.0, cos(jp))) * moving - 0.05 * (1.0 - moving) * step(0.5, fract(aMove.w * 7.0 + aSwing.y))
+                              : (0.30 + 0.40 * max(0.0, sin(jp))) * moving + (0.10 + 0.5 * fract(aMove.w * 23.0 + aSwing.y * 0.6)) * (1.0 - moving);
+      float jc = cos(ja), js = sin(ja);
+      vec2 jq = vec2(p.y - aAux.x, p.z - aSwing.w);
+      jq = vec2(jc * jq.x + js * jq.y, -js * jq.x + jc * jq.y);
+      p.y = jq.x + aAux.x; p.z = jq.y + aSwing.w;
+      n.yz = vec2(jc * n.y + js * n.z, -js * n.y + jc * n.z);
+    }
     float ang = aSwing.x * sin(6.2832 * (cyc + aSwing.y)) * moving * (1.0 - hover);
     ang += aSwing.x * 0.06 * sin(uTime * 1.1 + aMove.w * 40.0 + aSwing.y * 6.0) * (1.0 - moving);
     float c = cos(ang), s = sin(ang);
@@ -10685,6 +10705,13 @@ void main(){
     p.y += abs(sin(6.2832 * cyc)) * aTag.z * moving * (1.0 - hover);
     p.x += sin(uTime * 0.7 + aMove.w * 50.0) * 0.012 * p.y * (1.0 - moving);
   }
+#ifndef LD_METAL
+  p.z += max(position.y - 0.45, 0.0) * (0.05 + 0.06 * fract(aMove.w * 17.3)) * moving;   // detailer p2: walkers lean into the stride
+  // detailer p2: per-person build (shoulder / hip width, depth) so a crowd is not one clone
+  p.x *= 0.92 + 0.2 * fract(aMove.w * 57.3 + 0.21); p.z *= 0.92 + 0.22 * fract(aMove.w * 131.7 + 0.63);
+  { float slim = step(0.5, fract(aMove.w * 211.3 + 0.11));   // half the crowd: narrower shoulders, a waist, slightly wider hips
+    p.x *= 1.0 - slim * (0.13 * smoothstep(0.6, 0.7, position.y) * step(position.y, 0.79) + 0.1 * smoothstep(0.07, 0.0, abs(position.y - 0.57)) - 0.07 * smoothstep(0.08, 0.0, abs(position.y - 0.45))); }
+#endif
   p *= aKit.z;
   if (hover > 0.5) {
     p.y += sin(uTime * 1.3 + aMove.w * 30.0) * 0.14;
@@ -10693,7 +10720,25 @@ void main(){
   vec3 wp = vec3(pos.x + fwd.y * p.x + fwd.x * p.z, aMove.y + p.y, pos.y - fwd.x * p.x + fwd.y * p.z);
   vec3 wn = vec3(fwd.y * n.x + fwd.x * n.z, n.y, -fwd.x * n.x + fwd.y * n.z);
   vN = wn; vV = cameraPosition - wp; vY = p.y; vBit = vec2(aTag.x, aKit.y);
-  vCol = aCol * aTint.rgb;
+  vCol = aCol * aTint.rgb; vPart = aAux.y;
+#ifndef LD_METAL
+  // detailer p2: dress each person. Part classes: 1 top, 2 trousers, 3 skin, 4 hair, 5 shoes,
+  // 6 sleeve, 7 hand. Palettes are low-key (reel: charcoal, navy, denim, a few pale shirts).
+  if (aAux.y > 0.5) {
+    float h1 = fract(aMove.w * 91.73 + aKit.y * 7.31), h2 = fract(aMove.w * 37.17 + 0.37), h3 = fract(aMove.w * 173.3 + aKit.y * 3.1);
+    vec3 top = h1 < 0.28 ? vec3(1.0, 1.0, 1.1) : h1 < 0.44 ? vec3(2.2, 2.3, 2.6) : h1 < 0.56 ? vec3(3.0, 3.2, 3.6) : h1 < 0.68 ? vec3(1.0, 1.7, 3.2)
+             : h1 < 0.76 ? vec3(3.0, 1.0, 0.9) : h1 < 0.84 ? vec3(1.2, 2.2, 1.9) : h1 < 0.92 ? vec3(3.0, 2.5, 1.5) : vec3(2.6, 3.0, 3.8);
+    vec3 leg = h2 < 0.38 ? vec3(1.0, 1.0, 1.15) : h2 < 0.74 ? vec3(1.1, 1.7, 3.0) : h2 < 0.9 ? vec3(2.0, 2.0, 2.3) : vec3(2.8, 2.4, 1.8);
+    vec3 skn = mix(vec3(1.3, 1.15, 1.1), vec3(2.9, 2.6, 2.5), h3) / max(aTint.rgb / dot(aTint.rgb, vec3(0.3333)), vec3(0.6));   // skin ignores the cloth tint's hue
+    float h4 = fract(h2 * 3.7 + h1 * 1.9);
+    vec3 hair = h4 < 0.6 ? vec3(0.45) : h4 < 0.84 ? vec3(1.0, 0.72, 0.5) : h4 < 0.94 ? vec3(1.6, 1.25, 0.75) : vec3(2.2, 2.2, 2.5);
+    float shortSl = step(0.55, fract(h1 * 5.3 + h2)) * step(position.y, aAux.x - 0.001);
+    vec3 pm = aAux.y < 1.5 ? top : aAux.y < 2.5 ? leg : aAux.y < 3.5 ? skn : aAux.y < 4.5 ? hair
+            : aAux.y < 5.5 ? (h2 > 0.62 ? vec3(3.4, 3.5, 3.8) : vec3(1.0)) : aAux.y < 6.5 ? mix(top, skn * vec3(1.15, 0.92, 0.8), shortSl) : skn;
+    vCol = aCol * aTint.rgb * pm * 1.45;
+    vCol = mix(vec3(dot(vCol, vec3(0.3, 0.5, 0.2))), vCol, 0.7);   // no saturated primaries in the low-key grade
+  }
+#endif
   vEm = aTag.y < 0.5 ? vec3(0.0) : aTag.y < 1.5 ? ldHue(aKit.y) * 1.7 : aTag.y < 2.5 ? vec3(1.0, 0.92, 0.75) * 1.6 : vec3(1.0, 0.1, 0.1) * 1.6;
   vLitC = aTint.w < 0.5 ? vec3(0.0) : aTint.w < 1.5 ? vec3(1.0, 0.60, 0.28) : aTint.w < 2.5 ? vec3(0.35, 0.78, 1.0) : aTint.w < 3.5 ? vec3(1.0, 0.18, 0.28) : aTint.w < 4.5 ? vec3(0.35, 0.48, 1.0) : vec3(0.16, 0.85, 0.78);
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
@@ -10701,7 +10746,7 @@ void main(){
   #include <fog_vertex>
 }`,
         fragmentShader: `
-varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp; varying vec2 vBit;
+varying vec3 vN; varying vec3 vV; varying vec3 vCol; varying vec3 vEm; varying vec3 vLitC; varying float vY; varying vec3 vLp; varying vec2 vBit; varying float vPart;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
 void main(){
@@ -10723,16 +10768,39 @@ void main(){
   {
     float fr = pow(1.0 - abs(dot(n, V)), 5.0);
     vec3 rc = hk > 0.5 ? vec3(0.23, 0.63, 1.0) : vec3(0.08, 0.75, 1.0);   // s2-r3/B: blue rim (reel)
-    rc = mix(rc, vLitC * 1.3, step(0.1, dot(vLitC, vec3(1.0))) * 0.65);
+    float litOn = step(0.1, dot(vLitC, vec3(1.0)));
+    rc = mix(rc, vLitC * 1.3, litOn * 0.65);
     vec3 R = reflect(-V, n);
     float sheen = pow(max(R.y, 0.0), 6.0) * smoothstep(0.2, 0.8, up);
     float lower = smoothstep(0.0, 0.55, vY);                                   // legs / hem darker
-    col = vCol * (amb * 0.55 + vLitC * (0.10 + 0.42 * up)) * (0.55 + 0.45 * lower)
-        + rc * (fr * 0.30 + pow(1.0 - abs(dot(n, V)), 2.5) * 0.08) + vLitC * (0.06 + 0.1 * up) * pow(1.0 - abs(dot(n, V)), 1.5)   // s2-r6/B: a soft wrap rim + the stall / lamp light on the clothes (not black capsules)
-        + vec3(0.30, 0.34, 0.48) * sheen * 0.07 + vLitC * pow(max(n.y, 0.0), 2.0) * 0.025;   // s2-r4/B: rim 0.55 -> 0.16 (read as white outlines)
+    // detailer p2: light people like the reel's street shots: a soft one-sided key from the nearest
+    // neon (direction drifts across the city) models the body, the far side falls to a cool blue
+    // fill, and only the key side gets a thin rim (the all-round fresnel outline read as a glowing
+    // mannequin). The albedo now carries the clothes.
+    float ka = wpos.x * 0.045 + wpos.z * 0.061 + 1.7 * sin(wpos.z * 0.021);
+    vec3 Lk = normalize(vec3(cos(ka), 0.45, sin(ka)));
+    float kd = max(dot(n, Lk) * 0.62 + 0.38, 0.0); kd *= kd;
+    float side = smoothstep(-0.15, 0.75, dot(n, Lk));
+    vec3 fill = mix(vec3(0.05, 0.09, 0.2), vec3(0.11, 0.2, 0.42), up);
+    // cloth breakup: drape folds on tops / coats / trousers, a belt line, collar shadow; a face
+    // (brow shadow, eye sockets, mouth line) so heads are not blank balls at close range
+    vec3 alb = vCol;
+    if (vPart > 0.5 && vPart < 2.5 || vPart > 5.5 && vPart < 6.5) {
+      float fa = atan(vLp.z, vLp.x - sign(vLp.x) * step(1.5, vPart) * 0.05);
+      alb *= 0.8 + 0.2 * sin(fa * 7.0 + vLp.y * 9.0 + wpos.x * 0.3) * smoothstep(0.7, 0.3, vLp.y) + 0.06 * sin(vLp.y * 90.0 + fa * 3.0);
+      if (vPart < 1.5) alb *= 1.0 - 0.45 * smoothstep(0.012, 0.0, abs(vLp.y - 0.5)) - 0.3 * smoothstep(0.74, 0.79, vLp.y);
+    }
+    if (vPart > 2.5 && vPart < 3.5 && vLp.y > 0.8 && vLp.z > 0.012) {
+      float eyes = smoothstep(0.009, 0.003, abs(vLp.y - 0.857)) * smoothstep(0.004, 0.012, abs(vLp.x)) * smoothstep(0.036, 0.026, abs(vLp.x));
+      float mouth = smoothstep(0.0035, 0.001, abs(vLp.y - 0.818)) * smoothstep(0.02, 0.012, abs(vLp.x));
+      alb *= 1.0 - 0.45 * eyes - 0.25 * mouth - 0.2 * smoothstep(0.83, 0.80, vLp.y);
+    }
+    col = alb * (fill * 0.6 + rc * kd * 0.7 + vLitC * (0.14 + 0.5 * up)) * (0.6 + 0.4 * lower)
+        + rc * side * (fr * 0.2 + pow(1.0 - abs(dot(n, V)), 2.5) * 0.035) + vLitC * (0.03 + 0.05 * up) * pow(1.0 - abs(dot(n, V)), 2.0) * side
+        + vec3(0.30, 0.34, 0.48) * sheen * 0.05 + vLitC * pow(max(n.y, 0.0), 2.0) * 0.02;
     // umbrella canopy (kit bit 5, above the hands): 8 ribs, wet specular, a few coloured / clear canopies
     if (abs(vBit.x - 5.0) < 0.5 && vY > 0.9) {
-      vec2 cq = vLp.xz - vec2(0.09, 0.04);
+      vec2 cq = vLp.xz - vec2(0.135, 0.06);
       float ang = atan(cq.y, cq.x);
       float rib = smoothstep(0.93, 1.0, cos(ang * 8.0)) * smoothstep(0.05, 0.2, length(cq));
       vec3 uc = vBit.y < 0.55 ? vec3(0.012, 0.012, 0.016) : vBit.y < 0.75 ? vec3(0.09, 0.012, 0.02) : vBit.y < 0.88 ? vec3(0.015, 0.03, 0.07) : vec3(0.06, 0.07, 0.08);
@@ -10978,13 +11046,13 @@ void main(){
 
       // part-tagged actor geometry
       function actorGeo(parts) {
-        const pos = [], nor = [], col = [], tag = [], sw = [];
+        const pos = [], nor = [], col = [], tag = [], sw = [], aux = [];
         for (const P of parts) {
           const g = P.g.index ? P.g.toNonIndexed() : P.g;
           const n = g.attributes.position.count;
           pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
-          const c = P.c || [1, 1, 1], s = P.sw || [0, 0, 0, 0];
-          for (let i = 0; i < n; i++) { col.push(c[0], c[1], c[2]); tag.push(P.bit || 0, P.em || 0, P.bob === undefined ? 1 : P.bob); sw.push(s[0], s[1], s[2], s[3]); }
+          const c = P.c || [1, 1, 1], s = P.sw || [0, 0, 0, 0], ax = P.aux || [0, 0];
+          for (let i = 0; i < n; i++) { aux.push(ax[0], ax[1]); col.push(c[0], c[1], c[2]); tag.push(P.bit || 0, P.em || 0, P.bob === undefined ? 1 : P.bob); sw.push(s[0], s[1], s[2], s[3]); }
         }
         const out = new THREE.BufferGeometry();
         out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -10992,50 +11060,67 @@ void main(){
         out.setAttribute('aCol', new THREE.Float32BufferAttribute(col, 3));
         out.setAttribute('aTag', new THREE.Float32BufferAttribute(tag, 3));
         out.setAttribute('aSwing', new THREE.Float32BufferAttribute(sw, 4));
+        out.setAttribute('aAux', new THREE.Float32BufferAttribute(aux, 2));   // detailer p2: (joint height, part class)
         return out;
       }
       // kit bits: 1 coat, 2 fedora, 3 top hat, 4 backpack, 5 umbrella, 6 visor glow, 7 umbrella rim glow, 8 pack light
-      const KIT = { coat: 1, hat: 2, top: 4, pack: 8, umb: 16, visor: 32, rim: 64, packLight: 128 };
+      const KIT = { coat: 1, hat: 2, top: 4, pack: 8, umb: 16, visor: 32, rim: 64, packLight: 128, longHair: 256, bun: 512 };
       const mkPerson = (lo) => {
-        // r2/B: lathe-turned figure instead of 4-sided box limbs: tapered torso with shoulders,
-        // a trench coat that flares at the hem (open lathe, seen from inside too), tapered legs with
-        // shoes, 8-sided arms with hands, a real head, and hats with lathe-profile brims.
-        const B = 0.012;
+        // detailer p2 (people): a jointed, dressed figure instead of a lathe mannequin. Legs and arms are
+        // shaped lathes with a ring at the knee / elbow; aAux = (joint height, part class) lets the
+        // vertex shader bend the joint in the walk cycle and dress each instance (top / trousers /
+        // skin / hair / shoes palettes, short sleeves). Separate pelvis (trousers) under a shirt hem,
+        // shoulder caps, hair cap + long hair / bun kit bits. lo = hand-built mid LOD (~1/3 the tris).
+        const B = 0.012, KNEE = 0.245, ELB = 0.575;
         const cloth = [1, 1, 1], dark = [0.55, 0.55, 0.6], skin = [1.15, 0.92, 0.8], hatC = [0.45, 0.42, 0.42], band = [0.25, 0.22, 0.24];
-        const sg = (n) => lo ? Math.min(n, 4) : n;   // lo = hand-built mid LOD (~1/3 the triangles)
+        const TOP = [0, 1], LEG = [KNEE, 2], PANT = [0, 2], SKIN = [0, 3], HAIR = [0, 4], SHOE = [KNEE, 5], ARM = [ELB, 6], HAND = [ELB, 7];
+        const sg = (n) => lo ? Math.min(n, 4) : n;
         const L = (prof, seg, sz) => new THREE.LatheGeometry((lo && prof.length > 3 ? [prof[0], prof[prof.length >> 1], prof[prof.length - 1]] : prof).map(([r, y]) => new THREE.Vector2(r, y)), sg(seg)).scale(1, 1, sz || 1);
         const taper = (r0, r1, h, x, y, seg) => new THREE.CylinderGeometry(r1, r0, h, lo ? 3 : (seg || 8), 1, true).translate(x, y, 0);
         const Sp = (r, w, h) => new THREE.SphereGeometry(r, lo ? 4 : w, lo ? 2 : h);
         const parts = [];
         for (const [sx, ph] of [[1, 0], [-1, 0.5]]) {
           const sw = [0.5, ph, 0.46, 0];
-          parts.push({ g: taper(0.031, 0.05, 0.43, sx * 0.05, 0.245, 6).scale(1, 1, 0.9), c: dark, sw, bob: B });                       // leg
-          parts.push({ g: Sp(0.036, 5, 2).scale(0.95, 0.6, 1.75).translate(sx * 0.05, 0.022, 0.022), c: band, sw, bob: B, small: 1 });   // shoe
+          // leg: ankle -> calf -> knee -> thigh
+          parts.push({ g: (lo ? taper(0.03, 0.052, 0.44, 0, 0.25, 3) : L([[0.027, 0.03], [0.036, 0.14], [0.037, KNEE], [0.05, 0.36], [0.054, 0.47]], 7, 0.95)).translate(sx * 0.052, 0, 0), c: dark, sw, bob: B, aux: LEG });
+          parts.push({ g: Sp(0.036, 6, 3).scale(0.95, 0.62, 1.8).translate(sx * 0.052, 0.022, 0.024), c: band, sw, bob: B, small: 1, aux: SHOE });
           const asw = [0.42, ph + 0.5, 0.72, 0];
-          parts.push({ g: taper(0.024, 0.038, 0.30, 0, 0, 8).rotateZ(sx * 0.05).rotateX(-0.06).translate(sx * 0.113, 0.575, 0.006), c: cloth, sw: asw, bob: B });   // arm (r3/B: hangs close to the coat)
-          parts.push({ g: Sp(0.024, 5, 3).scale(0.85, 1.25, 0.8).translate(sx * 0.104, 0.41, 0.016), c: skin, sw: asw, bob: B, small: 1 });   // hand
+          // arm: wrist -> forearm -> elbow -> upper arm -> shoulder
+          parts.push({ g: (lo ? taper(0.022, 0.036, 0.31, 0, 0, 3) : L([[0.019, -0.155], [0.025, -0.08], [0.026, 0.0], [0.034, 0.09], [0.037, 0.145], [0.012, 0.16]], 7)).rotateZ(sx * 0.05).rotateX(-0.06).translate(sx * 0.121, ELB, 0.004), c: cloth, sw: asw, bob: B, aux: ARM });
+          parts.push({ g: Sp(0.023, 5, 3).scale(0.8, 1.3, 0.85).translate(sx * 0.113, 0.405, 0.014), c: skin, sw: asw, bob: B, small: 1, aux: HAND });
+          parts.push({ g: Sp(0.037, 6, 4).scale(1, 0.85, 0.95).translate(sx * 0.108, 0.716, 0), c: cloth, bob: B, small: 1, aux: TOP });   // shoulder cap
         }
-        // torso: hips -> waist -> chest -> shoulders -> collar
-        parts.push({ g: L([[0.001, 0.43], [0.086, 0.46], [0.08, 0.55], [0.104, 0.65], [0.118, 0.72], [0.108, 0.75], [0.07, 0.775], [0.022, 0.785]], 12, 0.64), c: cloth, bob: B });
-        parts.push({ g: taper(0.023, 0.021, 0.06, 0, 0.8, 5), c: skin, bob: B, small: 1 });                                                           // neck
-        parts.push({ g: Sp(0.056, 8, 5).scale(0.92, 1.14, 1.0).translate(0, 0.845, 0.004), c: skin, bob: B });          // head
-        // coat (bit 1): flared skirt from the waist, collar, belt
-        parts.push({ g: L([[0.152, 0.19], [0.146, 0.21], [0.122, 0.32], [0.092, 0.5], [0.094, 0.56]], 12, 0.72), c: cloth, bit: 1, sw: [0.06, 0.25, 0.5, 0], bob: B });
-        parts.push({ g: L([[0.06, 0.76], [0.083, 0.79], [0.05, 0.82]], 8, 0.8), c: cloth, bit: 1, bob: B, small: 1 });
+        // pelvis (trousers) + torso (shirt): hem -> waist -> chest -> square shoulders -> collar
+        parts.push({ g: L([[0.001, 0.405], [0.074, 0.425], [0.088, 0.47], [0.082, 0.525]], 10, 0.6), c: dark, bob: B, aux: PANT });
+        parts.push({ g: L([[0.093, 0.49], [0.085, 0.57], [0.098, 0.64], [0.115, 0.7], [0.113, 0.73], [0.078, 0.757], [0.026, 0.772]], 12, 0.64), c: cloth, bob: B, aux: TOP });
+        parts.push({ g: taper(0.024, 0.021, 0.06, 0, 0.8, 6), c: skin, bob: B, small: 1, aux: SKIN });                                              // neck
+        parts.push({ g: Sp(0.056, 10, 6).scale(0.9, 1.15, 1.0).translate(0, 0.848, 0.004), c: skin, bob: B, aux: SKIN });       // head
+        parts.push({ g: Sp(0.012, 4, 3).scale(0.8, 1.3, 1).translate(0, 0.84, 0.056), c: skin, bob: B, small: 1, aux: SKIN });                       // nose
+        parts.push({ g: Sp(0.03, 6, 3).scale(1.15, 0.8, 1).translate(0, 0.812, 0.018), c: skin, bob: B, small: 1, aux: SKIN });                       // jaw / chin
+        // hair cap (hairline high at the front, low on the nape) + long hair (bit 9) + bun (bit 10)
+        parts.push({ g: new THREE.SphereGeometry(0.0595, lo ? 4 : 10, lo ? 2 : 4, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.93, 1.1, 1.04).rotateX(-0.42).translate(0, 0.853, -0.004), c: [0.5, 0.45, 0.42], bob: B, aux: HAIR });
+        parts.push({ g: Sp(0.06, 8, 5).scale(0.98, 1.55, 0.5).translate(0, 0.795, -0.042), c: [0.5, 0.45, 0.42], bit: 9, bob: B, aux: HAIR, small: 1 });
+        parts.push({ g: Sp(0.027, 6, 4).translate(0, 0.9, -0.05), c: [0.5, 0.45, 0.42], bit: 10, bob: B, small: 1, aux: HAIR });
+        // coat (bit 1): flared skirt from the waist, collar
+        parts.push({ g: L([[0.152, 0.19], [0.146, 0.21], [0.122, 0.32], [0.097, 0.5], [0.098, 0.56]], 12, 0.72), c: cloth, bit: 1, sw: [0.06, 0.25, 0.5, 0], bob: B, aux: TOP });
+        parts.push({ g: L([[0.06, 0.76], [0.083, 0.79], [0.05, 0.82]], 8, 0.8), c: cloth, bit: 1, bob: B, small: 1, aux: TOP });
         // fedora (bit 2): pinched crown + curled brim
         parts.push({ g: L([[0.058, 0.874], [0.117, 0.866], [0.124, 0.876]], 8), c: hatC, bit: 2, bob: B, small: 1 });
-        parts.push({ g: L([[0.06, 0.873], [0.057, 0.925], [0.035, 0.94], [0.001, 0.936]], 8, 0.88), c: hatC, bit: 2, bob: B });
-        // top hat (bit 3): tall crown, flat top, band, rolled brim
+        parts.push({ g: L([[0.06, 0.873], [0.058, 0.925], [0.036, 0.942], [0.001, 0.938]], 8, 0.92), c: hatC, bit: 2, bob: B });
+        // top hat (bit 3): tall crown, flat top, rolled brim
         parts.push({ g: L([[0.056, 0.872], [0.104, 0.872], [0.11, 0.882]], 8), c: hatC, bit: 3, bob: B, small: 1 });
-        parts.push({ g: L([[0.054, 0.871], [0.051, 0.9], [0.057, 1.03], [0.001, 1.034]], 8), c: hatC, bit: 3, bob: B });
-        // backpack (bit 4) + pack light (bit 8)
-        parts.push({ g: (lo ? new THREE.BoxGeometry(0.12, 0.2, 0.12) : new THREE.CapsuleGeometry(0.06, 0.1, 1, 6)).scale(1.1, 1, 0.6).translate(0, 0.6, -0.1), c: [0.8, 0.72, 0.6], bit: 4, bob: B });
-        parts.push({ g: new THREE.PlaneGeometry(0.03, 0.11).rotateY(Math.PI).translate(0, 0.62, -0.138), bit: 8, em: 1, bob: B });
+        parts.push({ g: L([[0.058, 0.871], [0.055, 0.9], [0.06, 0.995], [0.001, 0.999]], 8), c: hatC, bit: 3, bob: B });
+        // backpack (bit 4) with straps + pack light (bit 8)
+        parts.push({ g: (lo ? new THREE.BoxGeometry(0.12, 0.2, 0.12) : new THREE.CapsuleGeometry(0.06, 0.1, 2, 7)).scale(1.1, 1, 0.62).translate(0, 0.6, -0.105), c: [0.8, 0.72, 0.6], bit: 4, bob: B });
+        for (const sx of [1, -1]) parts.push({ g: new THREE.BoxGeometry(0.018, 0.2, 0.006).rotateX(0.1).translate(sx * 0.062, 0.665, 0.071), c: [0.8, 0.72, 0.6], bit: 4, bob: B, small: 1 });
+        parts.push({ g: new THREE.PlaneGeometry(0.03, 0.11).rotateY(Math.PI).translate(0, 0.62, -0.145), bit: 8, em: 1, bob: B });
         // umbrella (bit 5): 8-panel canopy with a drooping edge, shaft, raised forearm
-        parts.push({ g: L([[0.001, 1.095], [0.12, 1.078], [0.24, 1.02], [0.30, 0.962]], 8).translate(0.09, 0, 0.04), c: [0.75, 0.75, 0.85], bit: 5, bob: B });
-        parts.push({ g: new THREE.CylinderGeometry(0.006, 0.006, 0.6, 4, 1, true).translate(0.09, 0.82, 0.04), c: hatC, bit: 5, bob: B, small: 1 });
-        parts.push({ g: taper(0.022, 0.028, 0.2, 0.105, 0.66, 6).translate(0, 0, 0.03), c: cloth, bit: 5, bob: B, small: 1 });
-        parts.push({ g: new THREE.CylinderGeometry(0.301, 0.302, 0.01, 8, 1, true).translate(0.09, 0.962, 0.04), bit: 7, em: 1, bob: B, small: 1 });
+        // (detailer p2: carried clear of the shoulder, the shaft ends in the raised hand instead of passing through the chest)
+        parts.push({ g: L([[0.001, 1.095], [0.12, 1.078], [0.24, 1.02], [0.30, 0.962]], 8).translate(0.135, 0, 0.06), c: [0.75, 0.75, 0.85], bit: 5, bob: B });
+        parts.push({ g: new THREE.CylinderGeometry(0.006, 0.006, 0.47, 4, 1, true).translate(0.135, 0.86, 0.06), c: hatC, bit: 5, bob: B, small: 1 });
+        parts.push({ g: taper(0.02, 0.027, 0.17, 0, 0, 6).rotateX(0.5).translate(0.13, 0.6, 0.035), c: cloth, bit: 5, bob: B, small: 1, aux: TOP });
+        parts.push({ g: Sp(0.024, 5, 3).translate(0.135, 0.64, 0.062), c: skin, bit: 5, bob: B, small: 1, aux: SKIN });
+        parts.push({ g: new THREE.CylinderGeometry(0.301, 0.302, 0.01, 8, 1, true).translate(0.135, 0.962, 0.06), bit: 7, em: 1, bob: B, small: 1 });
         // visor glow (bit 6)
         parts.push({ g: new THREE.PlaneGeometry(0.086, 0.018).translate(0, 0.855, 0.06), bit: 6, em: 1, bob: B });
         return actorGeo(lo ? parts.filter((q) => !q.small) : parts);
@@ -11052,13 +11137,14 @@ void main(){
         const parts = [];
         for (const [sx, ph] of [[1, 0], [-1, 0.5]]) {
           const sw = [0.5, ph, 0.56, 0];
-          parts.push({ g: Cy(0.052, 0.042, 0.25, sx * 0.085, 0.42, 0, 8, 1, 1.2), c: m, sw, bob: B });          // thigh plate
+          parts.push({ g: Cy(0.06, 0.049, 0.25, sx * 0.085, 0.42, 0, 8, 1, 1.2), c: m, sw, bob: B });          // thigh plate
           parts.push({ g: Sp(0.046, sx * 0.085, 0.29, 0.0), c: j, sw, bob: B });                               // knee
-          parts.push({ g: Cy(0.036, 0.03, 0.26, sx * 0.085, 0.16, 0.0, 8), c: d, sw, bob: B });                // shin piston
-          parts.push({ g: Cy(0.015, 0.015, 0.2, sx * 0.085 + sx * 0.035, 0.2, -0.03, 4), c: j, sw, bob: B });  // exposed piston rod
+          parts.push({ g: Cy(0.047, 0.036, 0.26, sx * 0.085, 0.16, 0.0, 8, 1, 1.15), c: d, sw, bob: B, aux: [0.29, 2] });
+          parts.push({ g: Cy(0.05, 0.042, 0.15, sx * 0.085, 0.2, 0.012, 8, 0.9, 1.0), c: m, sw, bob: B, aux: [0.29, 2] });   // greave plate                // shin piston (detailer p2: knee joint)
+          parts.push({ g: Cy(0.015, 0.015, 0.17, sx * 0.085 + sx * 0.035, 0.19, -0.03, 4), c: j, sw, bob: B, aux: [0.29, 2] });  // exposed piston rod
           // realism r1: rounded sabaton foot (half capsule) + ankle disc instead of a box
-          parts.push({ g: new THREE.CapsuleGeometry(0.048, 0.09, 2, 7).rotateX(Math.PI / 2).scale(1.05, 0.55, 1).translate(sx * 0.085, 0.03, 0.035), c: m, sw, bob: B });
-          parts.push({ g: Cy(0.034, 0.034, 0.03, sx * 0.085, 0.07, 0, 10), c: j, sw, bob: B });
+          parts.push({ g: new THREE.CapsuleGeometry(0.048, 0.09, 2, 7).rotateX(Math.PI / 2).scale(1.05, 0.55, 1).translate(sx * 0.085, 0.03, 0.035), c: m, sw, bob: B, aux: [0.29, 2] });
+          parts.push({ g: Cy(0.034, 0.034, 0.03, sx * 0.085, 0.07, 0, 10), c: j, sw, bob: B, aux: [0.29, 2] });
           parts.push({ g: Cy(0.06, 0.05, 0.05, sx * 0.085, 0.52, 0.0, 10, 1, 1.1), c: d, sw, bob: B });     // thigh cuff
           parts.push({ g: Sp(0.06, sx * 0.085, 0.56, 0), c: j, bob: B });                                       // hip joint
         }
@@ -11076,8 +11162,8 @@ void main(){
           parts.push({ g: Sp(0.065, sx * 0.215, 0.9, 0), c: acc, bob: B });                                    // shoulder pauldron
           parts.push({ g: Cy(0.042, 0.036, 0.18, sx * 0.215, 0.8, 0, 8), c: m, sw, bob: B });                  // upper arm
           parts.push({ g: Sp(0.034, sx * 0.215, 0.7, 0), c: j, sw, bob: B });                                   // elbow
-          parts.push({ g: Cy(0.034, 0.03, 0.16, sx * 0.215, 0.61, 0, 8), c: d, sw, bob: B });                  // forearm
-          parts.push({ g: Sp(0.035, sx * 0.215, 0.52, 0.01, 1, 1.2, 1), c: m, sw, bob: B });                    // hand
+          parts.push({ g: Cy(0.043, 0.035, 0.16, sx * 0.215, 0.61, 0, 8), c: d, sw, bob: B, aux: [0.7, 6] });                  // forearm
+          parts.push({ g: Sp(0.035, sx * 0.215, 0.52, 0.01, 1, 1.2, 1), c: m, sw, bob: B, aux: [0.7, 6] });                    // hand
         }
         parts.push({ g: Cy(0.03, 0.035, 0.05, 0, 0.955, 0, 6), c: j, bob: B });                                 // neck
         parts.push({ g: Sp(0.09, 0, 1.02, 0.01, 1, 0.82, 1.05), c: m, bob: B });                                // head dome
@@ -11090,44 +11176,114 @@ void main(){
         return actorGeo(parts);
       })();
       GEO.mech = (() => {
-        const B = 0.05, m = [1, 1, 1], d = [0.45, 0.45, 0.5], haz = [2.6, 1.7, 0.2];
+        // detailer p2 (robots): chamfered hull plates, tube legs with ball joints and hydraulic rams,
+        // round foot pads, exhaust stacks, grab rails, strapped cargo (was a stack of plain boxes).
+        const B = 0.05, m = [1, 1, 1], d = [0.45, 0.45, 0.5], j = [0.3, 0.3, 0.34], haz = [2.6, 1.7, 0.2];
+        // box with chamfered long (z) edges: an 8-gon prism
+        const Cb = (w, h, dp, x, y, z, ch) => {
+          const c = ch === undefined ? Math.min(w, h) * 0.22 : ch, sh = new THREE.Shape();
+          sh.moveTo(-w / 2 + c, -h / 2); sh.lineTo(w / 2 - c, -h / 2); sh.lineTo(w / 2, -h / 2 + c); sh.lineTo(w / 2, h / 2 - c);
+          sh.lineTo(w / 2 - c, h / 2); sh.lineTo(-w / 2 + c, h / 2); sh.lineTo(-w / 2, h / 2 - c); sh.lineTo(-w / 2, -h / 2 + c); sh.closePath();
+          const g = new THREE.ExtrudeGeometry(sh, { depth: dp, bevelEnabled: true, bevelThickness: c * 0.6, bevelSize: c * 0.6, bevelSegments: 1, steps: 1 });
+          g.deleteAttribute('uv');
+          return g.translate(x, y, z - dp / 2);
+        };
+        const Cy = (rt, rb, h, seg) => new THREE.CylinderGeometry(rt, rb, h, seg || 7);
+        const Sp = (r, x, y, z) => new THREE.SphereGeometry(r, 8, 5).translate(x, y, z);
         const parts = [
-          { g: Bx(1.0, 0.62, 2.1, 0, 1.95, 0), c: m, bob: B },
-          { g: Bx(1.08, 0.12, 2.2, 0, 1.62, 0), c: d, bob: B },
-          { g: Bx(1.04, 0.10, 0.5, 0, 2.02, 0.55), c: haz, bob: B },
-          { g: Bx(0.8, 0.5, 0.9, 0, 2.5, -0.45), c: d, bob: B },             // cargo
-          { g: Bx(0.5, 0.36, 0.6, 0.1, 2.44, 0.42), c: [0.8, 0.6, 0.4], bob: B },
-          { g: Bx(0.5, 0.4, 0.62, 0, 1.85, 1.32), c: d, bob: B },             // sensor head
-          { g: Bx(0.34, 0.10, 0.02, 0, 1.92, 1.635), em: 1, bob: B },         // eye slit
-          { g: Bx(0.12, 0.12, 0.03, 0.14, 1.74, 1.635), em: 2, bob: B },      // searchlight
-          { g: Bx(0.03, 0.06, 0.5, 0.515, 1.95, 0.5), em: 1, bob: B },        // running lights
+          { g: Cb(1.0, 0.62, 2.0, 0, 1.95, 0, 0.16), c: m, bob: B },                     // hull
+          { g: Cb(1.1, 0.12, 2.1, 0, 1.62, 0, 0.04), c: d, bob: B },                     // skirt / chassis rail
+          { g: Cb(1.05, 0.10, 0.5, 0, 2.02, 0.55, 0.03), c: haz, bob: B },               // hazard band
+          { g: Cb(0.8, 0.5, 0.86, 0, 2.5, -0.45, 0.06), c: d, bob: B },                  // cargo crate
+          { g: Bx(0.84, 0.03, 0.06, 0, 2.6, -0.3), c: j, bob: B }, { g: Bx(0.84, 0.03, 0.06, 0, 2.6, -0.62), c: j, bob: B },   // cargo straps
+          { g: Cb(0.5, 0.36, 0.56, 0.1, 2.44, 0.42, 0.05), c: [0.8, 0.6, 0.4], bob: B },
+          { g: Cb(0.5, 0.4, 0.56, 0, 1.85, 1.32, 0.11), c: d, bob: B },                  // sensor head
+          { g: Cy(0.16, 0.2, 0.2, 8).rotateX(Math.PI / 2).translate(0, 1.85, 1.02), c: j, bob: B },   // neck collar
+          { g: Bx(0.34, 0.10, 0.02, 0, 1.92, 1.655), em: 1, bob: B },                    // eye slit
+          { g: Cy(0.07, 0.07, 0.04, 10).rotateX(Math.PI / 2).translate(0.14, 1.74, 1.65), em: 2, bob: B },   // searchlight
+          { g: Cy(0.09, 0.075, 0.06, 10).rotateX(Math.PI / 2).translate(0.14, 1.74, 1.63), c: j, bob: B },
+          { g: Bx(0.03, 0.06, 0.5, 0.515, 1.95, 0.5), em: 1, bob: B },                   // running lights
           { g: Bx(0.03, 0.06, 0.5, -0.515, 1.95, 0.5), em: 1, bob: B },
-          { g: Bx(0.2, 0.08, 0.03, 0.3, 1.9, -1.06), em: 3, bob: B },         // tail lights
-          { g: Bx(0.2, 0.08, 0.03, -0.3, 1.9, -1.06), em: 3, bob: B },
-          { g: Bx(0.02, 0.8, 0.02, -0.35, 3.1, -0.7), c: d, bob: B },
-          { g: Bx(0.05, 0.05, 0.05, -0.35, 3.52, -0.7), em: 3, bob: B },
+          { g: Bx(0.2, 0.08, 0.03, 0.3, 1.9, -1.075), em: 3, bob: B },                   // tail lights
+          { g: Bx(0.2, 0.08, 0.03, -0.3, 1.9, -1.075), em: 3, bob: B },
+          { g: Cy(0.012, 0.016, 0.8, 4).translate(-0.35, 3.1, -0.7), c: d, bob: B },      // whip antenna
+          { g: Sp(0.03, -0.35, 3.52, -0.7), em: 3, bob: B },
+          { g: Cy(0.05, 0.06, 0.5, 7).translate(0.36, 2.48, -0.98), c: j, bob: B },       // exhaust stacks
+          { g: Cy(0.05, 0.06, 0.42, 7).translate(0.22, 2.44, -0.98), c: j, bob: B },
+          { g: Cy(0.014, 0.014, 1.3, 4).rotateX(Math.PI / 2).translate(0.53, 2.2, 0), c: j, bob: B },    // grab rails
+          { g: Cy(0.014, 0.014, 1.3, 4).rotateX(Math.PI / 2).translate(-0.53, 2.2, 0), c: j, bob: B },
+          { g: Cy(0.16, 0.16, 0.9, 8).rotateX(Math.PI / 2).translate(0, 1.5, -0.2), c: j, bob: B },       // belly tank
         ];
         // four legs: thigh raked out, shin down, foot pad; trot gait (diagonal pairs in phase)
         for (const [sx, sz, ph] of [[1, 1, 0], [-1, 1, 0.5], [1, -1, 0.5], [-1, -1, 0]]) {
           const hipZ = sz * 0.72, sw = [0.34, ph, 1.75, hipZ];
+          parts.push({ g: Cy(0.2, 0.2, 0.3, 8).rotateZ(Math.PI / 2).translate(sx * 0.6, 1.75, hipZ), c: d, sw: [0, 0, 0, 0], bob: B });      // hip drum
+          parts.push({ g: Cy(0.135, 0.105, 0.95, 7).translate(0, -0.42, 0).rotateZ(sx * 0.32).rotateX(-sz * 0.35).translate(sx * 0.66, 1.72, hipZ), c: m, sw, bob: 0 });   // thigh
+          parts.push({ g: Cy(0.03, 0.03, 0.7, 4).translate(0.0, -0.4, 0.13).rotateZ(sx * 0.32).rotateX(-sz * 0.35).translate(sx * 0.66, 1.72, hipZ), c: j, sw, bob: 0 });   // hydraulic ram
+          parts.push({ g: Sp(0.15, sx * 0.93, 0.95, hipZ + sz * 0.3), c: j, sw, bob: 0 });                                                 // knee ball
+          parts.push({ g: Cy(0.1, 0.07, 0.98, 7).translate(0, -0.45, 0).rotateX(sz * 0.3).translate(sx * 0.93, 0.93, hipZ + sz * 0.3), c: d, sw, bob: 0 });   // shin
+          parts.push({ g: Cy(0.16, 0.22, 0.1, 9).translate(sx * 0.93, 0.05, hipZ + sz * 0.02), c: m, sw, bob: 0 });                           // foot pad
+          parts.push({ g: Sp(0.09, sx * 0.93, 0.13, hipZ + sz * 0.02), c: j, sw, bob: 0 });                                                // ankle
+        }
+        return actorGeo(parts);
+      })();
+      GEO.mech.userData.lodMid = (() => {
+        const B = 0.05, m = [1, 1, 1], d = [0.45, 0.45, 0.5], haz = [2.6, 1.7, 0.2];
+        const parts = [
+          { g: Bx(1.0, 0.62, 2.1, 0, 1.95, 0), c: m, bob: B }, { g: Bx(1.08, 0.12, 2.2, 0, 1.62, 0), c: d, bob: B }, { g: Bx(1.04, 0.10, 0.5, 0, 2.02, 0.55), c: haz, bob: B },
+          { g: Bx(0.8, 0.5, 0.9, 0, 2.5, -0.45), c: d, bob: B }, { g: Bx(0.5, 0.36, 0.6, 0.1, 2.44, 0.42), c: [0.8, 0.6, 0.4], bob: B }, { g: Bx(0.5, 0.4, 0.62, 0, 1.85, 1.32), c: d, bob: B },
+          { g: Bx(0.34, 0.10, 0.02, 0, 1.92, 1.655), em: 1, bob: B }, { g: Bx(0.12, 0.12, 0.03, 0.14, 1.74, 1.655), em: 2, bob: B },
+          { g: Bx(0.03, 0.06, 0.5, 0.515, 1.95, 0.5), em: 1, bob: B }, { g: Bx(0.03, 0.06, 0.5, -0.515, 1.95, 0.5), em: 1, bob: B },
+          { g: Bx(0.2, 0.08, 0.03, 0.3, 1.9, -1.075), em: 3, bob: B }, { g: Bx(0.2, 0.08, 0.03, -0.3, 1.9, -1.075), em: 3, bob: B },
+          { g: Bx(0.05, 0.05, 0.05, -0.35, 3.52, -0.7), em: 3, bob: B },
+        ];
+        for (const [sx, sz, ph] of [[1, 1, 0], [-1, 1, 0.5], [1, -1, 0.5], [-1, -1, 0]]) {
+          const hipZ = sz * 0.72, sw = [0.34, ph, 1.75, hipZ];
           parts.push({ g: Bx(0.26, 0.34, 0.4, sx * 0.6, 1.75, hipZ), c: d, sw: [0, 0, 0, 0], bob: B });
-          parts.push({ g: Bx(0.2, 0.95, 0.26, 0, -0.42, 0).rotateZ(sx * 0.32).rotateX(-sz * 0.35).translate(sx * 0.66, 1.72, hipZ), c: m, sw, bob: 0 });
-          parts.push({ g: Bx(0.15, 0.98, 0.18, 0, -0.45, 0).rotateX(sz * 0.3).translate(sx * 0.93, 0.93, hipZ + sz * 0.3), c: d, sw, bob: 0 });
-          parts.push({ g: Bx(0.3, 0.1, 0.4, sx * 0.93, 0.05, hipZ + sz * 0.02), c: m, sw, bob: 0 });
+          parts.push({ g: Bx(0.2, 0.95, 0.22, 0, -0.42, 0).rotateZ(sx * 0.32).rotateX(-sz * 0.35).translate(sx * 0.66, 1.72, hipZ), c: m, sw, bob: 0 });
+          parts.push({ g: Bx(0.15, 0.98, 0.16, 0, -0.45, 0).rotateX(sz * 0.3).translate(sx * 0.93, 0.93, hipZ + sz * 0.3), c: d, sw, bob: 0 });
+          parts.push({ g: Bx(0.36, 0.1, 0.36, sx * 0.93, 0.05, hipZ + sz * 0.02), c: m, sw, bob: 0 });
         }
         return actorGeo(parts);
       })();
       GEO.drone = (() => {
+        // detailer p2 (drones): a real quadcopter: capsule fuselage, battery hump, tapered arms, motor
+        // cans, blurred prop discs inside guard rings, skids, a gimbal camera ball, antenna, parcel.
+        const d = [0.6, 0.6, 0.68], m = [1, 1, 1], j = [0.3, 0.3, 0.34];
+        const parts = [
+          { g: new THREE.CapsuleGeometry(0.06, 0.14, 3, 8).rotateX(Math.PI / 2).scale(1.15, 0.6, 1), c: m, bob: 0 },
+          { g: new THREE.SphereGeometry(0.05, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.05, 0.62, 1.5).translate(0, 0.028, -0.015), c: d, bob: 0 },
+          { g: new THREE.SphereGeometry(0.036, 8, 5).translate(0, -0.062, 0.085), c: j, bob: 0 },                                        // gimbal ball
+          { g: new THREE.CylinderGeometry(0.012, 0.012, 0.03, 5).translate(0, -0.035, 0.085), c: d, bob: 0 },
+          { g: new THREE.CylinderGeometry(0.015, 0.015, 0.012, 8).rotateX(Math.PI / 2).translate(0, -0.062, 0.12), em: 2, bob: 0 },      // lens
+          { g: Bx(0.05, 0.012, 0.01, 0, 0.004, 0.151), em: 1, bob: 0 },                                                                 // status strip
+          { g: Bx(0.03, 0.012, 0.01, 0, 0.004, -0.151), em: 3, bob: 0 },                                                                // tail light
+          { g: new THREE.CylinderGeometry(0.003, 0.004, 0.11, 3).rotateX(-0.35).translate(-0.03, 0.085, -0.09), c: j, bob: 0 },          // antenna
+          { g: Bx(0.1, 0.055, 0.12, 0, -0.068, -0.035), c: [1.3, 1.0, 0.65], bob: 0 },                                                  // parcel
+          { g: Bx(0.104, 0.012, 0.03, 0, -0.068, -0.035), c: j, bob: 0 },
+        ];
+        for (const sx of [1, -1]) {
+          parts.push({ g: new THREE.CylinderGeometry(0.007, 0.007, 0.3, 4).rotateX(Math.PI / 2).translate(sx * 0.1, -0.112, 0), c: j, bob: 0 });   // skid
+          for (const sz of [1, -1]) parts.push({ g: new THREE.CylinderGeometry(0.005, 0.005, 0.1, 3).rotateZ(-sx * 0.45).translate(sx * 0.08, -0.068, sz * 0.09), c: j, bob: 0 });
+        }
+        for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+          parts.push({ g: new THREE.CylinderGeometry(0.011, 0.017, 0.2, 5).rotateZ(Math.PI / 2).rotateY(Math.atan2(-z, x)).translate(x * 0.105, 0.012, z * 0.105), c: d, bob: 0 });   // arm
+          parts.push({ g: new THREE.CylinderGeometry(0.021, 0.026, 0.05, 8).translate(x * 0.177, 0.03, z * 0.177), c: j, bob: 0 });        // motor can
+          // two-blade prop, spun in the vertex shader (aAux.y = 9: rotate about the motor axis at aSwing.zw)
+          parts.push({ g: new THREE.BoxGeometry(0.2, 0.004, 0.02).rotateY(x * z * 0.6).translate(x * 0.177, 0.061, z * 0.177), c: [0.75, 0.78, 0.95], bob: 0, aux: [0, 9], sw: [0, x * z, x * 0.177, z * 0.177] });
+          parts.push({ g: new THREE.BoxGeometry(0.02, 0.004, 0.2).rotateY(x * z * 0.6).translate(x * 0.177, 0.061, z * 0.177), c: [0.75, 0.78, 0.95], bob: 0, aux: [0, 9], sw: [0, x * z, x * 0.177, z * 0.177] });
+          parts.push({ g: new THREE.TorusGeometry(0.108, 0.006, 4, 12).rotateX(Math.PI / 2).translate(x * 0.177, 0.056, z * 0.177), c: d, bob: 0 });   // guard ring
+        }
+        return actorGeo(parts);
+      })();
+
+      GEO.drone.userData.lodMid = (() => {
         const d = [0.6, 0.6, 0.68], m = [1, 1, 1];
         const parts = [
-          { g: Bx(0.16, 0.07, 0.24, 0, 0, 0), c: m, bob: 0 },
-          { g: Bx(0.5, 0.02, 0.035, 0, 0.02, 0).rotateY(0.785), c: d, bob: 0 },
-          { g: Bx(0.5, 0.02, 0.035, 0, 0.02, 0).rotateY(-0.785), c: d, bob: 0 },
-          { g: Bx(0.07, 0.07, 0.07, 0, -0.07, 0.07), c: d, bob: 0 },
-          { g: Bx(0.05, 0.02, 0.012, 0, 0.0, 0.125), em: 1, bob: 0 },
-          { g: Bx(0.03, 0.03, 0.03, 0, -0.07, 0.11), em: 2, bob: 0 },
+          { g: Bx(0.14, 0.07, 0.26, 0, 0, 0), c: m, bob: 0 }, { g: Bx(0.5, 0.02, 0.03, 0, 0.012, 0).rotateY(0.785), c: d, bob: 0 }, { g: Bx(0.5, 0.02, 0.03, 0, 0.012, 0).rotateY(-0.785), c: d, bob: 0 },
+          { g: Bx(0.1, 0.07, 0.12, 0, -0.068, -0.02), c: [1.3, 1.0, 0.65], bob: 0 }, { g: Bx(0.05, 0.012, 0.01, 0, 0.004, 0.151), em: 1, bob: 0 }, { g: Bx(0.03, 0.03, 0.02, 0, -0.062, 0.115), em: 2, bob: 0 },
         ];
-        for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) parts.push({ g: new THREE.CylinderGeometry(0.11, 0.11, 0.008, 8).translate(x * 0.177, 0.04, z * 0.177), c: [0.9, 0.9, 1.2], bob: 0 });
+        for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) parts.push({ g: new THREE.CylinderGeometry(0.105, 0.105, 0.01, 6).translate(x * 0.177, 0.056, z * 0.177), c: [0.55, 0.57, 0.75], bob: 0 });
         return actorGeo(parts);
       })();
 
@@ -11176,10 +11332,10 @@ void main(){
         g.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(A.tint), 4));
         g.instanceCount = A.n;
         if (geo.userData.lodMid) g.userData.lodMid = geo.userData.lodMid;
-        const mesh = new THREE.Mesh(g, /Robots|Mechs/.test(name) ? actorMetalMat : actorMat);
+        const mesh = new THREE.Mesh(g, /Robots|Mechs|Drones/.test(name) ? actorMetalMat : actorMat);
         mesh.frustumCulled = false; mesh.name = name;
         // r2/B: the hand-built mid figure holds up to ~20 px, so leave the full body earlier
-        if (geo.userData.lodMid) mesh.userData.lodPolicy = { kind: 'actor', dist: 170, cell: 32, midPx: 20 };
+        if (geo.userData.lodMid) mesh.userData.lodPolicy = /Mechs/.test(name) ? { kind: 'actor', dist: 600, cell: 32, midPx: 56 } : /Drones/.test(name) ? { kind: 'actor', dist: 260, cell: 32, midPx: 26 } : { kind: 'actor', dist: 170, cell: 32, midPx: 20 };
         parent.add(mesh);
         return mesh;
       }
@@ -11459,8 +11615,8 @@ void main(){
         const TINTS = [[0.022, 0.022, 0.03], [0.03, 0.02, 0.018], [0.015, 0.02, 0.034], [0.034, 0.028, 0.02], [0.02, 0.028, 0.023], [0.038, 0.015, 0.02], [0.012, 0.012, 0.018], [0.045, 0.04, 0.035]];
         const personKit = (rainy) => {
           let k = 0;
-          if (chance(0.5)) k |= KIT.coat;
-          const r = rnd(); if (r < 0.22) k |= KIT.hat; else if (r < 0.31) k |= KIT.top;
+          if (chance(0.3)) k |= KIT.coat;                 // detailer p2: mostly casual street clothes (reel), fewer trench coats
+          const r = rnd(); if (r < 0.14) k |= KIT.hat; else if (r < 0.18) k |= KIT.top;
           if (chance(0.24)) { k |= KIT.pack; if (chance(0.45)) k |= KIT.packLight; }
           if (chance(rainy === false ? 0.05 : 0.3)) { k |= KIT.umb; if (chance(0.3)) k |= KIT.rim; }
           if (chance(0.12)) k |= KIT.visor;
@@ -11470,7 +11626,9 @@ void main(){
         const person = (cx, cz, hx, hz, ang, y, speed, lit, kit, tint) => {
           const sc = rr(0.9, 1.1);
           if (speed) nWalk++; else nStand++;
-          addActor(people, cx, cz, hx, hz, ang, y, speed, rnd(), kit === undefined ? personKit() : kit, rnd(), sc, 1.3 / sc, tint || pick(TINTS), lit || 0);
+          let kk = kit === undefined ? personKit() : kit;
+          { const hh = ((Math.imul(people.n + 7, 2654435761) >>> 0) / 4294967296); if (!(kk & (KIT.hat | KIT.top))) kk |= hh < 0.3 ? KIT.longHair : hh < 0.44 ? KIT.bun : 0; }   // hair from the index hash (no extra rnd() draws)
+          addActor(people, cx, cz, hx, hz, ang, y, speed, rnd(), kk, rnd(), sc, 1.3 / sc, tint || pick(TINTS), lit || 0);
           return people.n - 1;
         };
         const stander = (x, z, fx, fz, y, lit, kit, tint) => person(x, z, 0, 0, Math.atan2(-fx, fz), y, 0, lit, kit, tint);
@@ -12299,15 +12457,29 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         // lone figure in a long coat + wide-brim hat, standing near the edge, facing the skyline
         {
           const [fr, ff] = Q(9.0, 0.8);
-          const coat = new THREE.LatheGeometry([new THREE.Vector2(0.0, 0.0), new THREE.Vector2(0.17, 0.0), new THREE.Vector2(0.2, 0.15), new THREE.Vector2(0.17, 0.42),
-            new THREE.Vector2(0.15, 0.62), new THREE.Vector2(0.2, 0.74), new THREE.Vector2(0.17, 0.8), new THREE.Vector2(0.07, 0.84), new THREE.Vector2(0.0, 0.85)], 12);
-          M.add(coat, mat4(fr, 0.2, ff, 1, 1, 0.75));
-          for (const s of [-1, 1]) rod(P(fr + s * 0.07, 0, ff), P(fr + s * 0.07, 0.25, ff), 0.05, true);
-          for (const s of [-1, 1]) rod(P(fr + s * 0.2, 0.86, ff), P(fr + s * 0.23, 0.48, ff + 0.03), 0.045, true);
-          M.add(sph, mat4(fr, 1.05, ff, 0.085, 0.1, 0.085));
-          M.add(cyl, mat4(fr, 1.12, ff, 0.17, 0.015, 0.17));
-          M.add(cyl, mat4(fr, 1.17, ff, 0.09, 0.09, 0.09));
-          M.add(box, mat4(fr, 0.74, ff - 0.13, 0.2, 0.26, 0.1));    // backpack
+          // detailer p2 (people): a proper silhouette for ref-1's lone figure (was a lathe bell with the
+          // head sunk into it): long coat with a waist, square shoulders and an upturned collar, legs
+          // with boots, arms that hang clear of the body with hands, a neck, and a fedora with a
+          // pinched crown and a real brim. Still one merged draw with the rooftop kit.
+          const V2 = (r, y) => new THREE.Vector2(r, y);
+          const coat = new THREE.LatheGeometry([V2(0.0, 0.0), V2(0.2, 0.0), V2(0.205, 0.03), V2(0.168, 0.24), V2(0.138, 0.42), V2(0.132, 0.5),
+            V2(0.148, 0.6), V2(0.174, 0.69), V2(0.17, 0.735), V2(0.13, 0.78), V2(0.07, 0.81), V2(0.0, 0.815)], 14);
+          M.add(coat, mat4(fr, 0.22, ff, 1, 1, 0.66));
+          M.add(new THREE.LatheGeometry([V2(0.075, 0.0), V2(0.1, 0.03), V2(0.088, 0.085), V2(0.07, 0.09)], 10), mat4(fr, 1.0, ff, 1, 1, 0.85));   // collar
+          for (const s of [-1, 1]) {
+            rod(P(fr + s * 0.075, 0.03, ff), P(fr + s * 0.075, 0.3, ff), 0.052, true);                    // leg
+            M.add(sph, mat4(fr + s * 0.075, 0.035, ff + 0.03, 0.055, 0.04, 0.1));                         // boot
+            rod(P(fr + s * 0.18, 0.93, ff), P(fr + s * 0.208, 0.7, ff - 0.01), 0.048, true);                // upper arm
+            rod(P(fr + s * 0.208, 0.7, ff - 0.01), P(fr + s * 0.2, 0.5, ff + 0.03), 0.04, true);       // forearm
+            M.add(sph, mat4(fr + s * 0.208, 0.7, ff - 0.01, 0.048, 0.048, 0.048));                           // elbow
+            M.add(sph, mat4(fr + s * 0.198, 0.465, ff + 0.035, 0.032, 0.046, 0.032));                     // hand
+            M.add(sph, mat4(fr + s * 0.165, 0.94, ff, 0.058, 0.048, 0.058));                                // shoulder
+          }
+          M.add(cyl, mat4(fr, 1.045, ff, 0.036, 0.08, 0.036));                                             // neck
+          M.add(sph, mat4(fr, 1.135, ff, 0.074, 0.09, 0.08));                                              // head
+          M.add(new THREE.LatheGeometry([V2(0.0, 0.0), V2(0.178, 0.0), V2(0.185, 0.012), V2(0.092, 0.02), V2(0.088, 0.095), V2(0.058, 0.125), V2(0.0, 0.118)], 14), mat4(fr, 1.185, ff, 1, 1, 1));   // fedora
+          M.add(sph, mat4(fr, 0.8, ff - 0.135, 0.11, 0.15, 0.06));    // backpack (rounded)
+          M.add(box, mat4(fr, 0.69, ff - 0.165, 0.14, 0.07, 0.03));   // pack pocket
           api.figure = P(fr, 0, ff);
         }
         // r2/B: AC condensers (box + fan shroud + grille ring) and a vent stack near the back
