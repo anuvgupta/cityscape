@@ -36,7 +36,28 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.87)
+## Current State (v0.88)
+
+Season 3 stills: the cinematographer's 12 best cameras, re-rendered at 4K and listed first in the Shots menu.
+- `window.__cityShots` now starts with 12 `S3-NN` presets (also on `window.__cityShotsS3`). They are added after every module has built and carry `s3: true`, and the generators that keep shot sightlines open skip them, so the city layout is unchanged.
+- New shot flag `scene: 'magentaBalcony'`: `goShot` / `__cityCamKit.applyShot` enter the magenta pocket scene for that shot and leave it for any other.
+- Stills are in `shots/s3-01.png` .. `s3-12.png` (3840x2160, or 2160x3840 for the 9:16 ones), rendered with the capture API on the High tier, UI hidden.
+
+### Season 3 shots
+1. `shots/s3-01.png`: **Jellyfish hologram between the megatowers** (9:16, reel 1 frame 2). The blue jellyfish floats between dark towers that dissolve into cyan mist
+2. `shots/s3-02.png`: **Megatower canyon look-down** (9:16, reel 1 frames 3-4). From 180 m, down past ring-lit cylinder towers and a skybridge to the sodium-lit street
+3. `shots/s3-03.png`: **Apartment window over the warm avenue** (9:16, reel 1 frames 6-7). Dark window frame, the amber avenue far below between black towers
+4. `shots/s3-04.png`: **Rain on the round window** (9:16, reel 1 frames 10-12). Rain-beaded rounded window, lit decks, truss bridges and a red sign below
+5. `shots/s3-05.png`: **Cabin, jellyfish hologram** (9:16, reel 1 frame 5). Dashboard, boombox and green clock in the foreground, the jellyfish through the wet windscreen
+6. `shots/s3-06.png`: **Terrace market under the canopy** (9:16, reel 1 frame 8). Warm stall, red katakana sign, silhouetted shoppers, plastic chairs
+7. `shots/s3-07.png`: **Jellyfish over the fog city** (16:9, reel 1 frame 2). High oblique with the jellyfish, the clock tower and layered blue fog
+8. `shots/s3-08.png`: **Sign canyon, hero screen** (16:9, reel 1 frame 1). A big cyan screen and vertical crimson katakana between two black towers
+9. `shots/s3-09.png`: **Terrace market, eye level** (16:9, reel 1 frame 9). Down the wet aisle with the crowd, stalls on the left, a truss bridge ahead
+10. `shots/s3-10.png`: **Rainy skyway deck** (16:9, reference 3). Wet deck under the steel truss line, vertical neon, palms and a lit kiosk
+11. `shots/s3-11.png`: **Magenta balcony, floor rise** (9:16, reel 2). Red tiled terrace, the figure in the satin gown at the rail, LED-skin and dark curved towers
+12. `shots/s3-12.png`: **Magenta balcony, wide ledge** (9:16, reel 2). Closer on the figure against the violet LED tower
+
+## Previous State (v0.87)
 
 Season 3 performance / LOD audit, part 4 (overdraw):
 - Lamp-lit rain (`reelLampRain`, 5,720 additive streak / splash cards, 11k tris): every card is scaled by a 35-70 m lamp-distance fade and the rain amount, so cards of lamps beyond 70 m (or with no rain) are collapsed in the vertex shader (no fragments, exactly 0 added before), and the batch is gated off when no lamp within 70 m has its rain volume in the frustum. It was invisible but drawn at the aerial, skyline and market cameras.

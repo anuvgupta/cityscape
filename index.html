@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.87</div>
+    <div class="title">Cityscape · v0.88</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -16045,7 +16045,7 @@ void main(){
       function buildTowers(blds) {
         const feats = roofFeatures();
         // keep the sightlines of the named shots / overlook cameras open (first 170 m of the view)
-        const views = (window.__cityShots || []).filter((v) => !/^Reel/.test(v.name || '')).map((v) => [v.pos, v.look]).concat(OVERLOOKS.map((o) => [[o[0], 45, o[1]], [30.8, 60, -23]]));
+        const views = (window.__cityShots || []).filter((v) => !(v && v.s3)).filter((v) => !/^Reel/.test(v.name || '')).map((v) => [v.pos, v.look]).concat(OVERLOOKS.map((o) => [[o[0], 45, o[1]], [30.8, 60, -23]]));
         const segs = views.map(([p, l]) => { const dx = l[0] - p[0], dz = l[2] - p[2], L = Math.hypot(dx, dz) || 1; return [p[0], p[2], dx / L, dz / L, p[1]]; });
         const inView = (b) => segs.some(([px, pz, dx, dz, py]) => {
           const t = THREE.MathUtils.clamp((b.x - px) * dx + (b.z - pz) * dz, 0, 170);
@@ -16775,7 +16775,7 @@ void main(){
         // ── street buildings (FACADE boxes) ──
         // some named shots / overlook cameras sit INSIDE a building box (back faces are culled, so they
         // look out through it): those buildings get no full-footprint slabs, which would roof the camera in
-        const camPts = (window.__cityShots || []).map((v) => v.pos).filter(Boolean);
+        const camPts = (window.__cityShots || []).filter((v) => !(v && v.s3)).map((v) => v.pos).filter(Boolean);
         const camIn = (x, z, w, d, H) => camPts.some((c) => Math.abs(c[0] - x) < w / 2 + 1.5 && Math.abs(c[2] - z) < d / 2 + 1.5 && c[1] < H + 3);
         const env = window.__cityscapeEnv, slum = env && env.slum;
         for (const o of cityGroup.children) {
@@ -26134,7 +26134,7 @@ void main() {
       function buildInfill() {
         const RB = window.__cityReelB, mat = RB && RB.towerMat; if (!mat) return 0;
         const tw = (RB.towersList || []), env = window.__cityscapeEnv, slum = env && env.slum;
-        const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
+        const views = (window.__cityShots || []).filter((v) => !(v && v.s3)).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
         const segs = views.filter(([p]) => p[1] < 130).map(([p, l]) => { const dx = l[0] - p[0], dz = l[2] - p[2], L = Math.hypot(dx, dz) || 1; return [p[0], p[2], dx / L, dz / L, p[1], Math.min(L, 170), (l[1] - p[1]) / L]; });
         const list = []; let cand = 0, blocked = 0; api.stats.blockedView = 0; api.stats.cappedOcc = 0;
         for (const o of cityGroup.children) {
@@ -26297,7 +26297,7 @@ void main(){
         for (const t of ((RB && RB.towersList) || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
         for (const t of (api.infill || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
         const tall = T.filter((t) => t.top > 34 && Math.abs(t.x) < 225 && Math.abs(t.z) < 225).sort((a, b) => b.top - a.top);   // tallest pairs first
-        const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
+        const views = (window.__cityShots || []).filter((v) => !(v && v.s3)).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
         const out = [];
         const tryAdd = (cx, y, cz, lx, lz, key) => {
           const W = 2.6 + 1.2 * hh(key, 3.3, 31), Ht = 2.0 + 0.8 * hh(key, 5.1, 32);
@@ -26714,7 +26714,7 @@ void main(){
 
       // ── shots: kit / dim / portrait flags ────────────────────────────────
       const findShot = (which) => { const L = (window.__cityShotsB || []).concat(window.__cityShots || []); return typeof which === 'number' ? L[which] : L.find((s) => s && (s.name === which || (s.id && s.id === which))); };
-      function applyFlags(s) { api.set(s && (s.kit || s.reelGlass) || null, s && s.wet != null ? { wet: s.wet } : null); api.dim(s && s.dim); }
+      function applyFlags(s) { const mg = window.__cityScenes && window.__cityScenes.magentaBalcony; if (mg) { if (s && s.scene === 'magentaBalcony') { if (!mg.active) mg.enter(); } else if (mg.active) mg.exit(); } api.set(s && (s.kit || s.reelGlass) || null, s && s.wet != null ? { wet: s.wet } : null); api.dim(s && s.dim); }
       api.applyShot = (which) => {
         const s = findShot(which); if (!s || !s.pos) return null;
         applyFlags(s); window.__cityCam.set(s.pos.slice ? s.pos.slice() : s.pos.toArray(), s.look.slice ? s.look.slice() : s.look.toArray(), s.fov || 55);
@@ -26761,6 +26761,30 @@ void main(){
       return api;
     })();
     // ========== END S3R3/B CAMERA-KIT MODULE ==========
+    // ========== BEGIN S3 CINEMATOGRAPHER SHOTS ==========
+    // Season 3 top 12 (shots/s3-NN.png), listed FIRST in window.__cityShots and in the Shots menu. They are added here,
+    // after every module has built, and carry s3: true so the generators that keep shot sightlines open skip them
+    // (adding a preset must never move a building). Flags: kit / dim / portrait / focus / aperture as for __cityShotsB;
+    // scene: 'magentaBalcony' enters the pocket scene on goShot / applyShot (any other shot leaves it).
+    (() => {
+      const S3 = [
+        {name: 'S3-01 Jellyfish hologram between the megatowers (reel, 9:16)', pos: [-150, 115, -290], look: [-26, 95, -158], fov: 48, portrait: true, dim: {holo: 0, clock: 0.3, jelly: 0.3}, still: 'shots/s3-01.png', s3: true},
+        {name: 'S3-02 Megatower canyon look-down (reel, 9:16)', pos: [120, 180, -200], look: [60, 0, -120], fov: 50, portrait: true, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-02.png', s3: true},
+        {name: 'S3-03 Apartment window over the warm avenue (reel, 9:16)', pos: [-100, 150, 114], look: [60, 0, 114], fov: 46, kit: 'apartment', portrait: true, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-03.png', s3: true},
+        {name: 'S3-04 Rain on the round window (reel, 9:16)', pos: [-100, 38, -20], look: [0, 22, 10], fov: 42, kit: 'round', portrait: true, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-04.png', s3: true},
+        {name: 'S3-05 Cabin, jellyfish hologram (reel, 9:16)', pos: [60, 100, -300], look: [-25.9, 100, -158.1], fov: 52, kit: 'cabin', portrait: true, dim: {holo: 0, clock: 0.3, jelly: 0.3}, still: 'shots/s3-05.png', s3: true},
+        {name: 'S3-06 Terrace market under the canopy (reel, 9:16)', pos: [-38.7, 22.85, -23.71], look: [-45.3, 23.8, -29.01], fov: 48, portrait: true, dim: {holo: 0, clock: 0.3}, focus: 9, aperture: 0.4, still: 'shots/s3-06.png', s3: true},
+        {name: 'S3-07 Jellyfish over the fog city', pos: [-200, 140, -200], look: [0, 20, 0], fov: 50, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-07.png', s3: true},
+        {name: 'S3-08 Sign canyon, hero screen', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-08.png', s3: true},
+        {name: 'S3-09 Terrace market, eye level (reel)', pos: [-41.8, 22.84, -24.11], look: [-42.4, 22.92, -34.01], fov: 55, dim: {holo: 0, clock: 0.3}, focus: 9, aperture: 0.45, still: 'shots/s3-09.png', s3: true},
+        {name: 'S3-10 Rainy skyway deck (ref 3)', pos: [-62, 15.4, 4], look: [-80, 19, -37], fov: 58, dim: {holo: 0, clock: 0.3}, focus: 22, aperture: 1.2, still: 'shots/s3-10.png', s3: true},
+        {name: 'S3-11 Magenta balcony, floor rise (reel 2, 9:16)', pos: [2599.1, 1061.5, -2598.8], look: [2590.5, 1058.5, -2657], fov: 64, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-11.png', s3: true},
+        {name: 'S3-12 Magenta balcony, wide ledge (reel 2, 9:16)', pos: [2598.3, 1061.5, -2601], look: [2582.3, 1055, -2656.8], fov: 58, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-12.png', s3: true},
+      ];
+      if (Array.isArray(window.__cityShots)) window.__cityShots.unshift(...S3);
+      window.__cityShotsS3 = S3;
+    })();
+    // ========== END S3 CINEMATOGRAPHER SHOTS ==========
   </script>
 </body>
 </html>
