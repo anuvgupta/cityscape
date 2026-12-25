@@ -21482,14 +21482,16 @@ void main() {
   on = mix(on, 1.0, step(0.75, fract(aPhase * 13.0)) * 0.7);   // some burn steadily
   float fd = uFogDen * d; vA = on * exp(-fd * fd * 0.55);
   vCol = aCol;
-  gl_PointSize = clamp(aSize * 900.0 / max(d, 1.0), 1.5, 26.0) * uPR;
+  gl_PointSize = clamp(aSize * 1500.0 / max(d, 1.0), 2.5, 34.0) * uPR;   // S3R4/A: room for the glint (the core keeps its size: the falloff below is tighter)
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
 varying vec3 vCol; varying float vA;
 void main() {
-  vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0;
+  vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0 * 1.67;
   float a = exp(-r * r * 18.0) * 2.4 + exp(-r * r * 3.0) * 0.35;
+  // S3R4/A: four-point star glint through the wet air (reel full-04: the red roof beacons flare into small crosses)
+  a += (exp(-abs(q.x) * 70.0) * exp(-abs(q.y) * 7.0) + exp(-abs(q.y) * 70.0) * exp(-abs(q.x) * 7.0)) * 0.9 * (1.0 - smoothstep(0.7, 1.0, r));
   if (a * vA < 0.003) discard;
   gl_FragColor = vec4(vCol * a * vA, 1.0);
 }`,
@@ -22689,7 +22691,7 @@ void main() {
         FAR_CULL: 1500,           // m
         GLOW_GAIN: 0.75,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
         GLOW_REST: 0.0,
-        HERO_STREETS: 4, FOCUS: [[71, -150], [-110, -23]],   // [x, z] points a hero avenue must pass
+        HERO_STREETS: 4, FOCUS: [[71, -150], [-110, -23], [10, 105]],   // S3R4/A: + the street under the south canyon camera ([30,95,190] -> [10,30,20])   // [x, z] points a hero avenue must pass
                  // the longest avenues: full-strength glow + mist light
         GLOW_WIDTH: 1.5,          // glow strip width = road width x this
         GLOW_MIN_WIDTH: 9,        // m
@@ -23720,7 +23722,7 @@ void main() {
         const screens = [], signs = [], used = [];
         const far = (f, r) => used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > r);
         for (const f of faces) {
-          if (screens.length >= 6) break;   // S3R4/A: was 6 (the wides had no big light source in frame)
+          if (screens.length >= 9) break;   // S3R4/A: was 6   // S3R4/A: was 6 (the wides had no big light source in frame)
           if (f.low) continue;
           const xs = false;
           if (f.fw < (xs ? 11 : 13) || f.b.h < (xs ? 60 : 85) || f.clr < (xs ? 12 : 18) || !far(f, xs ? 42 : 55)) continue;
