@@ -3331,18 +3331,33 @@ void main() {
     // bottom; brightness falls off toward the ends of the blade.
     vec3 vc = vCol;
     if (vc.r > 0.6 * max(vc.g, 0.01) && vc.b > 0.3 * vc.r && vc.r > vc.g * 1.4) vc = vec3(vc.r, vc.g * 0.3, vc.b * 0.3);
+    // S3R1/A-light (gap 6): two sign families only. Red-led tints -> reel crimson, capped near HDR 1.3 so the
+    // tube stays red after bloom (it went salmon); violet / grey tints -> cyan-white. Nothing reads as paper.
+    float vmx = max(vc.r, max(vc.g, vc.b)) + 1e-4;
+    float isRed = step(max(vc.g, vc.b) * 1.25, vc.r);
+    float isWarm = step(vc.b * 1.6, vc.g) * step(vc.g * 1.1, vc.r) * (1.0 - step(vc.g * 2.6, vc.r));
+    vec3 cool = mix(vec3(0.16, 0.62, 1.0), vec3(0.7, 0.95, 1.0), step(0.62, fract(vSeed * 13.7)));
+    vc = mix(mix(cool * max(vmx, 0.8), vec3(1.0, 0.065, 0.14) * max(vmx, 0.8), isRed), vc, isWarm);
+    float redK = isRed * (1.0 - isWarm);
     float gh = fract(sin((gi + vSeed * 31.0) * 78.233) * 43758.5453);
-    float gOn = gh < 0.07 ? 0.06 : (gh < 0.13 ? step(0.35, fract(sin(floor(uTime * 9.0 + gi) * 12.9898) * 43758.5453)) * 0.9 + 0.1 : 0.7 + 0.45 * gh);
+    float gOn = gh < 0.07 ? 0.22 : (gh < 0.13 ? step(0.35, fract(sin(floor(uTime * 9.0 + gi) * 12.9898) * 43758.5453)) * 0.9 + 0.1 : 0.7 + 0.45 * gh);
     float glr = texture2D(tGlyph, auv).r * inside;
     float glb = texture2D(tGlyph, auv, 2.5).r * inside;
     float core = smoothstep(0.72, 0.98, glr), body = smoothstep(0.25, 0.7, glr);
     float rows = 0.85 + 0.15 * sin(p.y * 90.0);
     float grime = 0.6 + 0.4 * fract(sin(dot(floor(p * 3.0), vec2(12.9898, 78.233)) + vSeed) * 43758.5453);
-    vec3 panel = (vec3(0.008, 0.009, 0.012) * rows * grime) + vc * glb * 0.35 * gOn * fl;
+    vec3 panel = (vec3(0.004, 0.005, 0.007) * rows * grime) + vc * glb * 0.22 * gOn * fl;
     float per = (p.x < 0.13 || p.x > W - 0.13) ? p.y : p.x + Hh;
     float run = step(0.22, fract(sin(floor(per / 0.9 + vSeed * 7.0) * 12.9898) * 43758.5453));
     float ends = 0.75 + 0.25 * smoothstep(0.0, 1.2, min(p.y, Hh - p.y));
-    c = panel + (vc * body * 2.3 + mix(vc, vec3(1.0), 0.3) * core * 1.2) * gOn * fl * ends + vc * tube * 1.3 * run * fl;
+    vec3 emis = (vc * body * mix(2.3, 1.3, redK) + mix(vc, vec3(1.0), mix(0.3, 0.06, redK)) * core * mix(1.2, 0.5, redK)) * gOn * fl * ends + vc * tube * mix(1.3, 0.9, redK) * run * fl;
+    c = panel;
+#ifdef USE_FOG
+    c = mix(c, fogColor, bldFog() * 0.75) + emis * (1.0 - 0.5 * bldFog());   // haze dims the tubes, it does not grey them
+    gl_FragColor = vec4(c, 1.0); return;
+#else
+    c += emis;
+#endif
   } else {
     c = vec3(0.012, 0.013, 0.016) + vCol * 0.03;       // dark sheet-metal edge
   }
@@ -5372,7 +5387,7 @@ void main() {
               vec2 s0 = c0.xy / max(c0.w, 0.05) * uRes, s1 = c1.xy / max(c1.w, 0.05) * uRes;
               vec2 dir = s0 - s1 + vec2(0.0, 1e-3); float L = length(dir); dir = dir / max(L, 1e-3);   // no 0/0 (SwiftShader evaluates both ternary arms)
               // r3: cap the on-screen streak length (near drops crossed the frame as lens scratches)
-              float Lmax = uRes.y * mix(0.05, 0.11, aSeed.x * 0.5);
+              float Lmax = uRes.y * mix(0.028, 0.06, aSeed.x * 0.5);   // S3R1/A-light (gap 25): shorter, they read as scratches
               float lk = min(1.0, Lmax / max(L, 1e-3));
               c1 = mix(c0, c1, lk); L *= lk;
               vec2 nrm = vec2(dir.y, -dir.x);                          // (tail -> head) x nrm stays counter-clockwise
@@ -5396,6 +5411,10 @@ void main() {
               vec3 neon = mix(vec3(0.35, 0.55, 1.0), vec3(0.3, 0.95, 1.0), teal);   // r4/A reel palette (was magenta / teal)
               float nw = exp(-length(head.xz) / 240.0) * exp(-max(head.y, 0.0) / 45.0) * (0.35 + 0.65 * fract(aSeed.y * 7.3));
               vTint = mix(vec3(1.0), neon, clamp(nw * 1.1, 0.0, 0.8));
+              // S3R1/A-light (gap 25): rain is felt, not drawn. About 45 % dimmer overall, soft-edged at both ends;
+              // only drops falling through lit low air (neon pools) keep their old brightness.
+              vA *= 0.5 + 0.9 * clamp(nw * 1.6, 0.0, 1.0);
+              vA *= 1.0 - 0.5 * smoothstep(20.0, 70.0, vD);
               vTint = mix(vTint, vec3(1.35, 0.78, 0.5), uWarm * 0.75);
             }
           `,
@@ -5406,7 +5425,7 @@ void main() {
             varying float vA, vD, vX;
             varying vec3 vTint;
             void main() {
-              float prof = clamp(1.0 - vX * vX, 0.0, 1.0);   // MSAA samples outside the ribbon extrapolate |vX| > 1
+              float prof = clamp(1.0 - vX * vX, 0.0, 1.0); prof *= prof;   // MSAA samples outside the ribbon extrapolate |vX| > 1
               gl_FragColor = vec4(max(uColor * vTint * uIntensity * 2.1 * max(vA, 0.0) * prof * pFog(vD * 1.6), 0.0), 1.0);   // x2.1: a ribbon covers less than the old 1px line
             }
           `,
@@ -5982,7 +6001,7 @@ vec3 adContent(vec2 uv, float asp, float seed, float t, vec3 cA, vec3 cB){
     float body = min(min(head, hair), min(neck, shd));
     float ins = 1.0 - smoothstep(-0.006, 0.006, body);
     float lx = clamp(0.5 + c.x * 2.2, 0.0, 1.0);
-    vec3 skin = mix(vec3(0.22, 0.12, 0.16), vec3(0.95, 0.72, 0.64), lx);
+    vec3 skin = mix(vec3(0.08, 0.14, 0.24), vec3(0.74, 0.93, 1.0), lx);   // S3R1/A-light: screen-lit cool skin (salmon went grey in the night grade)
     vec3 fig = c.y > 0.06 ? skin : mix(cB * 0.25, cB * 0.7, lx);
     fig = mix(fig, mix(vec3(0.03, 0.02, 0.04), cA * 0.4, lx * 0.5), (1.0 - smoothstep(-0.004, 0.004, hair)) * step(head, 0.012) * step(0.0, hair - head + 0.03) );
     fig += cA * smoothstep(-0.035, 0.0, body) * 0.9;
@@ -6001,7 +6020,11 @@ vec3 adContent(vec2 uv, float asp, float seed, float t, vec3 cA, vec3 cB){
     float rows = max(floor(asp / 0.5 + 0.5), 1.0);
     vec2 g = vec2((p.x - 0.12) / 0.62, (asp - p.y) / asp * rows);
     if (g.x > 0.0 && g.x < 1.0) gm = adGlyph(vec2(g.x, 1.0 - fract(g.y)), floor(g.y) + sd * 13.0, 0.07);
-    col = mix(col, cB * 0.15, 0.4);
+    // S3R1/A-light (gaps 4 + 6): this spot read as grey paper with pale ink. Now a dark backing with
+    // neon-tube glyphs: crimson when the board's tint is red-led, cyan-white otherwise.
+    vec3 nc = cA.r > max(cA.g, cA.b) * 1.15 ? vec3(1.3, 0.085, 0.18) : vec3(0.5, 1.25, 1.6);
+    col = bg * 0.2 + nc * 0.05 * (1.0 - abs(uv.x - 0.5) * 1.6);
+    ink = nc;
   } else {                                         // motion graphic: flowing ribbons + logo ring
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
@@ -6044,8 +6067,15 @@ float adLED(vec2 uv, float asp, float n){
           attribute vec4 aB; attribute vec3 aCA; attribute vec3 aCB;
           varying vec2 vUv; varying vec4 vB; varying vec3 vA; varying vec3 vC;
           #include <fog_pars_vertex>
+          // S3R1/A-light (gap 6): reel palette on the screens too. Red-led tints -> crimson, violet / magenta -> blue.
+          vec3 s3Canon(vec3 c){
+            float mx = max(c.r, max(c.g, c.b));
+            if (c.r > 1.15 * max(c.g, c.b)) return (c.g > c.b * 1.6 && c.g > 0.35 * c.r) ? c : vec3(1.0, 0.07, 0.15) * mx;
+            if (c.r > c.g * 0.9 && c.b > c.g) return vec3(0.15, 0.55, 1.0) * mx;
+            return c;
+          }
           void main(){
-            vUv = uv; vB = aB; vA = aCA; vC = aCB;
+            vUv = uv; vB = aB; vA = s3Canon(aCA); vC = s3Canon(aCB);
             vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
             gl_Position = projectionMatrix * mvPosition;
             #include <fog_vertex>
@@ -6100,7 +6130,7 @@ float adLED(vec2 uv, float asp, float n){
             if (eh11(seed * 3.7) < 0.35) fl = fk < 0.1 ? 0.25 : (fk < 0.18 ? 0.7 : 1.0);
             if (eh11(floor(t * 0.4) + seed * 17.0) < 0.05) fl *= 0.15 + 0.85 * step(0.5, fk);
             float fogF = entFog();
-            vec3 mid = mix(vA, vC, 0.4);
+            vec3 mid = vA;   // S3R1/A-light: was mix(vA, vC, 0.4): blue + crimson made a violet halo
             if (dist > 0.0) {
               float g = exp(-dist * 4.2) * 0.38 + exp(-dist * 14.0) * 0.45;
               float qe = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
@@ -6142,7 +6172,8 @@ float adLED(vec2 uv, float asp, float n){
               float gm = atl(fract(g), eh21(cell + seed * 13.0) * 255.0);
               col = vA * 0.07 + vA * 0.1 * (1.0 - abs(q.x - 0.5) * 2.0);
               float colLine = smoothstep(0.03, 0.0, abs(fract(q.x * cols) - 1.0) ) ;
-              col = mix(col, mix(vec3(1.0, 0.95, 0.9), vA, 0.45) * 1.25, gm);
+              float rk = step(max(vA.g, vA.b) * 2.0, vA.r);
+              col = mix(col * 0.5, mix(vec3(1.0), vA, mix(0.78, 0.95, rk)) * mix(1.7, 1.4, rk), gm);   // S3R1/A-light: saturated tube glyphs on a dark backing (was cream ink on grey)
               col += vC * colLine * 0.6;
             } else if (pat < 3.5) {                               // abstract logo: pulsing rings + ticker
               vec2 c = p - vec2(0.5, asp * 0.62);
@@ -6185,7 +6216,7 @@ float adLED(vec2 uv, float asp, float n){
             col *= 0.82;
             col *= fl;
             #ifdef USE_FOG
-              col = mix(col, fogColor, fogF * 0.55);
+              col = mix(col, fogColor * 0.35, fogF * 0.5);   // S3R1/A-light: haze dims a lit screen, it does not turn it into grey paper
             #endif
             gl_FragColor = vec4(col, 1.0);
           }`,
@@ -18478,7 +18509,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           vec3 hi = 0.74 + 0.26 * (1.0 - exp(-(c - 0.74) / 0.26));
           c = mix(c, hi, step(0.74, c));
           float l = max(c.r, max(c.g, c.b));
-          c = mix(c, vec3(l), smoothstep(0.85, 1.0, l) * 0.25);
+          float crimHi = smoothstep(0.3, 0.6, (c.r - max(c.g, c.b)) / (l + 1e-4));   // S3R1/A-light (gap 6): crimson signs keep their hue at the top end
+          c = mix(c, vec3(l), smoothstep(0.85, 1.0, l) * 0.25 * (1.0 - crimHi));
           vec2 q = vUv - 0.5; c *= 1.0 - uVig * dot(q, q);
           c = toSRGB(clamp(c, 0.0, 1.0));
           c += (h12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
@@ -19735,28 +19767,33 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
             pos.push(x, y, z); nor.push(gn[i * 3], gn[i * 3 + 1], gn[i * 3 + 2]); aj.push(part, d, r, ang);
           }
         };
-        const bellP = []; for (let i = 0; i <= 26; i++) { const t = i / 26;
-          // dome (t<.62) then a flaring skirt that turns outward and down
-          const r = t < 0.62 ? Math.sin(t / 0.62 * Math.PI * 0.5) * 0.86 : 0.86 + 0.26 * Math.sin((t - 0.62) / 0.38 * Math.PI * 0.5);
-          const y = t < 0.62 ? 0.74 * Math.cos(t / 0.62 * Math.PI * 0.5) : -0.30 * Math.pow((t - 0.62) / 0.38, 1.3);
+        // S3R1/A-light (gap 8): the flared skirt read as a hat brim. Now a deep parabolic bell whose margin tucks
+        // slightly inward, no inner dome; 4 wide frilled oral arms (aJ.x = part + side * 0.2, so the fragment
+        // shader gets a continuous across-ribbon coordinate) and 44 hair tentacles.
+        const bellP = []; for (let i = 0; i <= 30; i++) { const t = i / 30;
+          const a = Math.min(1, t / 0.9) * Math.PI * 0.5;
+          const lip = Math.exp(-Math.pow((t - 0.86) / 0.07, 2)) * 0.07;                       // rolled lip just above the margin
+          const r = (t < 0.9 ? Math.pow(Math.sin(a), 0.78) : 1.0 - 0.09 * Math.pow((t - 0.9) / 0.1, 1.5)) + lip;
+          const y = t < 0.9 ? 0.76 * Math.pow(Math.cos(a), 1.2) : -0.15 * (t - 0.9) / 0.1;
           bellP.push([r, y]); }
-        lathe(bellP, 64, 0, 0.035);
-        lathe(Array.from({ length: 15 }, (_, i) => { const t = i / 14, a = t * Math.PI; return [Math.sin(a) * (0.36 + 0.06 * Math.sin(a * 2.0)), 0.36 * Math.cos(a) + 0.08]; }), 48, 2, 0);
+        lathe(bellP, 64, 0, 0.022);
         const ribbon = (cx, cz, ang, len, wid, seg, part, ph, ruffle) => {
           for (let pl = 0; pl < 2; pl++) {
             const ox = pl ? -Math.sin(ang) : Math.cos(ang), oz = pl ? Math.cos(ang) : Math.sin(ang);
+            const wf = (t) => wid * (1 - t * 0.7) * (1 + ruffle * (0.6 * Math.sin(t * 31 + ph) + 0.4 * Math.sin(t * 73 + ph * 2.3 + pl)));
+            const y0f = part > 2 ? -0.02 : -0.1;
             for (let sgm = 0; sgm < seg; sgm++) {
-              const t0 = sgm / seg, t1 = (sgm + 1) / seg, y0 = -0.24 - t0 * len, y1 = -0.24 - t1 * len;
-              const w0 = wid * (1 - t0 * 0.75) * (1 + ruffle * Math.sin(t0 * 40 + ph)), w1 = wid * (1 - t1 * 0.75) * (1 + ruffle * Math.sin(t1 * 40 + ph));
+              const t0 = sgm / seg, t1 = (sgm + 1) / seg, y0 = y0f - t0 * len, y1 = y0f - t1 * len;
+              const w0 = wf(t0), w1 = wf(t1);
               const quad = [[-w0, y0, t0, -1], [w0, y0, t0, 1], [w1, y1, t1, 1], [-w0, y0, t0, -1], [w1, y1, t1, 1], [-w1, y1, t1, -1]];
-              for (const [o, y, t, sd] of quad) { pos.push(cx + ox * o, y, cz + oz * o); nor.push(Math.cos(ang), 0, Math.sin(ang)); aj.push(part, t, ph + sd * 0.001, ang); }
+              for (const [o, y, t, sd] of quad) { pos.push(cx + ox * o, y, cz + oz * o); nor.push(ox, 0, oz); aj.push(part + sd * 0.2, t, ph + pl * 1.7, ang); }
             }
           }
         };
-        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.12, Math.sin(ang) * 0.12, ang, 2.6 + 0.5 * (k % 2), 0.17, 26, 3, k * 2.37, 0.35); }
+        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, ang, 2.5 + 0.6 * (k % 2), 0.3, 40, 3, k * 2.37, 0.45); }
         for (let k = 0; k < 44; k++) {
-          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 1.0 + 0.06 * Math.sin(k * 3.1), len = 2.6 + 2.2 * (((k * 37) % 11) / 11);
-          ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.012 + 0.008 * ((k * 13) % 3), 20, 1, k * 1.731, 0);
+          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 0.93 + 0.03 * Math.sin(k * 3.1), len = 1.6 + 2.6 * (((k * 37) % 11) / 11);
+          ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.009 + 0.005 * ((k * 13) % 3), 20, 1, k * 1.731, 0);
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -19789,6 +19826,8 @@ void main() {
     p.x += sin(uTime * 0.9 - t * 4.0 + aJ.z) * (0.55 - 0.25 * arm) * k + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
     p.z += cos(uTime * 0.75 - t * 3.3 + aJ.z * 1.3) * (0.55 - 0.25 * arm) * k + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
     p.y += 0.22 * pulse * t;
+    float sdv = (aJ.x - floor(aJ.x + 0.5)) * 5.0;
+    p.xz += vec2(-sin(aJ.w), cos(aJ.w)) * sdv * arm * 0.07 * sin(t * 24.0 - uTime * 1.6 + aJ.z * 3.0) * smoothstep(0.0, 0.2, t);
   }
   vP = p;
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
@@ -19808,35 +19847,53 @@ void main() {
   // lines (scanlines in object space that crawl upward), brighter radial canals, a hot frilled skirt,
   // a glowing inner gonad cross, flowing tentacles that carry light pulses. Fresnel keeps the
   // silhouette soft (light gathers inside the outline, never a hard edge).
+  // S3R1/A-light (gap 8): no horizontal scan bands (they read as a striped hat). The bell is a luminous
+  // ribbed membrane: 32 meridian canals + fine fibres between them, a hot scalloped margin, light
+  // gathering at the silhouette; oral arms are frilled curtains with a bright ragged edge.
   float a; vec3 tint = vCol;
   float fr = 1.0 - abs(dot(normalize(vN), vV));
-  float pxs = fwidth(vY) * 60.0;                                   // scanline density fades when sub-pixel
-  float scan = mix(0.75, 0.3 + 0.95 * smoothstep(0.35, 0.9, sin(vY * 60.0 - uTime * 2.2) * 0.5 + 0.5), 1.0 - smoothstep(0.6, 1.6, pxs));   // sub-pixel lines -> their average, not black
-  float glitch = step(0.985, jh(vec2(floor(vY * 18.0), floor(uTime * 8.0)))) * 0.8;
-  if (vJ.x < 0.5) {
+  float glitch = step(0.992, jh(vec2(floor(vY * 9.0), floor(uTime * 8.0)))) * 0.5;
+  float part = floor(vJ.x + 0.5), side = (vJ.x - part) * 5.0;
+  if (part < 0.5) {
     float d = vJ.y;
-    float canal = 0.75 + 0.6 * pow(abs(cos(vJ.w * 8.0)), 24.0) * smoothstep(0.1, 0.5, d);
-    float fib = 0.7 + 0.3 * jn(vec2(vJ.w * 30.0, d * 6.0 - uTime * 0.3));   // fibrous mesoglea
-    float skirt = smoothstep(0.55, 0.85, d);
-    float pulse = 0.85 + 0.15 * sin(uTime * 1.25 - d * 6.0);
-    float rim = smoothstep(0.1, 0.8, fr) * (1.0 - smoothstep(0.85, 1.0, fr) * 0.8);
-    a = (0.06 + rim * 0.5 + skirt * 0.45 + smoothstep(0.3, 0.0, d) * 0.12) * canal * fib * scan * pulse;
-    tint = mix(vCol, vec3(0.55, 0.8, 1.3), skirt * 0.3 + glitch);
-  } else if (vJ.x < 1.5) {
+    vec2 dir = normalize(vP.xz + 1e-5);
+    float ang = atan(dir.y, dir.x);
+    float px = length(fwidth(dir)) * 16.0;                          // rib phase per pixel
+    float r1 = abs(sin(ang * 16.0)), r2 = abs(sin(ang * 64.0 + 0.6 * jn(vec2(ang * 9.0, d * 5.0))));
+    float rib = 1.0 - smoothstep(0.0, 0.11 + px * 1.5, r1);
+    rib = mix(rib, 0.16, smoothstep(0.25, 0.9, px));               // sub-pixel ribs -> their average
+    float fine = 1.0 - smoothstep(0.0, 0.3 + px * 6.0, r2);
+    fine = mix(fine, 0.25, smoothstep(0.08, 0.25, px));
+    float lpx = fwidth(d) * 46.0;
+    float lat = (1.0 - smoothstep(0.0, 0.22 + lpx * 2.0, abs(sin(d * 46.0 * 3.14159)))) * smoothstep(0.35, 0.75, jn(vec2(ang * 3.0, d * 23.0 + uTime * 0.1)));   // broken mesh threads, not bands
+    lat = mix(lat, 0.08, smoothstep(0.3, 0.8, lpx));
+    float apex = smoothstep(0.03, 0.22, d);                         // ribs fade into a soft crown (no swirl disc from above)
+    float mott = 0.55 + 0.45 * jn(vec2(ang * 5.0 + uTime * 0.05, d * 7.0 - uTime * 0.25));
+    float margin = smoothstep(0.86, 0.97, d);
+    float wave = 0.8 + 0.2 * sin(uTime * 1.25 - d * 5.0);          // contraction light wave apex -> margin
+    float rim = smoothstep(0.25, 0.95, fr);
+    float topK = smoothstep(0.45, 0.95, vV.y);                      // seen from above: a softly lit crown, no hard margin ring
+    margin *= 1.0 - 0.65 * topK;
+    a = (0.02 + rim * 0.2 + margin * 0.5 + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
+      + (rib * (0.55 + 0.45 * d) + fine * 0.36 * mott + lat * 0.3) * apex * wave;
+    tint = mix(vCol, vec3(0.32, 0.78, 1.5), clamp(rib * apex * 0.5 + margin * 0.4 + glitch, 0.0, 1.0));
+  } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
-    float run = 0.55 + 0.6 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
-    a = pow(1.0 - vJ.y, 1.3) * 0.8 * fib * run * smoothstep(0.0, 0.12, vJ.y) * (0.35 + 0.65 * fr);
-  } else if (vJ.x < 2.5) {
-    float cross4 = pow(abs(cos(vJ.w * 2.0)), 6.0);
-    a = (0.2 + 0.7 * cross4) * (1.0 - smoothstep(0.55, 0.95, fr)) * scan * 0.4;   // soft core, no hard polygon outline
-    tint = mix(vCol, vec3(0.55, 0.85, 1.3), 0.5);
+    float run = 0.5 + 0.7 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
+    a = pow(1.0 - vJ.y, 1.5) * 0.6 * fib * run * smoothstep(0.0, 0.06, vJ.y);
   } else {
-    float ruf = 0.55 + 0.45 * jn(vec2(vJ.y * 30.0 - uTime * 0.8, vJ.z));
-    a = pow(1.0 - vJ.y, 1.1) * 0.3 * ruf * (0.6 + 0.4 * fr);
-    tint = mix(vCol, vec3(0.6, 0.9, 1.25), 0.3);
+    float t = vJ.y, u = abs(side);
+    float edgeN = jn(vec2(t * 26.0 - uTime * 0.5, vJ.z * 3.0 + sign(side) * 5.0));
+    float cut = 0.5 + 0.5 * edgeN;                                  // ragged, lobed frill edge
+    float body = 1.0 - smoothstep(cut - 0.12, cut, u);
+    float frill = smoothstep(cut - 0.32, cut - 0.1, u) * body;      // bright rolled edge
+    float vein = 1.0 - smoothstep(0.0, 0.14, u);
+    float folds = 0.5 + 0.5 * sin(u * 16.0 + t * 30.0 + edgeN * 6.0 - uTime * 1.2);
+    a = pow(1.0 - t, 0.8) * smoothstep(0.0, 0.05, t) * (body * (0.045 + 0.07 * folds) + frill * 0.27 + vein * 0.1);
+    tint = mix(vCol, vec3(0.14, 0.5, 1.5), frill * 0.5 + vein * 0.2);
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
-  vec3 jc = tint * a * flick * vFog * 0.55;   // r6/A: was 0.8 and the stacked layers clipped to a white core
+  vec3 jc = tint * a * flick * vFog * 0.95;   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
   gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 0.8), 1.0);   // soft knee: overlapping layers saturate, never clip
 }`,
       });
@@ -19976,7 +20033,7 @@ void main() {
         }
         if (spots.length) {
           const im = new THREE.InstancedMesh(jellyGeo, jellyMat, spots.length); im.name = 'reelJellyfish'; im.renderOrder = 16; im.userData.reelKeep = true;
-          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.22 : 0.16, i ? 0.48 : 0.42, 1.4)); /* realism r4: deep reel blue (was pale cyan) */ });
+          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
           add(im, 2200);
           window.__cityReelJelly = spots;
           // r4/A: a soft cyan glow volume around each medusa, so it lights the mist it floats in
@@ -20143,7 +20200,7 @@ void main() {
           const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
           const env = window.__cityscapeEnv, river = env && env.river, life = window.__cityscapeLife;
           const avoid = [];
-          if (life && life.stats && life.stats.lake) avoid.push([life.stats.lake.x, life.stats.lake.z, life.stats.lake.r + 22]);
+          if (life && life.stats && life.stats.lake) avoid.push([life.stats.lake.x, life.stats.lake.z, life.stats.lake.r + (window.__cityLakeOpen ? 22 : 9)]);   // S3R1/A-light (gap 14)
           if (T && T.falls && !NT) for (const fl of T.falls) if (fl.pool) avoid.push([fl.pool.x, fl.pool.z, fl.pool.r + 30]);
           const ft = (!NT && T && T.features) || {};
           for (const k of ['deck', 'beacon', 'mast', 'hydro']) if (ft[k] && ft[k].x != null) avoid.push([ft[k].x, ft[k].z, 40]);
@@ -20585,8 +20642,23 @@ void main() {
         if (Array.isArray(BL) && BL.length) { x0 = z0 = Infinity; x1 = z1 = -Infinity; for (const b of BL) { const x = b.x ?? (b.position && b.position.x), z = b.z ?? (b.position && b.position.z); if (x == null) continue; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } if (!isFinite(x0)) { x0 = -260; x1 = 260; z0 = -260; z1 = 260; } }
         const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
         const life = window.__cityscapeLife, avoid = [];
-        if (life && life.stats && life.stats.lake) avoid.push([life.stats.lake.x, life.stats.lake.z, life.stats.lake.r + 20]);
+        // S3R1/A-light (gap 14): the lake left a hole in the tower wall (an empty plain at the city edge).
+        // The rings now come right up to the shore and a rim of megatowers stands around its outer side,
+        // so the lake reads as black water in a canyon. window.__cityLakeOpen = true restores the open shore.
+        const lakeSt = life && life.stats && life.stats.lake, lakeOpen = !!window.__cityLakeOpen;
+        if (lakeSt) avoid.push([lakeSt.x, lakeSt.z, lakeSt.r + (lakeOpen ? 20 : 7)]);
         const boxes = [], cyls = [];
+        if (lakeSt && !lakeOpen) {
+          const a0 = Math.atan2(lakeSt.z - mz, lakeSt.x - mx);
+          for (let k = 0; k < 16; k++) {
+            const a = a0 + (k - 7.5) / 16 * Math.PI * 1.5, rr = lakeSt.r * 1.18 + 16 + 30 * hs(k, 41.3);
+            const x = lakeSt.x + Math.cos(a) * rr, z = lakeSt.z + Math.sin(a) * rr;
+            if (Math.max(x0 - x, x - x1, z0 - z, z - z1) < 24) continue;                // stay off the city blocks
+            const w = 15 + 14 * hs(k, 42.1), d = 15 + 14 * hs(k, 43.7), h = 110 + 230 * Math.pow(hs(k, 44.9), 1.4);
+            boxes.push([x, 0, z, w, h, d, a + (hs(k, 45.5) < 0.5 ? 0 : Math.PI / 2)]);
+            if (h > 190 && hs(k, 46.3) < 0.6) boxes.push([x, h, z, w * 0.6, h * 0.16, d * 0.6, a]);
+          }
+        }
         const md = window.__cityscapeSky && window.__cityscapeSky.moonDir, moonAz = md && !(window.__cityTime && window.__cityTime.sunset > 0.5) ? Math.atan2(md.z, md.x) : null;
         let ring = 0;
         for (let r = 330; r < 1200; ring++) {
@@ -20623,6 +20695,7 @@ void main() {
         mk(boxes, boxGeo, boxMat, 'r5MegaRing');
         mk(cyls, cylGeo, cylMat, 'r5MegaRingCyl');
         api.stats.rings = { boxes: boxes.length, cyls: cyls.length };
+        api.ringBoxes = boxes;   // S3R1/A-light: [x, y0, z, w, h, d, rotY] (hero screens on the megatower wall)
       }
       // ── neon fog halos: the haze glows around the brightest sign clusters ──
       const haloMat = new THREE.ShaderMaterial({
@@ -21067,6 +21140,482 @@ void main(){
       return api;
     })();
     // ========== END TRAFFIC-RIVER MODULE ==========
+    // ========== BEGIN S3R1/A-LIGHT HERO-LIGHTS MODULE ==========
+    // Season 3 round 1, fixer A-light (gaps 4 + 6): the reel is built around 3-4 huge lit elements per
+    // wide frame. This module adds
+    //   * 6 hero video screens (30-44 m wide, invented cyan-white content: portrait, eye, waves; scanlines,
+    //     LED cabinets, tearing) flush on clear tower faces at 60-150 m,
+    //   * a wall-wash quad behind each screen (the screen LIGHTS the facade around it) and a soft
+    //     camera-facing glow sprite (the screen blooms into the mist),
+    //   * hero katakana tube signs (thin eroded strokes + blurred stroke = glass tube and its glow),
+    //     white-cyan above the screens, crimson on other towers; crimson HDR capped near 1.3 so it stays red,
+    //   * a signage pass over the existing sign batches: ~45 % of the small signs go, pink / violet tints
+    //     become crimson or cyan-white (hierarchy: a few hero signs, fewer small ones).
+    // 4 draw calls (all instanced, additive except the screens), registered with window.__cityLOD.
+    // API: window.__cityHeroLights = { root, stats, screens, signs, rebuild(), enabled }
+    window.__cityHeroLights = (() => {
+      const HERO_ON = true;
+      const root = new THREE.Group(); root.name = 's3HeroLights'; scene.add(root);
+      const api = { root, stats: {}, screens: [], signs: [], enabled: HERO_ON };
+      if (!HERO_ON) { api.rebuild = () => {}; return api; }
+      const LOD = window.__cityLOD;
+      const uTime = { value: 0 }, uFogDen = { value: 0.002 };
+      const hs = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
+      const WORDS = ['アーケード', 'ラーメン', 'サイバー', 'ネオン', 'カラオケ', 'ホテル', 'ゲーム', 'デンキ'];   // generic words, no brands
+      // glyph atlas: 8 x 8 cells of 128 px, one word per row. Strokes are eroded (destination-out stroke)
+      // so a regular-weight font becomes thin tube strokes.
+      const tubeTex = (() => {
+        const C = 128, cv = document.createElement('canvas'); cv.width = cv.height = C * 8;
+        const g = cv.getContext('2d');
+        g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+        const lay = document.createElement('canvas'); lay.width = lay.height = C * 8;
+        const l = lay.getContext('2d');
+        l.textAlign = 'center'; l.textBaseline = 'middle'; l.lineJoin = 'round';
+        l.font = `${Math.round(C * 0.8)}px "WenQuanYi Zen Hei", "Hiragino Sans", "Noto Sans CJK JP", "Yu Gothic", sans-serif`;
+        WORDS.forEach((w, r) => { [...w].forEach((ch, c) => {
+          const x = c * C + C / 2, y = r * C + C / 2 + 3;
+          l.globalCompositeOperation = 'source-over'; l.fillStyle = '#fff'; l.fillText(ch, x, y);
+          l.globalCompositeOperation = 'destination-out'; l.lineWidth = 2.2; l.strokeStyle = '#000'; l.strokeText(ch, x, y);
+        }); });
+        g.drawImage(lay, 0, 0);
+        const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        return t;
+      })();
+      const FOGV = `uniform float uFogDen; varying float vFogK;`;
+      // ── screens ──
+      const screenMat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uFogDen },
+        vertexShader: `
+uniform float uFogDen; attribute vec4 aS; varying vec2 vUv; varying vec4 vS; varying float vFogK;
+void main() {
+  vUv = uv; vS = aS;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.5);
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec2 vUv; varying vec4 vS; varying float vFogK;
+float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+float ell(vec2 p, vec2 c, vec2 r) { return length((p - c) / r); }
+vec3 portrait(vec2 p, float t, float sd) {
+  // invented stylised face: pale skin, dark hair mass, two large eyes, speed-line background
+  p.x += 0.02 * sin(t * 0.23 + sd * 6.0); p.y += 0.015 * sin(t * 0.31);
+  p *= 1.0 - 0.05 * sin(t * 0.11 + sd);
+  float streak = n2(vec2((p.x + p.y * 0.6) * 9.0, p.y * 1.5 - t * 0.6));
+  vec3 bg = mix(vec3(0.03, 0.22, 0.44), vec3(0.30, 0.74, 0.95), smoothstep(0.35, 0.85, streak));
+  vec2 hc = vec2(0.10, -0.04);
+  float head = 1.0 - smoothstep(0.97, 1.03, ell(p, hc, vec2(0.33, 0.43)));
+  float neck = (1.0 - smoothstep(0.10, 0.13, abs(p.x - hc.x - 0.02))) * step(p.y, -0.3);
+  float sh = 1.0 - smoothstep(-0.02, 0.03, p.y + 0.52 - 0.12 * cos((p.x - hc.x) * 2.6));
+  vec3 col = bg;
+  col = mix(col, vec3(0.05, 0.16, 0.30), sh);                           // shoulders (dark jacket)
+  col = mix(col, vec3(0.2, 0.46, 0.66), neck * (1.0 - sh));
+  vec3 skin = mix(vec3(0.22, 0.50, 0.72), vec3(0.80, 0.97, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
+  col = mix(col, skin, head);
+  float blink = 1.0 - 0.92 * smoothstep(0.96, 1.0, sin(t * 0.9 + sd * 9.0));
+  for (int i = 0; i < 2; i++) {
+    vec2 ec = hc + vec2(i == 0 ? -0.13 : 0.15, 0.02);
+    float e = 1.0 - smoothstep(0.9, 1.05, ell(p, ec, vec2(0.085, 0.05 * blink + 0.004)));
+    float iris = 1.0 - smoothstep(0.8, 1.0, ell(p, ec + vec2(0.012 * sin(t * 0.4), 0.0), vec2(0.04, 0.045)));
+    float glint = 1.0 - smoothstep(0.5, 1.0, ell(p, ec + vec2(0.018, 0.018), vec2(0.014, 0.014)));
+    col = mix(col, vec3(0.95, 1.0, 1.0), e * head);
+    col = mix(col, vec3(0.02, 0.10, 0.22), iris * e * head);
+    col = mix(col, vec3(1.0), glint * e * head);
+    float brow = (1.0 - smoothstep(0.008, 0.014, abs(p.y - ec.y - 0.085 - 0.02 * (i == 0 ? p.x - ec.x : ec.x - p.x)))) * step(abs(p.x - ec.x), 0.09);
+    col = mix(col, vec3(0.03, 0.10, 0.2), brow * head);
+  }
+  float mouth = (1.0 - smoothstep(0.004, 0.009, abs(p.y - hc.y + 0.22 + 0.03 * (p.x - hc.x) * (p.x - hc.x) * 20.0))) * step(abs(p.x - hc.x - 0.01), 0.05);
+  col = mix(col, vec3(0.18, 0.36, 0.52), mouth * head);
+  // hair: cap above a wavy fringe line + side locks, with strand highlights
+  float fr = hc.y + 0.20 + 0.07 * sin(p.x * 17.0 + sd * 5.0) + 0.04 * sin(p.x * 41.0);
+  float cap = (1.0 - smoothstep(1.10, 1.16, ell(p, hc + vec2(0.0, 0.05), vec2(0.36, 0.44)))) * smoothstep(fr - 0.01, fr + 0.01, p.y);
+  float locks = (1.0 - smoothstep(1.12, 1.2, ell(p, hc + vec2(0.0, -0.08), vec2(0.40, 0.55)))) * smoothstep(0.80, 0.9, ell(p, hc + vec2(0.02, -0.06), vec2(0.30, 0.52))) * step(-0.42, p.y);
+  float hair = max(cap, locks);
+  float strand = 0.5 + 0.5 * sin(p.x * 120.0 + p.y * 30.0 + n2(p * 9.0) * 6.0);
+  col = mix(col, vec3(0.015, 0.07, 0.15) + vec3(0.06, 0.2, 0.32) * strand * smoothstep(0.1, 0.5, p.y), hair);
+  return col;
+}
+vec3 eyeShot(vec2 p, float t, float sd) {
+  p.x += 0.03 * sin(t * 0.17 + sd);
+  float lid = 0.26 * (1.0 - 0.95 * smoothstep(0.97, 1.0, sin(t * 0.7 + sd * 4.0)));
+  float alm = abs(p.y) - lid * (1.0 - p.x * p.x / 0.36);
+  float open = 1.0 - smoothstep(-0.01, 0.01, alm);
+  vec3 col = mix(vec3(0.20, 0.55, 0.80), vec3(0.50, 0.85, 1.0), n2(p * 3.0 + t * 0.05));     // skin
+  col *= 0.75 + 0.25 * smoothstep(0.0, 0.2, alm);                                             // lid shadow
+  float lash = 1.0 - smoothstep(0.0, 0.03, abs(alm));
+  vec2 ic = vec2(0.05 * sin(t * 0.33 + sd * 2.0), 0.0);
+  float r = length(p - ic), a = atan(p.y - ic.y, p.x - ic.x);
+  vec3 eye = vec3(0.9, 1.0, 1.0);
+  float iris = 1.0 - smoothstep(0.22, 0.235, r);
+  vec3 irc = mix(vec3(0.05, 0.4, 0.8), vec3(0.4, 0.95, 1.0), 0.5 + 0.5 * sin(a * 36.0 + n2(vec2(a * 6.0, r * 20.0)) * 5.0));
+  irc *= 0.55 + 0.6 * smoothstep(0.06, 0.22, r); irc = mix(irc, vec3(0.02, 0.1, 0.2), smoothstep(0.2, 0.235, r));
+  eye = mix(eye, irc, iris);
+  eye = mix(eye, vec3(0.0, 0.02, 0.05), 1.0 - smoothstep(0.075, 0.09, r));
+  eye = mix(eye, vec3(1.0), 1.0 - smoothstep(0.02, 0.035, length(p - ic - vec2(0.07, 0.07))));
+  col = mix(col, eye, open);
+  col = mix(col, vec3(0.01, 0.05, 0.12), lash * 0.9);
+  return col;
+}
+vec3 waves(vec2 p, float t, float sd) {
+  vec3 col = mix(vec3(0.02, 0.10, 0.22), vec3(0.08, 0.36, 0.62), smoothstep(-0.5, 0.5, p.y));
+  float moon = 1.0 - smoothstep(0.16, 0.17, length(p - vec2(0.42, 0.22)));
+  col = mix(col, vec3(0.9, 1.0, 1.0), moon);
+  for (int i = 0; i < 5; i++) {
+    float fi = float(i), y0 = 0.12 - fi * 0.13;
+    float w = y0 + 0.05 * sin(p.x * (5.0 + fi * 1.7) + t * (0.5 + fi * 0.13) + sd * 6.0 + fi) + 0.02 * sin(p.x * 17.0 - t * 0.8 + fi * 3.0);
+    float below = 1.0 - smoothstep(-0.004, 0.004, p.y - w);
+    vec3 wc = mix(vec3(0.05, 0.30, 0.55), vec3(0.01, 0.08, 0.18), fi / 4.0);
+    col = mix(col, wc, below);
+    col += vec3(0.6, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.012, abs(p.y - w))) * 0.9;        // crest line
+  }
+  return col;
+}
+void main() {
+  float sd = vS.x, asp = vS.y, mode = vS.z, gain = vS.w;
+  float t = uTime;
+  vec2 q = vUv;
+  // horizontal tearing: a few rows jump sideways now and then
+  float row = floor(q.y * 24.0);
+  float tear = step(0.985, h2(vec2(row, floor(t * 7.0) + sd * 17.0)));
+  q.x = fract(q.x + tear * 0.06);
+  // content cut every 7-11 s (the three spots rotate), with a brief white flash
+  float per = 7.0 + 4.0 * h1(sd * 3.1), ph = t / per + sd * 5.0;
+  float m = mod(mode + floor(ph), 3.0);
+  vec2 p = (q - 0.5) * vec2(asp, 1.0);
+  if (asp < 1.0) p = p * (0.78 / asp) + vec2(0.07, -0.02);   // portrait wall: keep the subject inside the frame
+  vec3 col = m < 0.5 ? portrait(p, t, sd) : (m < 1.5 ? eyeShot(p, t, sd) : waves(p, t, sd));
+  float cut = smoothstep(0.03, 0.0, fract(ph)) ;
+  col = mix(col, vec3(0.8, 1.0, 1.0), cut * 0.8);
+  // LED wall: cabinets with slight mismatch, scanlines faded when sub-pixel, edge falloff, dark bezel
+  vec2 cab = floor(vec2(vUv.x * 8.0, vUv.y * 8.0 / asp * 1.78));
+  col *= 0.9 + 0.2 * h2(cab + sd * 3.0);
+  float sl = vUv.y * 150.0; float slAA = clamp(1.0 - fwidth(sl) * 1.5, 0.0, 1.0);
+  col *= 1.0 - 0.2 * slAA * (0.5 + 0.5 * sin(sl * 6.2832));
+  float px = vUv.x * 150.0 * asp; float pxAA = clamp(1.0 - fwidth(px) * 1.5, 0.0, 1.0);
+  col *= 1.0 - 0.08 * pxAA * (0.5 + 0.5 * sin(px * 6.2832));
+  col *= 0.94 + 0.06 * sin(t * 50.0 + vUv.y * 9.0);                                              // refresh shimmer
+  float roll = smoothstep(0.06, 0.0, abs(fract(vUv.y * 0.5 - t * 0.07 + sd) - 0.5));           // slow rolling bar
+  col *= 1.0 + 0.18 * roll;
+  vec2 e = min(vUv, 1.0 - vUv) * vec2(asp, 1.0);
+  float edge = min(e.x, e.y);
+  col *= 0.8 + 0.2 * smoothstep(0.0, 0.25, edge);
+  col = pow(col, vec3(1.25)) * gain;                                                              // more contrast inside the picture
+  col = mix(vec3(0.004, 0.006, 0.01), col, smoothstep(0.012, 0.02, edge));
+  col *= mix(0.45, 1.0, vFogK);                                                                    // haze dims it, never greys it
+  gl_FragColor = vec4(col, 1.0);
+}`,
+      });
+      // ── wall wash (facade lit by the screen / sign) ──
+      const washMat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uFogDen }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        vertexShader: `
+uniform float uFogDen; attribute vec4 aW; varying vec2 vP; varying vec4 vW; varying vec3 vCol; varying float vFogK; varying vec2 vUv;
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vec2 sz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+  vP = position.xy * sz; vW = aW; vUv = uv;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.5);
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec2 vP; varying vec4 vW; varying vec3 vCol; varying float vFogK; varying vec2 vUv;
+void main() {
+  // vW: xy = half size of the light source (m), z = y offset of the source inside the quad, w = seed
+  vec2 d = max(abs(vP - vec2(0.0, vW.z)) - vW.xy, 0.0);
+  float dist = length(d);
+  float k = min(vW.x, vW.y) * 0.9 + 2.0;
+  float g = exp(-dist / k) * 0.55 + exp(-dist / (k * 0.3)) * 0.6;
+  g *= vW.w > 1.5 ? 0.55 : step(0.001, dist);   // signs (seed + 2): the wall behind the tubes is lit too
+  // facade structure catches the light: floor slabs and mullions
+  float fl = 0.72 + 0.28 * smoothstep(0.35, 0.5, abs(fract(vP.y / 3.6) - 0.5));
+  float mu = 0.8 + 0.2 * smoothstep(0.4, 0.5, abs(fract(vP.x / 2.4) - 0.5));
+  vec2 e = min(vUv, 1.0 - vUv);
+  g *= smoothstep(0.0, 0.18, e.x) * smoothstep(0.0, 0.14, e.y);
+  float fk = 0.9 + 0.1 * sin(uTime * 3.1 + vW.w * 40.0) * sin(uTime * 1.3 + vW.w * 9.0);
+  gl_FragColor = vec4(vCol * g * fl * mu * fk * vFogK, 1.0);
+}`,
+      });
+      // ── mist glow sprites ──
+      const glowMat = new THREE.ShaderMaterial({
+        uniforms: { uFogDen }, transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending,
+        vertexShader: `
+uniform float uFogDen; varying vec2 vUv; varying vec3 vCol; varying float vF;
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vUv = uv;
+  vec4 c = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+  float s = length(instanceMatrix[0].xyz);
+  c.xy += position.xy * s;
+  float fd = uFogDen * -c.z;
+  vec3 wn = normalize(instanceMatrix[2].xyz), wp = instanceMatrix[3].xyz;
+  float facing = smoothstep(-0.05, 0.4, dot(wn, normalize(cameraPosition - wp)));      // no glow blob seen from behind the tower
+  vF = facing * (0.35 + 0.65 * (1.0 - exp(-fd * fd * 2.0))) * exp(-fd * fd * 0.35) * smoothstep(20.0, 90.0, -c.z);   // more glow the more haze is in between
+  gl_Position = projectionMatrix * c;
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying vec3 vCol; varying float vF;
+void main() {
+  float r = length(vUv - 0.5) * 2.0;
+  float g = exp(-r * r * 5.0) * 0.5 + exp(-r * 2.6) * 0.16;
+  g *= 1.0 - smoothstep(0.55, 1.0, r);
+  gl_FragColor = vec4(vCol * g * vF, 1.0);
+}`,
+      });
+      // ── katakana tube signs ──
+      const tubeMat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uFogDen, tTube: { value: tubeTex } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+uniform float uFogDen; attribute vec4 aT; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK;
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vUv = uv; vT = aT;
+  vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.4);
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+uniform float uTime; uniform sampler2D tTube; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK;
+float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+void main() {
+  // vT: x = atlas row, y = glyph count, z = 1 vertical, w = seed. The quad has a margin of half a glyph
+  // around the text so the glow can fall off inside it.
+  float n = vT.y, vert = vT.z, sd = vT.w;
+  vec2 q = vUv;
+  vec2 span = vert > 0.5 ? vec2(1.0, n) : vec2(n, 1.0);
+  vec2 g = (q - 0.5) * (span + 1.0) + span * 0.5;         // glyph units, text occupies [0, span]
+  if (vert > 0.5) g.y = span.y - g.y;
+  float gi = vert > 0.5 ? floor(g.y) : floor(g.x);
+  vec2 f = vert > 0.5 ? vec2(g.x, 1.0 - fract(g.y)) : vec2(fract(g.x), g.y);
+  float inside = step(0.0, min(g.x, g.y)) * step(g.x, span.x) * step(g.y, span.y);
+  gi = clamp(gi, 0.0, n - 1.0);
+  vec2 auv = vec2((gi + clamp(f.x, 0.03, 0.97)) / 8.0, 1.0 - (vT.x + 1.0 - clamp(f.y, 0.03, 0.97)) / 8.0);
+  float s0 = texture2D(tTube, auv).r * inside;
+  float s1 = texture2D(tTube, auv, 2.0).r * inside;
+  float s2 = texture2D(tTube, auv, 4.2).r;
+  // per-glyph life: steady, a rare slow stutter, one dim tube
+  float gh = h1(gi * 7.3 + sd * 31.0);
+  float on = gh < 0.08 ? 0.35 + 0.65 * step(0.4, h1(floor(uTime * 6.0) + gi + sd * 9.0)) : 1.0;
+  float hum = 0.94 + 0.06 * sin(uTime * 11.0 + sd * 50.0 + gi);
+  float slow = h1(sd * 5.7) < 0.12 ? 0.55 + 0.45 * step(0.25, h1(floor(uTime * 1.3) + sd * 3.0)) : 1.0;
+  float red = step(vCol.g * 2.5, vCol.r);
+  float core = smoothstep(0.5, 0.9, s0);
+  vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.82, red)) * core * mix(1.0, 0.35, red);
+  vec2 e = min(vUv, 1.0 - vUv);
+  vec3 spill = vCol * s2 * 0.42 * smoothstep(0.0, 0.2, min(e.x * (span.x + 1.0), e.y * (span.y + 1.0)));   // light on the wall behind
+  gl_FragColor = vec4((tube * on * hum + spill) * slow * mix(0.4, 1.0, vFogK), 1.0);
+}`,
+      });
+      const plane = new THREE.PlaneGeometry(1, 1);
+      let meshes = [];
+      const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), col = new THREE.Color();
+      const CAMS = [[120, 180, -200], [-200, 140, -200], [172.7, 41.8, -72.7], [345, 140, -155], [140, 120, -170], [140, 70, 120], [-174, 1, -23]];
+      const NRM = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      function clear() { for (const m of meshes) { root.remove(m); if (LOD) LOD.unregister(m); m.dispose && m.dispose(); } meshes = []; api.screens = []; api.signs = []; }
+      function build() {
+        clear(); api.stats = {};
+        const B = [];
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.parameters) continue;
+          const p = o.geometry.parameters, h = p.height * o.scale.y;
+          if (!(p.width > 0) || !(p.depth > 0)) continue;
+          B.push({ x: o.position.x, z: o.position.z, w: p.width, d: p.depth, h, top: o.position.y + h / 2 });
+        }
+        if (B.length < 10) return;
+        const sp = window.__cityscapeSteampunk && window.__cityscapeSteampunk.site;
+        const mono = sp && sp.monolith ? sp.monolith : null;
+        const jl = window.__cityReelJelly || [];
+        const cams = CAMS.concat(jl.map((j) => [j[0] - 55, j[1] - 6, j[2] - 50]));
+        // candidate faces: tall towers, wide face, open air in front of it
+        const faces = [];
+        for (const b of B) {
+          if (b.h < 52 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
+          for (let k = 0; k < 4; k++) {
+            const n = NRM[k], fw = n[0] ? b.d : b.w, off = n[0] ? b.w / 2 : b.d / 2;
+            if (fw < 10) continue;
+            const fx = b.x + n[0] * off, fz = b.z + n[1] * off;
+            const yMid = Math.min(b.top - 14, 150);
+            // clearance: no building rising into the 45 m in front of the face at screen height
+            let clr = 45;
+            for (const o of B) {
+              if (o === b || o.top < yMid - 12) continue;
+              const dx = (o.x - fx) * n[0] + (o.z - fz) * n[1];            // distance along the normal to the other centre
+              const lat = Math.abs((o.x - fx) * n[1] - (o.z - fz) * n[0]);  // lateral offset
+              const half = n[0] ? o.w / 2 : o.d / 2, latHalf = n[0] ? o.d / 2 : o.w / 2;
+              if (dx + half < 0 || lat > fw / 2 + latHalf) continue;
+              clr = Math.min(clr, Math.max(0, dx - half));
+            }
+            if (clr < 12) continue;
+            let vis = 0;
+            for (const c of cams) { const dx = c[0] - fx, dz = c[2] - fz, l = Math.hypot(dx, dz) || 1; const dt = (dx * n[0] + dz * n[1]) / l; if (dt > 0.25) vis += dt * (l < 420 ? 1 : 0.5); }
+            faces.push({ b, n, fw, fx, fz, clr, vis, score: vis * 1.2 + clr / 45 + Math.min(fw, 40) / 40 + Math.min(b.h, 160) / 160 });
+          }
+        }
+        faces.sort((a, c) => c.score - a.score);
+        const screens = [], signs = [], used = [];
+        const far = (f, r) => used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > r);
+        for (const f of faces) {
+          if (screens.length >= 6) break;
+          if (f.fw < 13 || f.b.h < 85 || f.clr < 18 || !far(f, 55)) continue;
+          // the city's towers are slim (13-19 m faces): the screen spans the whole face; every other one is a tall portrait wall
+          const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)), h = Math.min(w * (screens.length % 2 ? 1.9 : 0.62), f.b.h * 0.3);
+          const y = Math.max(52, Math.min(f.b.top - h / 2 - 12, 150 - 40 * hs(f.fz, f.fx)));
+          if (y + h / 2 > f.b.top - 2) continue;
+          used.push(f); f.used = true;
+          screens.push({ f, w, h, y, seed: hs(f.fx, f.fz * 1.7) });
+          // white-cyan katakana above 4 of the screens (reel full-02: the arcade sign over the screen)
+          if (screens.length <= 4 && f.b.top - (y + h / 2) > 9) {
+            const wi = (screens.length - 1) % 3, nG = [...WORDS[wi]].length, gs = Math.min((f.fw - 0.5) / (nG + 0.7), 6.5, (f.b.top - (y + h / 2) - 2) / 2);
+            signs.push({ f, row: wi, n: nG, vert: 0, gs, y: y + h / 2 + gs * 1.05, lat: 0, c: [0.62, 0.95, 1.0], seed: hs(f.fz, 3.3) });
+          }
+        }
+        // giant screens on the megatower wall around the city (30-46 m: the towers there are wide enough), facing
+        // the centre; from inside the city they are the big soft rectangles of light dissolving in the haze
+        const R5 = window.__cityR5Skyline, ringB = (R5 && R5.ringBoxes) || [];
+        if (ringB.length) {
+          let ccx = 0, ccz = 0; for (const b of B) { ccx += b.x; ccz += b.z; } ccx /= B.length; ccz /= B.length;
+          const cand = [];
+          for (const r of ringB) {
+            if (r[1] > 1 || r[4] < 190) continue;
+            const dist = Math.hypot(r[0] - ccx, r[2] - ccz); if (dist > 470) continue;
+            const tx = (ccx - r[0]) / dist, tz = (ccz - r[2]) / dist, c = Math.cos(r[6]), sn = Math.sin(r[6]);
+            const axes = [[c, -sn, r[5], r[3] / 2], [-c, sn, r[5], r[3] / 2], [sn, c, r[3], r[5] / 2], [-sn, -c, r[3], r[5] / 2]];   // normal x, z, face width, offset
+            let best = null, bd = 0.82; for (const a of axes) { const d = a[0] * tx + a[1] * tz; if (d > bd) { bd = d; best = a; } }
+            if (!best || best[2] < 26) continue;
+            cand.push({ b: { top: r[4], h: r[4] }, n: [best[0], best[1]], fw: best[2], fx: r[0] + best[0] * best[3], fz: r[2] + best[1] * best[3], dist, ring: true });
+          }
+          cand.sort((a, c) => a.dist - c.dist);
+          let nR = 0;
+          for (const f of cand) {
+            if (nR >= 7) break;
+            if (!far(f, 130)) continue;
+            const w = Math.min(f.fw - 2.5, 30 + 16 * hs(f.fx, f.fz)), h = w * (nR % 3 === 1 ? 1.5 : 0.6);
+            const y = Math.min(f.b.top - h / 2 - 14, 105 + 75 * hs(f.fz, f.fx * 0.7));
+            used.push(f); screens.push({ f, w, h, y, seed: hs(f.fx * 1.3, f.fz) }); nR++;
+          }
+          api.stats.ringScreens = nR;
+        }
+        // crimson hero signs on other open faces: 3 horizontal (big), 3 vertical
+        let nH = 0, nV = 0;
+        for (const f of faces) {
+          if (nH + nV >= 8) break;
+          if (f.used || !far(f, 26) || f.vis < 0.3) continue;
+          const wantV = nV < 8 && (f.fw < 22 || nH >= 3);
+          if (!wantV && (nH >= 3 || f.fw < 22)) continue;
+          const row = 1 + ((nH + nV * 3) % 7), nG = [...WORDS[row]].length;
+          if (wantV) {
+            const gs = Math.min(7.5, f.b.h * 0.5 / (nG + 1), f.fw * 0.42);
+            signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 6, 135), lat: Math.max(0, f.fw / 2 - gs * 0.75) * (hs(f.fx, 5.1) < 0.5 ? -1 : 1), c: [1.0, 0.07, 0.15], seed: hs(f.fx, 7.7) }); nV++;
+          } else {
+            const gs = Math.min((f.fw - 1) / (nG + 1), 8.5);
+            signs.push({ f, row, n: nG, vert: 0, gs, y: Math.max(45, Math.min(f.b.top - gs - 8, 70 + 60 * hs(f.fx, 9.9))), lat: 0, c: [1.0, 0.07, 0.15], seed: hs(f.fz, 8.8) }); nH++;
+          }
+          used.push(f); f.used = true;
+        }
+        const rotY = (n) => Math.atan2(n[0], n[1]);
+        const inst = (geo, mat, count, name, order) => { const im = new THREE.InstancedMesh(geo, mat, count); im.name = name; im.renderOrder = order; im.frustumCulled = false; im.userData.reelKeep = true; return im; };
+        const add = (im, cull) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; root.add(im); meshes.push(im); if (LOD) LOD.register(im, { near: im, cull }); };
+        const nW = screens.length + signs.length;
+        if (!nW) return;
+        const wash = inst(plane.clone(), washMat, nW, 's3HeroWash', 3), aW = new Float32Array(nW * 4);
+        const glow = inst(plane.clone(), glowMat, nW, 's3HeroGlow', 15);
+        let wi = 0;
+        const place = (f, y, lat, w, h, out) => { _q.setFromEuler(_e.set(0, rotY(f.n), 0)); _p.set(f.fx + f.n[0] * out + (f.n[1] ? lat : 0), y, f.fz + f.n[1] * out + (f.n[0] ? lat : 0)); _s.set(w, h, 1); _m.compose(_p, _q, _s); return _m; };
+        if (screens.length) {
+          const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
+          screens.forEach((s, i) => {
+            im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
+            aS.set([s.seed, s.w / s.h, i % 3, 1.45], i * 4);
+            // wash: clamp to the face so it never hangs in the air
+            const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
+            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.10, 0.44, 0.72));
+            aW.set([s.w / 2, s.h / 2, s.y - wy, s.seed], wi * 4);
+            _m.makeScale(s.w * 3.4, s.w * 3.4, 1); _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.07, 0.42, 0.72));
+            wi++;
+            api.screens.push({ x: s.f.fx, y: s.y, z: s.f.fz, w: s.w, h: s.h, n: s.f.n });
+          });
+          im.geometry.setAttribute('aS', new THREE.InstancedBufferAttribute(aS, 4));
+          add(im, 3200);
+        }
+        if (signs.length) {
+          const im = inst(plane.clone(), tubeMat, signs.length, 's3HeroKatakana', 16), aT = new Float32Array(signs.length * 4);
+          signs.forEach((s, i) => {
+            const tw = (s.vert ? 1 : s.n) * s.gs, th = (s.vert ? s.n : 1) * s.gs;
+            im.setMatrixAt(i, place(s.f, s.y, s.lat, tw + s.gs, th + s.gs, 0.55)); im.setColorAt(i, col.setRGB(s.c[0], s.c[1], s.c[2]));
+            aT.set([s.row, s.n, s.vert, s.seed], i * 4);
+            const red = s.c[1] < 0.3;
+            const ww = Math.min(s.f.fw - 0.4, tw + s.gs * 2.4), wh = Math.min(th + s.gs * 3.5, s.f.b.top - 1 - Math.max(4, s.y - th / 2 - s.gs * 3)), wy = Math.min(s.f.b.top - 0.5 - wh / 2, s.y - s.gs * 0.5);
+            const lat = Math.max(-(s.f.fw - ww) / 2, Math.min((s.f.fw - ww) / 2, s.lat));
+            wash.setMatrixAt(wi, place(s.f, wy, lat, ww, wh, 0.22)); wash.setColorAt(wi, red ? col.setRGB(0.3, 0.018, 0.04) : col.setRGB(0.07, 0.24, 0.36));
+            aW.set([tw / 2, th / 2, s.y - wy, s.seed + 2], wi * 4);
+            const gsz = Math.max(tw, th) * 2.6;
+            _m.makeScale(gsz, gsz, 1); _m.setPosition(s.f.fx + s.f.n[0] * 5 + (s.f.n[1] ? s.lat : 0), s.y, s.f.fz + s.f.n[1] * 5 + (s.f.n[0] ? s.lat : 0)); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m);
+            glow.setColorAt(wi, red ? col.setRGB(0.46, 0.024, 0.06) : col.setRGB(0.07, 0.28, 0.42));
+            wi++;
+            api.signs.push({ x: s.f.fx, y: s.y, z: s.f.fz, word: WORDS[s.row], red, vert: !!s.vert, n: s.f.n });
+          });
+          im.geometry.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 4));
+          add(im, 3200);
+        }
+        wash.geometry.setAttribute('aW', new THREE.InstancedBufferAttribute(aW, 4));
+        add(wash, 2600); add(glow, 3200);
+        Object.assign(api.stats, { screens: screens.length, signs: signs.length, faces: faces.length });
+      }
+      // ── signage pass over the existing batches (gap 6): fewer signs, crimson / cyan-white only ──
+      function signPass() {
+        const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color();
+        let dropped = 0, kept = 0;
+        scene.traverse((o) => {
+          if (!o.isInstancedMesh || !/^(bldSignBlades|ldSigns|spSigns)$/.test(o.name) || o.userData.s3Signs) return;
+          o.userData.s3Signs = true;
+          const blades = o.name === 'bldSignBlades';
+          for (let i = 0; i < o.count; i++) {
+            o.getMatrixAt(i, m4); m4.decompose(p, q, s);
+            if (s.x === 0 && s.y === 0) continue;
+            const hsh = hs(p.x * 0.37 + p.y * 0.11, p.z * 0.53 + i * 0.013);
+            const big = Math.max(s.x, s.y, s.z) > (blades ? 14 : 5);
+            // street level keeps more (close-range density), aloft thins hard; big ones always stay
+            const cut = big ? 0 : (p.y > 22 ? 0.55 : 0.3);
+            if (hsh < cut) { s.set(0, 0, 0); m4.compose(p, q, s); o.setMatrixAt(i, m4); dropped++; continue; }
+            kept++;
+            if (o.instanceColor) {
+              o.getColorAt(i, c);
+              const mx = Math.max(c.r, c.g, c.b, 1e-4), r = c.r / mx, g = c.g / mx, b = c.b / mx;
+              if (r > 0.8 && g < 0.75) { const warm = g > b + 0.15 && g > 0.4; if (!warm) c.setRGB(mx, mx * 0.07, mx * 0.15); }   // pink / magenta / red -> crimson (amber stays)
+              else if (b >= g && r > 0.45) c.setRGB(mx * 0.2, mx * 0.62, mx);                                      // violet -> blue
+              o.setColorAt(i, c);
+            }
+          }
+          o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true;
+        });
+        const sp0 = api.stats.signPass || { dropped: 0, kept: 0 };
+        api.stats.signPass = { dropped: sp0.dropped + dropped, kept: sp0.kept + kept };
+      }
+      function buildAll() { try { build(); signPass(); } catch (e) { console.warn('[s3HeroLights]', e); } }
+      // sign batches are built by several modules at different times: the pass re-runs (it marks what it has seen)
+      const later = () => { for (const ms of [2500, 6000]) setTimeout(() => { try { signPass(); } catch (e) {} }, ms); };
+      setTimeout(buildAll, 900); later();
+      const gb = document.getElementById('generate-btn');
+      if (gb) gb.addEventListener('click', () => { setTimeout(buildAll, 1200); later(); });
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { uTime.value = t; if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
+      api.rebuild = buildAll;
+      return api;
+    })();
+    // ========== END S3R1/A-LIGHT HERO-LIGHTS MODULE ==========
     // ========== BEGIN MAGENTA-DISTRICT MODULE ==========
     // A self-contained "pocket" scene (second owner reference reel): a red-lit high-rise terrace
     // ledge with a figure in a satin gown, looking out over a magenta / purple neon megacity (LED
