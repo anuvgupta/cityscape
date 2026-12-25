@@ -21859,7 +21859,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#64167a') }, uFogDen = { value: 0.0015 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#64167a') }, uFogDen = { value: 0.0012 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -22058,22 +22058,22 @@ void main() {
           void main(){
             vec3 col = vec3(0.03, 0.008, 0.05);
             if (abs(vN.y) < 0.5) {
-              float y = vL.y, rowH = 9.5, N = 42.0;
+              float y = vL.y, rowH = 9.5, N = 36.0;
               float r = floor(y / rowH), fy = fract(y / rowH);
               float cx = vUv.x * N + mod(r, 2.0) * 0.5 + floor(mh11(r * 1.37) * 3.0) * 0.25, ci = floor(cx), fx = fract(cx);
               float w = fwidth(cx);
-              float line = 1.0 - smoothstep(0.09, 0.11 + w * 1.3, abs(fx - 0.5));
-              line = mix(line, 0.24, smoothstep(0.35, 1.0, w));
+              float line = 1.0 - smoothstep(0.05, 0.07 + w * 1.1, abs(fx - 0.5));
+              line = mix(line, 0.21, smoothstep(0.35, 1.0, w));
               float seg = smoothstep(0.06, 0.11, fy) * smoothstep(0.94, 0.89, fy);
               seg = mix(seg, 0.9, smoothstep(0.4, 1.0, fwidth(y / rowH)));
               float wave = 0.82 + 0.18 * sin(r * 0.45 - uTime * 1.5 + sin(ci * 0.21 + uTime * 0.3) * 1.4);
               float flick = step(0.02, mh21(vec2(ci, r) + floor(uTime * 2.0) * 0.13));
               float sweep = smoothstep(0.75, 1.0, sin(y * 0.021 + vUv.x * 2.2 - uTime * 0.45));
               float skirt = smoothstep(0.0, 2.5, y - (0.2 + (vUv.x - 0.5) * 0.035) * uDim.y);
-              vec3 led = mix(vec3(0.74, 0.56, 1.0), vec3(1.0, 0.93, 1.0), clamp(wave * 0.7 + sweep * 0.6, 0.0, 1.0));
+              vec3 led = mix(vec3(0.66, 0.36, 1.0), vec3(1.0, 0.78, 1.0), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));
               float face = 0.72 + 0.28 * abs(vN.z);
-              col = vec3(0.07, 0.02, 0.13) * (0.6 + 0.4 * skirt);
-              col += led * (line * seg * wave * flick * (1.0 + 0.5 * sweep) * 1.3 + 0.05 * wave) * skirt * face;
+              col = vec3(0.04, 0.009, 0.08) * (0.6 + 0.4 * skirt);
+              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 1.45 + 0.012 * wave) * skirt * face;
               // dark glazed base under the media skin
               vec2 g = vec2(vUv.x * 30.0, y / 4.0), id = floor(g), f = fract(g);
               col += (1.0 - skirt) * (vec3(1.0, 0.25, 0.85) * step(0.8, mh21(id)) * step(0.2, f.x) * step(0.3, f.y) * 0.7 + vec3(0.9, 0.5, 1.0) * smoothstep(0.8, 0.9, f.y) * step(0.6, mh11(id.y)) * 0.5);
@@ -22096,19 +22096,21 @@ void main() {
           varying vec3 vN; varying vec2 vUv;
           void main(){
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN); if (dot(n, V) < 0.0) n = -n;
-            vec2 g = vec2(vUv.x * 112.0, vL.y / 3.8), id = floor(g), f = fract(g);
+            vec2 g = vec2(vUv.x * 84.0, vL.y / 4.6), id = floor(g), f = fract(g);
             float aa = max(fwidth(g.x), fwidth(g.y)), far = smoothstep(0.35, 0.95, aa);
-            float clus = step(0.84, mh21(floor(id / vec2(4.0, 1.0)) + 2.3)), single = step(0.94, mh21(id + 11.0));
+            float clus = step(0.86, mh21(floor(id / vec2(4.0, 1.0)) + 2.3)), single = step(0.965, mh21(id + 11.0));
             float top = smoothstep(${(H * 0.7).toFixed(1)}, ${(H * 0.86).toFixed(1)}, vL.y);
             float band = step(0.72, mh11(id.y * 2.1 + 5.0)) * top * step(0.3, mh21(floor(id / vec2(6.0, 1.0))));
             float on = max(max(clus * step(0.35, mh21(id)), single), band);
             on = mix(on, 0.16 + 0.2 * top, far);
             float win = smoothstep(0.06, 0.14, f.x) * smoothstep(0.94, 0.86, f.x) * smoothstep(0.2, 0.3, f.y) * smoothstep(0.8, 0.68, f.y);
             win = mix(win, 0.5, far);
-            vec3 wc = mix(vec3(1.0, 0.2, 0.74), vec3(1.0, 0.5, 0.9), mh21(id + 4.4));
+            vec3 wc = mix(vec3(1.0, 0.1, 0.55), vec3(1.0, 0.32, 0.72), mh21(id + 4.4));
             vec3 col = vec3(0.012, 0.004, 0.022) + wc * on * win * 0.8;
-            col += vec3(0.3, 0.07, 0.42) * pow(1.0 - abs(dot(n, V)), 3.0) * 0.5;            // haze reflected at grazing angles
-            col += vec3(0.05, 0.012, 0.08) * smoothstep(0.75, 0.95, f.y) * (1.0 - far);     // spandrel lines
+            col += vec3(0.3, 0.07, 0.42) * pow(clamp(1.0 - abs(dot(n, V)), 0.0, 1.0), 3.0) * 0.5;            // haze reflected at grazing angles
+            col += vec3(0.02, 0.005, 0.035) * smoothstep(0.75, 0.95, f.y) * (1.0 - far);     // spandrel lines
+            { float bl = step(0.9, mh11(id.y * 1.31 + 7.0)) * step(0.45, mh21(vec2(floor(id.x / 9.0), id.y)));   // detailer p3: lit balcony soffit strips
+              col += vec3(1.0, 0.3, 0.6) * bl * mix(smoothstep(0.8, 0.86, f.y) * smoothstep(0.98, 0.92, f.y), 0.12, far) * 0.9; }
             ${END}
           }`, null, { side: THREE.DoubleSide });
         const mesh = keep(new THREE.Mesh(geo, m), 'mdCurved'); mesh.position.set(L[0], 0, L[1]); mesh.rotation.y = 0.3;
@@ -22182,7 +22184,7 @@ void main() {
           boxAt(WX - 0.02, WX + 0.09, FY, FY + 9, EDGE - 0.03, EDGE + 0.09, 2),   // corner post at the wall end
           boxAt(WX, 9, FY, FY + 0.1, EDGE - 0.04, EDGE + 0.1, 2),         // kerb along the ledge
           boxAt(9, 9.14, FY, FY + 0.1, EDGE, 3, 2),
-          boxAt(WX + 0.06, 9, FY + 1.0, FY + 1.014, EDGE + 0.02, EDGE + 0.04, 4),  // slim top rail of the glass
+          boxAt(WX + 0.06, 9, FY + 1.0, FY + 1.035, EDGE + 0.005, EDGE + 0.055, 4),  // slim top rail of the glass
           boxAt(WX + 0.02, WX + 0.07, FY + 1.02, FY + 1.07, EDGE, 3, 2),  // hand rail bar on the wall
         ];
         for (let x = WX + 2.2; x < 9; x += 2.2) parts.push(boxAt(x, x + 0.03, FY, FY + 1.0, EDGE + 0.015, EDGE + 0.045, 2));   // glass clamps
@@ -22211,6 +22213,10 @@ void main() {
                 vec3 Rr = reflect(-V, tn); float cityR = smoothstep(0.0, 0.5, -Rr.z) * pow(1.0 - max(dot(tn, V), 0.0), 3.0);
                 col = red * (0.5 + 0.5 * th) * key * sh * gr * wear * 0.95;
                 col += vec3(1.0, 0.06, 0.14) * spec * key * sh * gr * 1.1;
+                { vec2 fp = vL.xz - vec2(-3.2, -4.5);                       // detailer p3: figure contact + cast shadow (key is the wall at -X)
+                  float ao = 1.0 - 0.8 * exp(-dot(fp * vec2(1.0, 1.15), fp * vec2(1.0, 1.15)) / 0.16);
+                  float cst = smoothstep(0.34 + fp.x * 0.1, 0.12, abs(fp.y - 0.02 - fp.x * 0.05)) * smoothstep(-0.15, 0.25, fp.x) * smoothstep(3.4, 0.4, fp.x);
+                  col *= ao * (1.0 - 0.62 * cst); }
                 col += vec3(0.6, 0.08, 0.9) * cityR * gr * 0.22 + vec3(0.012, 0.0, 0.006);
               } else { col = vec3(0.02, 0.003, 0.012) + vec3(0.2, 0.03, 0.22) * max(-n.z, 0.0); }
             } else if (vId < 1.5) {
@@ -22227,58 +22233,161 @@ void main() {
               float mz = abs(fract(vL.x / 1.6 + 0.5) - 0.5) * 1.6;
               col = vec3(0.03, 0.003, 0.014) + red * 0.16 * max(n.z, 0.0) * (1.0 / (1.0 + dWall * 0.5)) * (1.0 - smoothstep(0.03, 0.018, mz));
             } else {
-              col = red * 0.22 + vec3(0.3, 0.08, 0.4) * 0.12;
+              float kr = 1.0 / (1.0 + dWall * dWall * 0.05);                // brushed cap rail: red key on top, violet city on the outer face
+              float br = 0.75 + 0.25 * mn21(vec2(vL.x * 60.0, vL.z * 3.0));
+              col = vec3(0.012, 0.002, 0.008) + red * (0.5 * max(n.y, 0.0) + 0.18 * max(n.z, 0.0)) * kr * br + vec3(0.45, 0.1, 0.7) * max(-n.z, 0.0) * 0.3;
+              col += vec3(1.0, 0.25, 0.3) * pow(clamp(1.0 - abs(dot(n, V)), 0.0, 1.0), 4.0) * 0.25 * kr;
             }
             ${END}
           }`);
         keep(new THREE.Mesh(geo, m), 'mdLedge');
+        // detailer p3: laminated glass balustrade — fresnel reflection of the red terrace, greenish-dark edge
+        // tint, faint vertical smears and a bright polished top edge (alpha-blended, one draw).
         const glass = new THREE.Mesh(new THREE.PlaneGeometry(13 - 0.06, 1.0).translate(WX + 6.53, FY + 0.5, EDGE + 0.03),
-          new THREE.MeshBasicMaterial({ color: 0xff2a50, transparent: true, opacity: 0.04, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+          mat(VERT_STD, `
+            varying vec3 vN; varying vec2 vUv;
+            void main(){
+              vec3 V = normalize(cameraPosition - vW);
+              float ndv = abs(V.z), fr = pow(clamp(1.0 - ndv, 0.0, 1.0), 3.0);
+              float inside = step(0.0, V.z);                               // seen from the terrace: it mirrors the red room
+              float px = vL.x - (${WX.toFixed(1)}), yy = vL.y - ${FY.toFixed(1)};
+              float pan = abs(fract(px / 2.2) - 0.5) * 2.2;                // panel joints every 2.2 m
+              float joint = smoothstep(0.012, 0.004, pan);
+              float smear = mn21(vec2(px * 14.0, yy * 1.3)) * 0.6 + mn21(vec2(px * 3.0, yy * 9.0)) * 0.4;
+              vec3 refl = mix(vec3(0.5, 0.08, 0.85), vec3(1.0, 0.03, 0.08) * (1.0 / (1.0 + px * 0.25)), inside);
+              float a = 0.035 + 0.5 * fr + 0.05 * smear * (0.3 + fr) + 0.25 * smoothstep(0.985, 1.0, vUv.y) + 0.12 * smoothstep(0.03, 0.0, vUv.y);
+              vec3 col = refl * (0.25 + 0.75 * fr) * (0.7 + 0.5 * smear) + vec3(1.0, 0.3, 0.45) * smoothstep(0.985, 1.0, vUv.y) * 0.5;
+              col = mix(col, vec3(0.01, 0.0, 0.01), joint); a = max(a, joint * 0.7);
+              gl_FragColor = vec4(mFog(col), clamp(a, 0.0, 0.85));
+              #include <colorspace_fragment>
+            }`, null, { transparent: true, depthWrite: false, side: THREE.DoubleSide }));
         keep(glass, 'mdGlassRail'); glass.renderOrder = 5;
       }
 
-      // ── 7. Figure: long satin gown, seen from behind, long light hair ──
+      // ── 7. Figure (detailer p3): sculpted body lofted from elliptical sections, floor-length satin
+      //       skirt with modelled folds + pooled hem, bare back with a tie string, bent arms with hands
+      //       (left hand on the wall frame), long wavy hair built from ~120 tapered locks over a scalp shell.
+      //       One merged mesh, one draw call (~30k tris, only drawn while the pocket scene is active).
       const FIG = new THREE.Vector3(-3.2, FY, -4.5);
       {
-        const lathe = (pts, seg, zs, ps, pl) => { const g = new THREE.LatheGeometry(pts.map((p) => new THREE.Vector2(p[0], p[1])), seg, ps === undefined ? 0 : ps, pl === undefined ? Math.PI * 2 : pl); g.scale(1, 1, zs); return g; };
-        const limb = (a, b, r) => {
-          const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), len = d.length();
-          const g = new THREE.CapsuleGeometry(r, len, 3, 8);
-          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-          return { geo: g, m: new THREE.Matrix4().compose(A.add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)) };
-        };
         const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+        const cr = (a, b, c, d, t) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+        // loft: sections [y, rx, rz, cx, cz] -> smooth closed tube with a radial displacement callback
+        const loft = (S, sub, seg, disp) => {
+          const n = S.length, rings = (n - 1) * sub + 1, pos = new Float32Array(rings * seg * 3), idx = [];
+          for (let r = 0; r < rings; r++) {
+            const u = r / sub, i = Math.min(n - 2, Math.floor(u)), t = u - i;
+            const a = S[Math.max(0, i - 1)], b = S[i], c = S[i + 1], d = S[Math.min(n - 1, i + 2)];
+            const y = cr(a[0], b[0], c[0], d[0], t), rx = cr(a[1], b[1], c[1], d[1], t), rz = cr(a[2], b[2], c[2], d[2], t);
+            const cx = cr(a[3] || 0, b[3] || 0, c[3] || 0, d[3] || 0, t), cz = cr(a[4] || 0, b[4] || 0, c[4] || 0, d[4] || 0, t);
+            for (let j = 0; j < seg; j++) {
+              const an = j / seg * Math.PI * 2, dd = disp ? disp(an, y) : 0, o = (r * seg + j) * 3;
+              pos[o] = cx + (rx + dd) * Math.cos(an); pos[o + 1] = y; pos[o + 2] = cz + (rz + dd) * Math.sin(an);
+            }
+          }
+          for (let r = 0; r < rings - 1; r++) for (let j = 0; j < seg; j++) {
+            const a = r * seg + j, b = r * seg + (j + 1) % seg, c = a + seg, d = b + seg; idx.push(a, c, b, b, c, d);
+          }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+        };
+        // tube: swept ellipse (w across, th thick) along a Catmull-Rom path; hint(p) gives the "out" direction
+        const tube = (pts, rad, nL, nR, hint) => {
+          const cv = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal');
+          const pos = new Float32Array((nL + 1) * nR * 3), idx = [], Tn = new THREE.Vector3(), N = new THREE.Vector3(), Bn = new THREE.Vector3(), P = new THREE.Vector3();
+          for (let i = 0; i <= nL; i++) {
+            const t = i / nL; cv.getPoint(t, P); cv.getTangent(t, Tn);
+            N.copy(hint(P)); N.addScaledVector(Tn, -N.dot(Tn)); if (N.lengthSq() < 1e-6) N.set(1, 0, 0); N.normalize(); Bn.crossVectors(Tn, N);
+            const rr = rad(t);
+            for (let j = 0; j < nR; j++) {
+              const an = j / nR * Math.PI * 2, c = Math.cos(an) * rr[0], s = Math.sin(an) * rr[1], o = (i * nR + j) * 3;
+              pos[o] = P.x + Bn.x * c + N.x * s; pos[o + 1] = P.y + Bn.y * c + N.y * s; pos[o + 2] = P.z + Bn.z * c + N.z * s;
+            }
+          }
+          for (let i = 0; i < nL; i++) for (let j = 0; j < nR; j++) { const a = i * nR + j, b = i * nR + (j + 1) % nR, c = a + nR, d = b + nR; idx.push(a, c, b, b, c, d); }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+        };
+        const bump = (x, c, w) => Math.exp(-Math.pow((x - c) / w, 2)), ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        const BK = Math.PI / 2;   // loft angle of the back (the +Z side faces the camera)
         const parts = [];
-        // gown: floor-length column skirt with a small pooled hem, up to mid-back
-        parts.push({ geo: lathe([[0.34, 0.0], [0.3, 0.02], [0.24, 0.1], [0.185, 0.3], [0.165, 0.52], [0.175, 0.74], [0.19, 0.9], [0.17, 0.99], [0.135, 1.07], [0.14, 1.18], [0.15, 1.29]], 40, 0.72), id: 0 });
-        // upper back / shoulders, neck, head
-        parts.push({ geo: lathe([[0.15, 1.285], [0.158, 1.34], [0.168, 1.4], [0.15, 1.44], [0.075, 1.47], [0.05, 1.5], [0.048, 1.56]], 28, 0.6), id: 1 });
-        parts.push({ geo: new THREE.SphereGeometry(0.1, 20, 14).scale(0.95, 1.16, 1.0), m: T(0, 1.63, -0.01), id: 1 });
-        // arms: right hangs relaxed, left reaches to the rail on the wall
-        const ar = [limb([0.185, 1.4, 0], [0.225, 1.13, -0.02], 0.04), limb([0.225, 1.13, -0.02], [0.2, 0.9, -0.07], 0.034),
-                    limb([-0.185, 1.4, 0], [-0.3, 1.17, -0.08], 0.04), limb([-0.3, 1.17, -0.08], [-0.5, 1.06, -0.2], 0.034)];
-        ar.forEach((a) => parts.push({ geo: a.geo, m: a.m, id: 1 }));
-        parts.push({ geo: new THREE.SphereGeometry(0.04, 8, 6), m: T(0.2, 0.86, -0.08), id: 1 });
-        parts.push({ geo: new THREE.SphereGeometry(0.04, 8, 6), m: T(-0.52, 1.055, -0.21), id: 1 });
-        // hair: cap over the head + a long drape down the back (the +Z half faces the camera)
-        parts.push({ geo: new THREE.SphereGeometry(0.112, 20, 14).scale(1.0, 1.16, 1.06), m: T(0, 1.645, 0.012), id: 2 });
-        parts.push({ geo: lathe([[0.02, 1.01], [0.12, 1.08], [0.165, 1.22], [0.175, 1.36], [0.16, 1.5], [0.125, 1.62], [0.1, 1.7]], 22, 0.8, -Math.PI * 0.58, Math.PI * 1.16), m: T(0, 0, 0.0), id: 2 });
+        // satin skirt: high waist, fitted over the hips, column to the floor, hem pools into a small train
+        parts.push({ geo: loft([[0.0, 0.36, 0.33, 0.0, 0.07], [0.012, 0.335, 0.30, 0.0, 0.06], [0.05, 0.25, 0.215, 0.0, 0.03], [0.16, 0.205, 0.165, 0.0, 0.012], [0.42, 0.184, 0.148, 0.004, 0.006],
+            [0.66, 0.182, 0.15, 0.008, 0.01], [0.82, 0.196, 0.166, 0.012, 0.022], [0.93, 0.196, 0.162, 0.012, 0.024], [1.02, 0.17, 0.128, 0.008, 0.012], [1.09, 0.143, 0.106, 0.004, 0.004], [1.115, 0.139, 0.102, 0.003, 0.002]], 9, 128, (a, y) => {
+          const k = 1 - ss(0.0, 0.95, y), hem = 1 - ss(0.0, 0.09, y);
+          const f = Math.sin(a * 7 + y * 1.3 + 0.6 * Math.sin(a * 3)) * 0.5 + Math.sin(a * 13 - y * 2.1 + 1.7) * 0.32 + Math.sin(a * 23 + y * 3.7 + 0.4) * 0.16 * k;
+          let d = f * (0.0035 + 0.016 * k + 0.03 * k * k) * (1 - 0.6 * bump(a, BK, 0.5) * bump(y, 0.84, 0.14)) + Math.sin(a * 9 + 2.0) * 0.035 * hem * hem + Math.sin(a * 17 + 0.3) * 0.02 * hem;
+          d -= 0.011 * bump(a, BK, 0.16) * bump(y, 0.84, 0.1);                              // cleft of the seat
+          d -= 0.012 * bump(a, BK, 0.5) * bump(y, 0.6, 0.16);                               // cloth falls in between the thighs
+          d += 0.006 * Math.sin(y * 46 + Math.sin(a * 3) * 2) * bump(y, 1.0, 0.07);         // tension creases under the waistband
+          return d;
+        }), id: 0 });
+        parts.push({ geo: loft([[1.1, 0.142, 0.105, 0.003, 0.002], [1.125, 0.142, 0.105, 0.003, 0.002]], 2, 48), id: 0.5 });   // waistband
+        // torso: waist -> rib cage -> shoulders -> neck (spine groove + shoulder blades in the displacement)
+        parts.push({ geo: loft([[1.09, 0.134, 0.098, 0.003, 0.0], [1.17, 0.134, 0.096, 0.002, 0.0], [1.27, 0.148, 0.102, 0.0, 0.0], [1.36, 0.165, 0.106, 0.0, 0.0], [1.415, 0.176, 0.098, 0.0, 0.0], [1.45, 0.168, 0.082, 0.0, -0.002],
+            [1.478, 0.11, 0.066, 0.0, -0.004], [1.5, 0.058, 0.055, 0.0, -0.006], [1.54, 0.047, 0.05, 0.0, -0.008], [1.6, 0.05, 0.052, 0.0, -0.008]], 6, 56, (a, y) => {
+          const m = bump(y, 1.29, 0.17);
+          return -0.009 * bump(a, BK, 0.17) * m + 0.007 * (bump(a, BK - 0.62, 0.3) + bump(a, BK + 0.62, 0.3)) * bump(y, 1.35, 0.07) - 0.004 * bump(y, 1.47, 0.02) * bump(a, BK, 0.9)
+            + 0.034 * (bump(a, 3 * BK - 0.52, 0.4) + bump(a, 3 * BK + 0.52, 0.4)) * bump(y, 1.3, 0.06);   // bust (front; the halter top is shaded on it)
+        }), id: 1.2 });
+        parts.push({ geo: loft([[1.318, 0.158, 0.106], [1.332, 0.161, 0.107]], 2, 48), id: 0.5 });                 // tie string across the back
+        parts.push({ geo: new THREE.SphereGeometry(0.098, 24, 16).scale(0.93, 1.18, 1.04), m: T(0, 1.665, -0.012), id: 1 });
+        parts.push({ geo: new THREE.SphereGeometry(0.062, 16, 12).scale(0.95, 1.0, 1.05), m: T(0, 1.6, -0.04), id: 1 });      // jaw / chin
+        parts.push({ geo: new THREE.SphereGeometry(0.017, 10, 8).scale(0.85, 1.5, 1.3), m: T(0, 1.652, -0.108), id: 1 });      // nose (profile only: the reel never shows her face)
+        parts.push({ geo: new THREE.SphereGeometry(0.02, 8, 6).scale(0.5, 1.3, 1.0), m: T(-0.09, 1.66, -0.01), id: 1 }, { geo: new THREE.SphereGeometry(0.02, 8, 6).scale(0.5, 1.3, 1.0), m: T(0.09, 1.66, -0.01), id: 1 });   // ears
+        // arms: shoulder ball, upper arm, elbow, forearm, wrist, hand (palm + thumb + finger block)
+        const zHint = () => new THREE.Vector3(0, 0, 1);
+        const arm = (sh, el, wr, hd, palmN) => {
+          const mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          parts.push({ geo: tube([sh, mid(sh, el, 0.5), el, mid(el, wr, 0.5), wr], (t) => {
+            const up = 0.041 - 0.006 * ss(0.0, 0.45, t) + 0.003 * bump(t, 0.2, 0.12), fo = 0.035 + 0.003 * bump(t, 0.62, 0.08) - 0.014 * ss(0.62, 1.0, t);
+            const r = t < 0.5 ? up : fo; return [r, r * 0.93];
+          }, 22, 12, zHint), id: 1 });
+          parts.push({ geo: new THREE.SphereGeometry(0.044, 12, 9).scale(1.05, 0.8, 0.95), m: T(sh[0] * 0.93, sh[1] + 0.002, sh[2]), id: 1 });
+          const tip = mid(wr, hd, 1.0), knu = mid(wr, hd, 0.55), pn = new THREE.Vector3(...palmN);
+          parts.push({ geo: tube([wr, knu, tip], (t) => [0.021 + 0.019 * ss(0.0, 0.4, t) - 0.022 * ss(0.62, 1.0, t), 0.019 - 0.007 * ss(0.0, 0.35, t) - 0.007 * ss(0.5, 1.0, t)], 12, 10, () => pn), id: 1 });
+          const th = new THREE.Vector3().crossVectors(new THREE.Vector3(hd[0] - wr[0], hd[1] - wr[1], hd[2] - wr[2]).normalize(), pn).multiplyScalar(0.04);
+          parts.push({ geo: tube([mid(wr, hd, 0.2), [knu[0] + th.x, knu[1] + th.y, knu[2] + th.z], [knu[0] + th.x * 1.5 + (hd[0] - wr[0]) * 0.25, knu[1] + th.y * 1.5 + (hd[1] - wr[1]) * 0.25, knu[2] + th.z * 1.5 + (hd[2] - wr[2]) * 0.25]], (t) => [0.011 - 0.004 * t, 0.01 - 0.004 * t], 5, 6, () => pn), id: 1 });
+        };
+        arm([-0.19, 1.415, -0.004], [-0.37, 1.185, -0.05], [-0.6, 1.31, -0.2], [-0.745, 1.41, -0.25], [-0.5, -0.5, 0.7]);   // left: hand up on the wall frame
+        arm([0.178, 1.412, -0.004], [0.212, 1.165, 0.02], [0.135, 1.255, -0.17], [0.07, 1.33, -0.215], [0.6, 0.2, 0.75]);       // right: elbow tucked, forearm raised in front (as in the reel)
+        // hair: dark scalp / under-drape shell, then tapered wavy locks from the parting over the crown down the back
+        parts.push({ geo: new THREE.SphereGeometry(0.106, 22, 14).scale(0.96, 1.16, 1.06), m: T(0, 1.672, -0.004), id: 2.0 });
+        parts.push({ geo: loft([[1.2, 0.12, 0.03, 0, 0.1], [1.3, 0.15, 0.035, 0, 0.1], [1.42, 0.15, 0.04, 0, 0.085], [1.52, 0.115, 0.05, 0, 0.06], [1.62, 0.1, 0.05, 0, 0.05]], 3, 20), id: 2.0 });
+        const outH = (p) => new THREE.Vector3(p.x, 0.25 * Math.max(0, p.y - 1.66) / 0.1, p.z + 0.004).normalize();
+        const NL = 168;
+        for (let i = 0; i < NL; i++) {
+          const layer = i % 3, u = (i + 0.5) / NL, r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd();
+          let ph = (u * 2 - 1); ph = Math.sign(ph) * Math.pow(Math.abs(ph), 0.85) * 2.1 + (r1 - 0.5) * 0.12;      // azimuth, 0 = back of the head
+          const s = Math.sin(ph), c = Math.cos(ph), side = s < 0 ? -1 : 1, lift = layer * 0.007;
+          const len = 0.2 + 0.16 * r2 + 0.1 * Math.max(c, 0) - layer * 0.025;                                       // how far below the nape it falls
+          const part = 0.012 * side;                                                                               // centre parting
+          const R = 0.108 + lift, back = Math.max(c, -0.45);
+          const xs = Math.max(-1, Math.min(1, ph / 1.5)) * (0.135 + 0.03 * r3), zs = 0.112 + 0.012 * back + lift * 1.6;    // where it lands on shoulders / back
+          const wA = 0.011 + 0.01 * r4, wP = ph * 1.7 + layer * 0.5 + (r1 - 0.5) * 0.9, wF = 2.5 + (r3 - 0.5) * 0.35;   // neighbours wave together -> soft waves, not zig-zags
+          const pts = [[part, 1.79 + lift * 0.5, -0.012 + 0.03 * c], [s * R * 0.62 + part, 1.765 + lift * 0.5, c * R * 0.66], [s * R * 0.98, 1.68, c * R * 1.08], [s * (R + 0.012), 1.585, c * R * 1.02 + 0.012 * back]];
+          const yTop = 1.5, nW = 10;
+          for (let k = 0; k <= nW; k++) {
+            const t = k / nW, y = yTop - t * (len + 0.02), sp = 0.35 + 0.65 * ss(0, 0.45, t);
+            const wv = Math.sin(t * wF * Math.PI + wP) * wA * (0.25 + 0.75 * t), wv2 = Math.cos(t * wF * Math.PI + wP) * wA * 0.8 * (0.25 + 0.75 * t) + 0.02 * t * t * t;
+            let x = s * (R + 0.012) * (1 - sp) + xs * sp + wv * c - wv2 * s * 0.4, z = (c * R * 1.02) * (1 - sp) + zs * sp + wv * s * 0.5 + wv2 * 0.6 + 0.012 * t;
+            if (y < 1.47) z = Math.max(z, 0.11 + lift * 1.5 + 0.012 * bump(y, 1.36, 0.1) - 0.02 * ss(1.25, 1.05, y) - 0.03 * Math.abs(x) / 0.17);     // stay outside the back
+            pts.push([x, y, z]);
+          }
+          const w0 = 0.015 + 0.011 * r2;
+          parts.push({ geo: tube(pts, (t) => { const tp = 1 - ss(0.55, 1.0, t), st = ss(0.0, 0.06, t); return [w0 * (0.6 + 0.5 * ss(0.05, 0.4, t)) * (0.04 + 0.96 * tp) * (0.3 + 0.7 * st), 0.011 * (0.06 + 0.94 * tp) * (0.3 + 0.7 * st)]; }, 24, 6, outH), id: 2.06 + 0.9 * r3 });
+        }
         const geo = merge(parts); geo.translate(FIG.x, FIG.y, FIG.z);
         const m = mat(`
           attribute float aId; uniform float uTime;
           varying vec3 vW; varying vec3 vL; varying vec3 vN; varying float vId; varying vec3 vB;
           void main(){
             vec3 p = position, b = p - vec3(${FIG.x.toFixed(2)}, ${FIG.y.toFixed(2)}, ${FIG.z.toFixed(2)});
-            float ang = atan(b.z, b.x);
-            if (aId < 0.5) {                                              // satin folds, deepest at the hem
-              float k = smoothstep(1.0, 0.0, b.y);
-              float fold = sin(ang * 7.0 + b.y * 1.3) * 0.5 + sin(ang * 13.0 - b.y * 2.1 + 1.7) * 0.3;
-              p.xz += normalize(b.xz + 1e-4) * fold * (0.006 + 0.03 * k * k);
-              p.xz += vec2(sin(uTime * 0.6 + b.y * 2.0), cos(uTime * 0.5 + b.y * 1.6)) * 0.004 * k;
-            } else if (aId > 1.5) {
-              float k = smoothstep(1.62, 1.05, b.y);
-              p.xz += normalize(b.xz + 1e-4) * sin(ang * 11.0 + b.y * 9.0) * 0.012 * k;
-              p.x += sin(uTime * 0.7 + b.y * 3.0) * 0.006 * k;
+            if (aId < 0.4) {                                              // the hem breathes a little in the wind
+              float k = smoothstep(0.9, 0.0, b.y);
+              p.xz += vec2(sin(uTime * 0.6 + b.y * 2.0 + b.x * 5.0), cos(uTime * 0.5 + b.y * 1.6)) * 0.006 * k * k;
+            } else if (aId > 2.03) {                                      // locks sway from the nape down
+              float k = smoothstep(1.55, 1.0, b.y), ph = fract(aId) * 20.0;
+              p.x += (sin(uTime * 0.7 + b.y * 3.0 + ph) * 0.007 + sin(uTime * 1.9 + ph * 2.0) * 0.002) * k;
+              p.z += sin(uTime * 0.55 + b.y * 4.0 + ph * 1.3) * 0.004 * k;
             }
             vB = b; vL = p; vN = normal; vId = aId;
             vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
@@ -22287,37 +22396,63 @@ void main() {
           void main(){
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN); if (dot(n, V) < 0.0) n = -n;
             float ang = atan(vB.z, vB.x);
-            vec3 Lk = normalize(vec3(-1.0, 0.3, 0.45));                   // red wall key (camera-left)
-            vec3 Lc = normalize(vec3(0.25, 0.1, -1.0));                   // city glow from beyond the ledge
+            vec3 Lk = normalize(vec3(-1.0, 0.25, 0.5));                   // red wall key (camera-left, a big soft panel)
+            vec3 Lc = normalize(vec3(0.35, 0.1, -1.0));                   // city glow from beyond the ledge
             vec3 keyC = vec3(1.0, 0.02, 0.07), cityC = vec3(0.5, 0.06, 0.9);
-            float fres = pow(1.0 - max(dot(n, V), 0.0), 2.5);
+            float fres = pow(clamp(1.0 - dot(n, V), 0.0, 1.0), 2.5);
+            float wallOcc = 0.55 + 0.45 * smoothstep(-0.1, 0.5, vB.y);    // floor bounce darkens toward the hem
             vec3 col;
-            if (vId < 0.5) {
-              float k = smoothstep(1.1, 0.0, vB.y);
-              float fold = cos(ang * 7.0 + vB.y * 1.3) * 0.5 + cos(ang * 13.0 - vB.y * 2.1 + 1.7) * 0.42;
-              vec3 tng = normalize(cross(vec3(0.0, 1.0, 0.0), n));
-              vec3 nn = normalize(n + tng * fold * (0.55 + 1.1 * k));
-              float dk = max(dot(nn, Lk), 0.0), wrap = max(dot(nn, Lk) * 0.5 + 0.5, 0.0);
+            bool sat = vId < 0.8 || (abs(vId - 1.2) < 0.05 && vB.z < 0.012 - abs(vB.x) * 0.1 && vB.y < 1.455 - abs(vB.x) * 0.9);   // halter front on the torso
+            if (sat) {
+              // satin: tight weave grain along the fall of the cloth, two anisotropic lobes + a broad sheen
+              float mic = mn21(vec2(ang * 40.0, vB.y * 7.0)) - 0.5, mic2 = mn21(vec2(ang * 9.0 + 3.0, vB.y * 30.0)) - 0.5;
+              vec3 tng = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
+              float cre = sin(ang * 31.0 + vB.y * 2.3 + sin(vB.y * 5.0) * 1.2) * 0.5 + sin(ang * 53.0 - vB.y * 3.1) * 0.3;   // fine creases riding the big folds
+              vec3 nn = normalize(n + tng * (mic * 0.22 + cre * 0.16 * smoothstep(1.05, 0.7, vB.y)) + vec3(0.0, 1.0, 0.0) * mic2 * 0.1 * smoothstep(1.1, 0.8, vB.y));
+              vec3 dn = normalize(cross(nn, tng));                         // warp direction (down the skirt)
+              float nl = dot(nn, Lk), wrap = max(nl * 0.5 + 0.5, 0.0), dk = max(nl, 0.0);
               vec3 Hh = normalize(Lk + V);
-              float spec = pow(max(dot(nn, Hh), 0.0), 18.0) * 1.3 + pow(max(dot(nn, Hh), 0.0), 90.0) * 1.6;
-              vec3 Hv = normalize(vec3(0.0, 0.5, 0.4) + V);               // soft top-light streaks down the folds
-              float sheen = pow(max(dot(nn, Hv), 0.0), 10.0) * 0.4;
-              vec3 base = vec3(0.3, 0.004, 0.02);
-              col = base * (0.05 + 0.95 * wrap * wrap * wrap);
-              col += vec3(1.0, 0.03, 0.09) * (spec * (0.3 + 0.7 * dk) * 0.62 + sheen * 0.55);
-              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.1 + fres * 0.12);
+              float nh = max(dot(nn, Hh), 0.0), th = dot(dn, Hh);
+              float aniso = exp(-th * th * 2.0) * pow(nh, 46.0) * 1.9 + pow(nh, 160.0) * 1.6;   // long streaks down the folds + hot glints
+              vec3 Hv = normalize(vec3(-0.3, 0.6, 0.5) + V);
+              float sheen = pow(max(dot(nn, Hv), 0.0), 14.0) * 0.5;
+              float occ = 0.35 + 0.65 * smoothstep(-0.55, 0.35, dot(n, normalize(vec3(vB.x, 0.0, vB.z - 0.02))));   // valleys of the folds go dark
+              vec3 base = vec3(0.2, 0.002, 0.012);
+              col = base * (0.04 + 1.1 * wrap * wrap * wrap) * occ;
+              col += vec3(1.0, 0.035, 0.1) * (aniso * (0.25 + 0.75 * dk) * 0.6 + sheen * 0.32 * (0.1 + 0.9 * wrap * wrap)) * occ;
+              col += vec3(1.0, 0.3, 0.4) * pow(nh, 300.0) * dk * 0.5;
+              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.12 + fres * 0.16);
+              col *= wallOcc;
+              if (vId > 0.4 && vId < 0.8) col = col * 0.7 + vec3(0.05, 0.0, 0.006);     // waistband / tie string: matte
             } else if (vId < 1.5) {
-              float wrap = max(dot(n, Lk) * 0.6 + 0.4, 0.0);
-              col = vec3(0.85, 0.5, 0.45) * keyC * (0.06 + 0.8 * wrap * wrap) + vec3(0.9, 0.05, 0.1) * 0.015;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.1 + fres * 0.1);
+              // skin: soft wrapped key with a redder terminator (cheap subsurface), faint sheen, violet city rim
+              float nl = dot(n, Lk), wrap = max(nl * 0.62 + 0.38, 0.0), w2 = wrap * wrap;
+              vec3 skin = vec3(1.0, 0.14, 0.22);
+              vec3 sss = vec3(1.0, 0.03, 0.06) * smoothstep(0.0, 0.3, wrap) * smoothstep(0.62, 0.25, wrap) * 0.22;
+              float sp = pow(max(dot(n, normalize(Lk + V)), 0.0), 26.0) * 0.16;
+              float hairSh = 1.0 - 0.5 * smoothstep(1.16, 1.36, vB.y) * smoothstep(0.02, 0.1, vB.z) * smoothstep(0.19, 0.1, abs(vB.x));   // the hair shades the back
+              col = (skin * vec3(1.0, 0.36, 0.42) * (0.03 + 0.95 * w2) + sss + vec3(1.0, 0.3, 0.35) * sp * wrap) * hairSh;
+              col += cityC * (max(dot(n, Lc), 0.0) * 0.12 + fres * 0.14);
             } else {
-              float st = mn21(vec2(ang * 34.0, vB.y * 3.0)) * 0.6 + mn21(vec2(ang * 90.0, vB.y * 5.0)) * 0.4;
-              float wrap = max(dot(n, Lk) * 0.55 + 0.45, 0.0);
+              // hair: Kajiya-Kay strands along each lock, per-lock tone, light blonde under the red key
+              float lr = clamp((vId - 2.06) / 0.9, 0.0, 1.0), shell = step(vId, 2.03);
+              { vec3 no = normalize(vec3(vB.x, 0.12 + 2.0 * max(vB.y - 1.68, 0.0), vB.z + 0.06));   // shade the locks as one soft mass, not as ribbons
+                n = normalize(n * 0.4 + no * 0.6); }
+              vec3 tg = normalize(vec3(0.0, -1.0, 0.0) - n * dot(vec3(0.0, -1.0, 0.0), n) + vec3(0.0, -1e-3, 0.0));
+              float st = mn21(vec2(ang * 70.0 + lr * 40.0, vB.y * 2.5 + lr * 9.0)) * 0.6 + mn21(vec2(ang * 190.0 + lr * 17.0, vB.y * 6.0)) * 0.4;
+              tg = normalize(tg + n * (st - 0.5) * 0.5);
+              float nl = dot(n, Lk), wrap = max(nl * 0.55 + 0.45, 0.0);
               vec3 Hh = normalize(Lk + V);
-              float band = pow(max(1.0 - abs(dot(n, Hh) - 0.55 + (st - 0.5) * 0.25) * 2.2, 0.0), 3.0);   // strand highlight band
-              col = vec3(1.0, 0.1, 0.17) * (0.08 + 0.8 * wrap * wrap) * (0.3 + 0.7 * st);
-              col += vec3(1.0, 0.1, 0.2) * band * 0.3 * wrap;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.14 + fres * 0.2) * (0.6 + 0.4 * st);
+              float tH = dot(tg, Hh), sinTH = sqrt(max(1.0 - tH * tH, 0.0));
+              float tH2 = dot(normalize(tg + n * 0.25), Hh), sinTH2 = sqrt(max(1.0 - tH2 * tH2, 0.0));
+              float spec = pow(sinTH, 60.0) * 0.55 + pow(sinTH2, 14.0) * 0.4;
+              float depth = 0.45 + 0.55 * smoothstep(1.02, 1.5, vB.y);                // tips thin out and darken
+              vec3 hc = mix(vec3(1.0, 0.04, 0.1), vec3(1.0, 0.12, 0.2), lr) * 1.05;
+              col = hc * (0.03 + 0.78 * wrap * wrap) * (0.45 + 0.55 * st) * (0.62 + 0.38 * lr);
+              col += vec3(1.0, 0.12, 0.2) * spec * (0.1 + 0.9 * wrap * wrap) * (0.4 + 0.6 * st) * 0.45;
+              float tc = sqrt(max(1.0 - pow(dot(tg, normalize(Lc + V)), 2.0), 0.0));
+              col += cityC * (pow(tc, 20.0) * 0.03 + max(dot(n, Lc), 0.0) * 0.08 + fres * 0.06) * (0.5 + 0.5 * st);
+              col *= mix(depth, 0.62, shell);
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
@@ -22341,7 +22476,7 @@ void main() {
       sky.renderOrder = -60;
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#64167a', background: '#3a0d3f', skyTop: '#12021f', density: 0.0015, bloom: 0.6, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#56127a', background: '#330b3f', skyTop: '#10021d', density: 0.0012, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -22401,8 +22536,8 @@ void main() {
       const hero = LAND.hero;
       api.cams = {
         floorRise:    { from: { pos: O([-0.7, FY + 0.17, 1.3]), look: O([-1.7, FY, -0.5]), fov: 62 }, pos: O([-0.9, FY + 1.5, 1.2]), look: O([-9.5, FY - 1.5, -57]), fov: 64, dur: 5.5 },
-        overShoulder: { from: { pos: O([-1.45, FY + 1.56, -1.5]), look: O([-40, FY - 6, -160]), fov: 54 }, pos: O([-1.65, FY + 1.6, -2.1]), look: O([hero[0] + 8, FY - 10, hero[1]]), fov: 50, dur: 7 },
-        wideLedge:    { from: { pos: O([-0.5, FY + 1.6, 1.0]), look: O([-8.3, FY - 4.4, -58.9]), fov: 70 }, pos: O([-0.9, FY + 1.62, 0.4]), look: O([-10.3, FY - 4.4, -58.9]), fov: 70, dur: 8 },
+        overShoulder: { from: { pos: O([-1.45, FY + 1.56, -1.5]), look: O([-40, FY - 6, -160]), fov: 54 }, pos: O([-1.65, FY + 1.75, -2.1]), look: O([hero[0] + 8, FY - 75, hero[1]]), fov: 50, dur: 7 },
+        wideLedge:    { from: { pos: O([-0.5, FY + 1.6, 1.0]), look: O([-8.3, FY - 4.4, -58.9]), fov: 70 }, pos: O([-0.9, FY + 1.7, 0.4]), look: O([-10.3, FY - 13, -58.9]), fov: 70, dur: 8 },
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
