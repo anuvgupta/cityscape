@@ -36,7 +36,18 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.70)
+## Current State (v0.71)
+
+Model detail pass: people and robots.
+
+- Pedestrians rebuilt as jointed, dressed figures: shaped lathe limbs with knee/elbow rings, trousers pelvis under a shirt hem, shoulder caps, neck, nose/jaw, hair cap plus long-hair/bun kits, backpack straps (index-hashed, so the city layout is unchanged).
+- Walk cycle bends knees and elbows and leans into the stride; standing figures get varied arm bends.
+- Per-person clothing/skin/hair/shoe palettes, short sleeves, body-width variety; fewer trench coats (30%) and hats (18%).
+- People lighting: one-sided neon key, cool fill and key-side rim replace the all-round fresnel glow; drape folds, belt line, collar shadow, soft face.
+- Umbrellas held clear of the shoulder in a raised hand; slum dealers, buyers and deck people share the new model.
+- Walking robots get knee/elbow joints and greave plates; quadruped mechs get chamfered plates, tube legs, hydraulic rams, foot pads, exhaust stacks and rails (the old box build is now their mid LOD).
+
+## Previous State (v0.70)
 
 Season 3 round 1 fixers (merged 08:3x UTC):
 - Hero lights (`window.__cityHeroLights`): 6 face-wide procedural video screens on city towers plus 6 giant screens on the megatower wall, each with a facade wall-wash and a mist glow; 12 katakana tube signs (crimson verticals, white-cyan above screens, per-glyph stutter).
