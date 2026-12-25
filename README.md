@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.82)
+## Current State (v0.83)
+
+Detail pass p7 (jellyfish + flying cars, pass 2) merged:
+- Vehicle kit hulls (orbit spinners, canyon cars, sky-lane hulls, reel craft): angular wedge with straight profiles and hard creases (chine, character line, shoulder, glass shelf, roof edge), per-panel normals; `vkShape()` mirrors it. Octagonal nacelles with intake lip and dark throat (part code 11), wedge sponsons, sill blades, flank scoops, front splitter; lite loft 16 -> 12 stations.
+- Kit shading: darker near-silhouette paint, `vkRim()` city rim light, haze-line glint in `vkEnv`, more panel breaks, `vkRain()` splash rings, seat backs and canopy gradient. Flank accent line about 20% (broken marker strip), under-glow rails about 22%.
+- Orbit spinners: under-glow pad replaced by a rain wake (6 ragged puffs per car, red at the tail); the under-halo is a dim blinking red belly lamp. White head lamps, red dash tail bar with blue end ticks. Star flares on hero lamp sprites, reel craft lamps and red building beacons, only when large enough to resolve.
+- Trails: hero ribbons face the camera, taper from lamp to nothing, waver with age, much dimmer; reel craft streaks taper to a point. Reel craft 2-3 per corridor on the three lower levels; far lamp floor raised.
+- Medusa: reel-length tentacles kept inside the bell footprint, pink-red core, less gain at range, no disc from above, moved clear of the tower.
+- Merge notes: trail step 0.016 (between S3R4/A 0.011 and p7 0.022); S3R4/A look-down dimming on the bell, strands and glow volume kept and combined with p7's far-range thinning; beacon sprites take p7's gated star flare.
+
+## Previous State (v0.82)
 
 Detail pass p8 (steampunk) merged:
 - New `P8 STEAMWORKS` block in the steampunk rebuild, one merged mesh / one draw (`spSteamworks`, LOD cull 620 m): 13 rooftop boiler sets (lathe drum with dished ends, straps, saddles, steam dome, safety valve, firebox with ember glow, banded flue strapped up the facade to a rain cap, guy wires, feed pipe and handwheel, vent stubs) and 12 octagonal tapered brick chimneys (stone plinth, corbelled crown, iron straps, caged ladder, lightning rod, red blinking beacon). Plate seams, rivets, rust and soot-cooled running-bond brick are drawn in the fragment shader (fwidth-faded). Sited only on clear roof slabs (checked against setback tiers / pyramids and neighbours) with its own RNG, so the rest of the layout is unchanged. `__cityscapeSteampunk._p8Sites`, `stats.boilers/chimneys/steamworksTris`.
