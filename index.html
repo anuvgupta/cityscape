@@ -6918,7 +6918,7 @@ float adLED(vec2 uv, float asp, float n){
 
         // ── (a) spinner cars ──
         cars = [];
-        const N_CARS = 17;   // detailer p7: 13 -> 17, more moving lights at depth in the wides (no extra draw calls)
+        const N_CARS = 13;
         const carCols = [PAL.cool, PAL.warm, PAL.cool, PAL.violet, PAL.warm, PAL.amber, PAL.cool];
         for (let k = 0; k < N_CARS; k++) {
           let car = null;
@@ -15641,7 +15641,7 @@ void main(){
               if (chosen.some((o) => Math.abs(o.c - k.c) < 22)) continue; chosen.push(k); }
             chosen.forEach((cr, ci) => {
               nCorr++;
-              const n = 2 + Math.floor(hh(ci, ai, 32) * 2);   // detailer p7: 1-2 -> 2-3 craft per corridor (wides showed almost no moving lights at depth)
+              const n = (ai < 3 ? 2 : 1) + Math.floor(hh(ci, ai, 32) * 2);   // detailer p7: 1-2 -> 2-3 craft per corridor on the three lower levels (wides showed almost no moving lights at depth)
               for (let k = 0; k < n; k++) {
                 const dirn = (k + ci + ai) % 2 ? 1 : -1, off = (dirn > 0 ? 1.4 : -1.4) + (hh(ci, k, 33) - 0.5) * 0.6;
                 const y = alt + (hh(ci, k, 34) - 0.5) * 8 + (k > 1 ? 7 : 0);   // the third craft flies its own level (it shares a lane side with the first)
@@ -22091,7 +22091,7 @@ void main() {
     tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
     a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
-    a *= (1.0 - 0.72 * topK) * (1.0 - 0.45 * margin * smoothstep(40.0, 110.0, vDist));                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
+    a *= (1.0 - 0.72 * topK) * (1.0 - 0.3 * margin * smoothstep(40.0, 110.0, vDist));                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
     float run = 0.5 + 0.7 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
@@ -22101,7 +22101,7 @@ void main() {
   } else if (part > 3.5) {
     // detailer p7: pink-red core glow (reel full-05): a soft spindle on the axis, breathing with the bell
     float u = abs(side), t = vJ.y;
-    a = exp(-u * u * 9.0) * smoothstep(0.1, 0.42, t) * pow(1.0 - t, 0.8) * (0.55 + 0.45 * jn(vec2(t * 7.0 - uTime * 0.6, vJ.z + side * 2.0))) * (0.75 + 0.25 * sin(uTime * 1.25 - 0.6)) * 0.75 * (1.0 + 0.8 * smoothstep(40.0, 110.0, vDist));
+    a = exp(-u * u * 9.0) * smoothstep(0.1, 0.42, t) * pow(1.0 - t, 0.8) * (0.55 + 0.45 * jn(vec2(t * 7.0 - uTime * 0.6, vJ.z + side * 2.0))) * (0.75 + 0.25 * sin(uTime * 1.25 - 0.6)) * 0.75 * (1.0 + 0.15 * smoothstep(40.0, 110.0, vDist));
     a *= 1.0 - 0.7 * smoothstep(0.5, 0.95, abs(vV.y));
     tint = vec3(1.6, 0.07, 0.22);
   } else {
@@ -22121,11 +22121,11 @@ void main() {
     // detailer p7: at 60-90 m the four arms overlap into a white column: thin them with distance and keep them the
     // hologram's own blue there; from above they stack end-on under the bell
     float farK = smoothstep(40.0, 110.0, vDist);
-    a *= mix(1.0, 0.5 - 0.25 * (1.0 - smoothstep(0.0, 0.3, t)), farK) * (1.0 - 0.8 * smoothstep(0.45, 0.92, abs(vV.y))) * (0.2 + 0.8 * smoothstep(0.04, 0.3, t)) * (1.0 + 0.4 * smoothstep(0.22, 0.5, t));   // along the axis (from above or below) the four helices stack into a hard white patch; their roots inside the bell stay dim
+    a *= mix(1.0, 0.72 - 0.3 * (1.0 - smoothstep(0.0, 0.3, t)), farK) * (1.0 + 0.7 * smoothstep(140.0, 300.0, vDist)) * (1.0 - 0.8 * smoothstep(0.45, 0.92, abs(vV.y))) * (0.2 + 0.8 * smoothstep(0.04, 0.3, t)) * (1.0 + 0.4 * smoothstep(0.22, 0.5, t));   // along the axis (from above or below) the four helices stack into a hard white patch; their roots inside the bell stay dim
     tint = mix(tint, vCol, 0.6 * farK);
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
-  vec3 jc = tint * a * flick * vFog * 0.95 * mix(1.0, 0.6, smoothstep(40.0, 110.0, vDist));   // detailer p7: far away every layer lands on the same pixels: less gain keeps it electric blue, not white   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
+  vec3 jc = tint * a * flick * vFog * 0.95 * mix(1.0, 0.74, smoothstep(40.0, 110.0, vDist));   // detailer p7: far away every layer lands on the same pixels: less gain keeps it electric blue, not white   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
   gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
 }`,
       });
