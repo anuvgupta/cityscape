@@ -13191,7 +13191,7 @@ ${SPILL_GLSL}`)
         });
         return pts;
       }
-      const OVERLOOKS = [[118, -130], [99, 47], [-93, -62], [172.7, -72.7], [35.5, 61], [-65.2, -1], [-45.2, -1], [71, -215, 0.5], [60, 30], [72, -98]];   // + review balcony / mid-height cams
+      const OVERLOOKS = [[118, -130], [99, 47], [-93, -62], [172.7, -72.7], [35.5, 61], [-65.2, -1], [-45.2, -1], [71, -215, 0.5], [60, 30], [72, -98], [120, 40, 1.5]];   // + review balcony / mid-height cams (S3R2/B: the season-3 wide-8 balcony camera sat inside a tower)
 
       // ── 1. colossal towers ────────────────────────────────────────────────
       const towerMat = new THREE.ShaderMaterial({
@@ -13239,7 +13239,7 @@ void main(){
   // detailer p1: four tower skins per seed (0 curtain wall, 1 fin tower, 2 banded ribbon, 3 punched concrete megablock)
   float arch = floor(fract(seed * 0.618 + 0.13) * 4.0);
   // (module halved: 1 unit ~ 1.75 m and these towers are only 4-18 units across, so 1.5 x 3.6 panes read as giant windows)
-  float BW = arch < 0.5 ? 0.75 : arch < 1.5 ? 0.6 : arch < 2.5 ? 0.9 : 1.05, FH = 1.8;
+  float BW = arch < 0.5 ? 0.56 : arch < 1.5 ? 0.48 : arch < 2.5 ? 0.66 : 0.74, FH = 1.32;   // S3R2/B gap 3: one small module (was 0.6-1.05 x 1.8: near towers read as multi-metre panes next to the speckle of the far ones)
   vec2 gq = vec2(u / BW, hy / FH);
   vec2 cid = floor(gq); vec2 f = fract(gq);
   float fw = fwidth(u) + fwidth(hy);
@@ -13408,6 +13408,14 @@ void main(){
     float redL = step(0.55, rh(rc + 23.0));
     float blk = redL > 0.5 ? 0.25 + 0.75 * step(0.5, fract(uTime * 0.6 + rh(rc))) : 1.0;
     col += mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.07, 0.1), redL) * exp(-dd * dd / (sp * sp)) * min(1.0, 0.035 / sp) * lp * blk * 2.2;
+    // a short run of crimson (or blue) LED dashes inside one parapet on some roofs (reel full-03/04)
+    if (cyl < 0.5 && fract(seed * 5.7) < 0.34) {
+      float sgn = fract(seed * 2.9) < 0.5 ? 1.0 : -1.0; bool ax = fract(seed * 4.3) < 0.5;
+      float across = ax ? hs.x - sgn * rp.x : hs.y - sgn * rp.y, along = ax ? rp.y : rp.x, hl = ax ? hs.y : hs.x;
+      float dw = max(0.16, ra * 1.1);
+      float dash = (1.0 - smoothstep(dw * 0.5, dw, abs(across - 0.75))) * step(abs(along - hl * (fract(seed * 7.9) - 0.5)), hl * 0.38) * step(0.42, fract(along * 0.62 + seed)) * min(1.0, 0.16 / dw + 0.3);
+      col += (fract(seed * 9.1) < 0.7 ? vec3(1.0, 0.07, 0.1) : vec3(0.1, 0.45, 1.0)) * dash * 1.6;
+    }
   }
   // s2-r4/B: towers dissolve upward into a drifting blue fog ceiling (the reel never shows a sky;
   // tops vanish). Banked noise so the ceiling is layered, not a flat gradient.
@@ -22352,11 +22360,11 @@ void main() {
       const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
       const vn = (x, z, s) => { const i = Math.floor(x), j = Math.floor(z); let fx = x - i, fz = z - j; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
         return (hh(i, j, s) * (1 - fx) + hh(i + 1, j, s) * fx) * (1 - fz) + (hh(i, j + 1, s) * (1 - fx) + hh(i + 1, j + 1, s) * fx) * fz; };
-      const CELLSZ = 2, R = 284, GN = Math.ceil(2 * R / CELLSZ), SLAB = 2;
+      const CELLSZ = 2, R = 284, GN = Math.ceil(2 * R / CELLSZ), SLAB = 3, YMAX = 32 * SLAB;
       let occ = null;
       // ── occupancy scan ────────────────────────────────────────────────────
       function mark(x0, x1, y0, y1, z0, z1) {
-        if (y1 < 3 || y0 > 64 || x1 < -R || x0 > R || z1 < -R || z0 > R) return;
+        if (y1 < 3 || y0 > YMAX || x1 < -R || x0 > R || z1 < -R || z0 > R) return;
         const i0 = Math.max(0, Math.floor((x0 + R) / CELLSZ)), i1 = Math.min(GN - 1, Math.floor((x1 + R) / CELLSZ));
         const j0 = Math.max(0, Math.floor((z0 + R) / CELLSZ)), j1 = Math.min(GN - 1, Math.floor((z1 + R) / CELLSZ));
         const s0 = Math.max(0, Math.floor(y0 / SLAB)), s1 = Math.min(31, Math.floor(y1 / SLAB));
@@ -22385,7 +22393,7 @@ void main() {
             return;
           }
           wb.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
-          if (wb.max.y < 3 || wb.min.y > 64) return;
+          if (wb.max.y < 3 || wb.min.y > YMAX) return;
           if (wb.max.x - wb.min.x < 6 && wb.max.z - wb.min.z < 6) { box(o.matrixWorld); return; }
           const P = g.attributes.position, n = P.count, W = new Float32Array(n * 3), e = o.matrixWorld.elements;
           for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
@@ -22417,8 +22425,8 @@ void main() {
         const RB = window.__cityReelB, mat = RB && RB.towerMat; if (!mat) return 0;
         const tw = (RB.towersList || []), env = window.__cityscapeEnv, slum = env && env.slum;
         const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
-        const segs = views.filter(([p]) => p[1] < 100).map(([p, l]) => { const dx = l[0] - p[0], dz = l[2] - p[2], L = Math.hypot(dx, dz) || 1; return [p[0], p[2], dx / L, dz / L, p[1], Math.min(L, 150)]; });
-        const list = []; let cand = 0, blocked = 0;
+        const segs = views.filter(([p]) => p[1] < 130).map(([p, l]) => { const dx = l[0] - p[0], dz = l[2] - p[2], L = Math.hypot(dx, dz) || 1; return [p[0], p[2], dx / L, dz / L, p[1], Math.min(L, 170), (l[1] - p[1]) / L]; });
+        const list = []; let cand = 0, blocked = 0; api.stats.blockedView = 0; api.stats.cappedOcc = 0;
         for (const o of cityGroup.children) {
           if (!o.isMesh || !o.geometry || !o.geometry.parameters || o.userData.r2SlumHidden) continue;
           const p = o.geometry.parameters; if (p.width === undefined) continue;
@@ -22432,15 +22440,26 @@ void main() {
           cand++;
           if (hh(x * 0.53, z * 0.47, 21) > 0.86) continue;                       // a few stay low: breaks the carpet
           const r1 = hh(x, z, 22), r2 = hh(x, z, 23), nz = vn(x / 70 + 3.1, z / 70 + 7.7, 24);
-          let top = 26 + 36 * Math.min(1, 0.6 * nz + 0.5 * r1 * r1 + 0.08);
+          let top = 28 + 62 * Math.min(1, 0.7 * nz * nz * 1.6 + 0.4 * r1 * r1 + 0.04);
           if (sd < 1.05) top = 16 + (top - 16) * (0.35 + 0.65 * (sd - 0.42) / 0.63);
-          if (segs.some(([px, pz, dx, dz, py, L]) => { const t = THREE.MathUtils.clamp((x - px) * dx + (z - pz) * dz, 0, L);
-            const dd = Math.hypot(x - px - dx * t, z - pz - dz * t); return dd < Math.max(w, d) / 2 + (py > 12 ? 13 : 3.5) && py < top + 14; })) { blocked++; continue; }
+          // sightlines of the named shots / review cameras: street-level lines stay clear, higher ones cap
+          // the infill under the line of sight (so a balcony camera still looks over / down into the canyon)
+          let cut = false;
+          for (const [px, pz, dx, dz, py, L, sl] of segs) {
+            const t = THREE.MathUtils.clamp((x - px) * dx + (z - pz) * dz, 0, L);
+            const dd = Math.hypot(x - px - dx * t, z - pz - dz * t), rad = Math.max(w, d) / 2;
+            if (py <= 12) { if (dd < rad + 3.5) cut = true; continue; }
+            if (dd > rad + 13) continue;
+            if (t < 16) { cut = true; continue; }                                  // never right at the lens
+            top = Math.min(top, py + Math.min(sl, 0) * t - 9 - 0.12 * t * 0 + 0.0);
+          }
+          if (cut) { blocked++; api.stats.blockedView = (api.stats.blockedView || 0) + 1; continue; }
           const inset = Math.min(0.5 + 0.7 * r2, Math.min(w, d) * 0.14);
           const hw = w / 2 - inset, hd = d / 2 - inset;
           const c = ceilingOver(x - hw - 0.6, x + hw + 0.6, z - hd - 0.6, z + hd + 0.6, h + 3.6);
           if (c < 1e8) top = Math.min(top, c - 2.5);
           if (top - h < 7) { blocked++; continue; }
+          if (c < 1e8) api.stats.cappedOcc = (api.stats.cappedOcc || 0) + 1;
           // gap 20: near-square lots sometimes rise as a drum with a ring-lit crown (reel full-03/04 foreground)
           const cyl = Math.max(hw, hd) / Math.min(hw, hd) < 1.3 && Math.min(hw, hd) > 2.2 && hh(x, z, 27) < 0.34;
           list.push({ x, z, w: hw * 2, d: hd * 2, y: h, top, cyl, seed: hh(x, z, 9) * 97, led: !cyl && r2 > 0.93 ? 1 : 0, crown: cyl ? (hh(x, z, 28) < 0.7 ? 1 : 2) : (hh(x, z, 25) > 0.9 ? 1 : 0) });
@@ -22501,7 +22520,7 @@ void main(){
     vec3 wc = r < 0.2 ? vec3(1.0, 0.72, 0.42) : vec3(0.62, 0.82, 1.0);
     col += wc * step(r, 0.42 * run + 0.04) * mix(pane, 0.3, far) * (0.35 + 0.9 * bh(vec2(bi, sd + 9.0))) * 0.9;
     // one short sign bar (green or crimson), flickering slightly
-    float sx = len * (0.2 + 0.6 * bh(vec2(sd, 3.0))), sw = 1.6 + 2.2 * bh(vec2(sd, 4.0));
+    float sx = len * (0.2 + 0.6 * bh(vec2(sd, 3.0))), sw = 0.7 + 1.3 * bh(vec2(sd, 4.0));
     float bar = (1.0 - smoothstep(sw - au, sw + au, abs(u - sx))) * smoothstep(0.16, 0.16 + av / vS.y, vL.y + 0.5) * (1.0 - smoothstep(0.4, 0.4 + av / vS.y, vL.y + 0.5));
     vec3 sc = bh(vec2(sd, 6.0)) < 0.55 ? vec3(0.1, 1.0, 0.35) : vec3(1.0, 0.08, 0.14);
     float seg = 0.55 + 0.45 * step(0.25, fract(u * 1.6 + sd));
@@ -22566,7 +22585,7 @@ void main(){
         }
         for (const t of ((RB && RB.towersList) || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
         for (const t of (api.infill || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
-        const tall = T.filter((t) => t.top > 34 && Math.abs(t.x) < 225 && Math.abs(t.z) < 225);
+        const tall = T.filter((t) => t.top > 34 && Math.abs(t.x) < 225 && Math.abs(t.z) < 225).sort((a, b) => b.top - a.top);   // tallest pairs first
         const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
         const out = [];
         const tryAdd = (cx, y, cz, lx, lz, key) => {
@@ -22575,7 +22594,7 @@ void main(){
           const x0 = cx - sx / 2, x1 = cx + sx / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
           for (const t of T) { if (t.top < y - 2 || (t.y !== undefined && t.y > y + 3 && false)) continue;
             if (x0 + 0.4 < t.x + t.w / 2 && x1 - 0.4 > t.x - t.w / 2 && z0 + 0.4 < t.z + t.d / 2 && z1 - 0.4 > t.z - t.d / 2) return false; }
-          if (y < 64) { const c = ceilingOver(x0 + 0.5, x1 - 0.5, z0 + 0.5, z1 - 0.5, y - 3); if (c < y + 4) return false; }
+          if (y < YMAX) { const c = ceilingOver(x0 + 0.5, x1 - 0.5, z0 + 0.5, z1 - 0.5, y - 3); if (c < y + 4) return false; }
           if (out.some((b) => Math.abs(b[0] - cx) < (b[3] + sx) / 2 + 3 && Math.abs(b[2] - cz) < (b[5] + sz) / 2 + 3 && Math.abs(b[1] - y) < 9)) return false;
           if (views.some(([p]) => Math.abs(p[0] - cx) < sx / 2 + 8 && Math.abs(p[2] - cz) < sz / 2 + 8 && Math.abs(p[1] - y) < 14)) return false;
           out.push([cx, y, cz, sx, Ht, sz, hh(key, 7.7, 33)]); return true;
@@ -22591,7 +22610,7 @@ void main(){
           if (hh(key, 1.1, 34) > 0.6) continue;
           const nB = hi - lo > 80 && hh(key, 2.2, 35) < 0.5 ? 2 : 1;
           for (let k = 0; k < nB; k++) {
-            const y = lo + (hi - lo) * (k ? 0.55 + 0.4 * hh(key, 4.4, 36) : 0.08 + 0.5 * hh(key, 6.6, 37) * hh(key, 8.8, 38));
+            const y = lo + (hi - lo) * (k ? 0.1 + 0.3 * hh(key, 4.4, 36) : 0.3 + 0.62 * hh(key, 6.6, 37));
             const cylPad = (a.cyl ? a.w * 0.2 : 0) + (c.cyl ? c.w * 0.2 : 0);
             if (gx > 2.5 && gx < 40 && ovZ > 3.4) { const zc = Math.max(a.z - a.d / 2, c.z - c.d / 2) + ovZ / 2, xa = Math.min(a.x + a.w / 2, c.x + c.w / 2); tryAdd(xa + gx / 2, y, zc, gx + 0.3 + cylPad, 0, key + k); }
             else if (gz > 2.5 && gz < 40 && ovX > 3.4) { const xc = Math.max(a.x - a.w / 2, c.x - c.w / 2) + ovX / 2, za = Math.min(a.z + a.d / 2, c.z + c.d / 2); tryAdd(xc, y, za + gz / 2, 0, gz + 0.3 + cylPad, key + k); }
