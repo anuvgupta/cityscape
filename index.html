@@ -9778,6 +9778,9 @@ void main() {
             const y = p.y, ry = rr(0, 1.5), big = rr(0.85, 1.25);
             lbox(B.iron, x, y + 0.2, z, 1.1, 0.4, 1.1, ry, COL.stone);
             lbox(B.brass, x, y + 0.415, z, 1.18, 0.035, 1.18, ry, COL.brassDk);
+            // detailer p6 (street-kit): planter tub detail: mid band, corner straps (was a bare box)
+            lbox(B.brass, x, y + 0.24, z, 1.125, 0.03, 1.125, ry, COL.brassDk);
+            for (const [ex, ez] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const cs = Math.cos(ry), sn = Math.sin(ry), ox = ex * 0.545, oz = ez * 0.545; lbox(B.iron, x + ox * cs + oz * sn, y + 0.235, z - ox * sn + oz * cs, 0.07, 0.35, 0.07, ry, COL.soot); }
             lbox(B.iron, x, y + 0.38, z, 0.98, 0.05, 0.98, ry, 0x1a1512);
             lbox(B.neon, x, y + 0.03, z, 1.14, 0.03, 1.14, ry, chance(0.5) ? COL.led : 0xffc27a, 0, n);
             const th = 3.4 * big;                // s2-r3/B: a palm, not a shrub (reel rooftop terrace)
@@ -23285,7 +23288,7 @@ void main(){
             const e = rnd() < 0.5, sgn = rnd() < 0.5 ? -1 : 1, al = e ? sgn * (HL - rr(0.4, 1.0)) : rr(-HL, HL), la = e ? rr(-HW, HW) : sgn * (HW - rr(0.4, 1.0));
             if (pathD(al, la) < 0.6) continue;
             const [x, z] = P(al, la), s = rr(0.5, 1.0);
-            add(S, G.sph, x, Y + s * 0.4, z, s * 1.6, s, s * 1.6, pick([0x10301a, 0x0c2614, 0x163a1c]), { seed: 8, g: 1.6 });
+            add(S, SK.crown(t, true), x, Y + s * 0.4, z, s * 1.7, s * 1.15, s * 1.7, pick([0x10301a, 0x0c2614, 0x163a1c]), { seed: 8, g: 3.2, ry: t * 1.3 });   // p6: lumpy hedge clumps (were smooth spheres)
           }
           // benches beside the paths, orange bar lights on the far edge (reel), a low lit kiosk
           for (let t = 0, nb = 0; t < 200 && nb < 7; t++) {
@@ -23377,7 +23380,7 @@ void main(){
                   // detailer p6 (street-kit): awning hardware: front rail, two ribs under the tarp, two stay rods back to the wall
                   box(ac, 1.305, 0.8, w + 0.22, 0.028, 0.028, 0x0e1014);
                   for (const e of [-1, 1]) { box(ac + e * (w / 2 + 0.06), 1.53, 0.42, 0.02, 0.02, 0.9, 0x0e1014, { rx: 0.56 }); box(ac + e * w / 6, 1.395, 0.42, 0.022, 0.022, 0.82, 0x0e1014, { rx: 0.32 }); }
-                  if (rnd() < 0.7) { const red = rnd() < 0.5, sw = Math.min(w, 2.2); box(ac, 1.86, 0.07, sw + 0.06, 0.5, 0.12, 0x15161c); glow(ac, 1.86, 0.135, sw, 0.44, red ? 0xff6a4a : 0xffd49a, { kind: 1, seed: sd, uvr: signUV(signRow++ % SIGN_ROWS, red), g: red ? 0.95 : 0.85 }); const [hx2, hz2] = Wp(ac, 0.2); halo(hx2, YS + 1.86, hz2, red ? 0xff4a22 : 0xffb060, 0.04, 2.2); }
+                  if (rnd() < 0.7) { const red = rnd() < 0.5, sw = Math.min(w, 2.2); box(ac, 1.86, 0.07, sw + 0.06, 0.5, 0.12, 0x15161c); box(ac, 2.125, 0.1, sw + 0.14, 0.025, 0.2, 0x0e1014); for (const e of [-1, 1]) box(ac + e * (sw / 2 + 0.045), 1.86, 0.075, 0.03, 0.54, 0.15, 0x0e1014); glow(ac, 1.86, 0.135, sw, 0.44, red ? 0xff6a4a : 0xffd49a, { kind: 1, seed: sd, uvr: signUV(signRow++ % SIGN_ROWS, red), g: red ? 0.95 : 0.85 }); const [hx2, hz2] = Wp(ac, 0.2); halo(hx2, YS + 1.86, hz2, red ? 0xff4a22 : 0xffb060, 0.04, 2.2); }
                   for (let k = 0; k < 3; k++) if (rnd() < 0.6) box(a + rr(0.2, w - 0.2), 0.11, rr(0.25, 0.5), 0.3, 0.22, 0.26, pick([0x5a4630, 0x2a4a6a, 0x3a3c46]), { ry: th + rr(-0.3, 0.3) });
                   const [lx, lz] = Wp(ac, 0.7); lights.push([lx, YS + 0.9, lz, 1.0]);
                   const [h1, h2] = Wp(ac, 0.3); halo(h1, YS + 0.7, h2, lc, 0.045, 3.0);
@@ -23420,6 +23423,10 @@ void main(){
               for (let k = 0; k < nBl; k++) {
                 const aa = rr(-len / 2 + 0.6, len / 2 - 0.6), y = rr(2.3, 4.6), red = rnd() < 0.45, bw = 1.5, [x, z] = Wp(aa, 0.12 + bw / 2);
                 add(S, G.box, x, YS + y, z, bw + 0.06, 0.42, 0.1, 0x15161c, { ry: th + Math.PI / 2 });
+                // detailer p6 (street-kit): blade-sign mounting: wall plate, top + bottom carrier rails, a diagonal stay
+                box(aa, y + 0.2, 0.02, 0.09, 1.1, 0.03, 0x0e1014);
+                for (const dy of [-0.235, 0.235]) box(aa, y + dy, 0.09 + bw / 2, 0.035, 0.03, bw + 0.18, 0x0e1014);
+                box(aa, y + 0.46, 0.1 + bw / 2, 0.016, 0.016, bw * 1.04, 0x0e1014, { rx: 0.3 });
                 for (const sgn of [-1, 1]) add(E, G.plane, x + tx * sgn * 0.055, YS + y, z + tz * sgn * 0.055, bw, 0.36, 1, red ? 0xff6a4a : 0xffd49a, { ry: th + sgn * Math.PI / 2, kind: 1, seed: 500 + nFaces + k, uvr: signUV(signRow % SIGN_ROWS, red), g: red ? 0.95 : 0.8 });
                 signRow++; halo(x, YS + y, z, red ? 0xff4a22 : 0xffb060, 0.04, 2.2); stats.blades++;
               }
