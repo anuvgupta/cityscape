@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.73)
+## Current State (v0.74)
+
+Season 3 model detail pass, vehicles: one shared lofted flying car (VEHICLE-KIT, window.__cityVehKit = { spinner, patch, GLSL }) used by all four flying-vehicle systems, and a more detailed light cycle.
+
+- Flying car: wedge nose, tumblehome greenhouse, fastback, engine pods with recessed burners, lift-fan fairings, twin canted fins and spoiler, slit head lamps, full-width tail bar, fin-tip beacons. Shader zones (no textures): tinted glass with pillars, panel seams, engine louvres, flank accent line, under-glow rails, burner core and vanes, haze reflection.
+- Used by entity orbit spinners (entSpinners), canyon spinners (r2CanyonCars), the 51 sky-lane craft (r5bCraftHulls; mirrored frame fixed, uniform 1.22 scale) and the 30 reel craft (reelCraftBody). Lamps, blinkers, trails and ribbons re-seated on the new nose, tail bar, fins and nozzles.
+- r4/A box hulls (trafficHulls) hidden: they drew as dark planks behind the sky-lane hulls (one draw call fewer).
+- Light cycles: disc wheels, hubs, forks, swing-arms, engine block, exhausts, seat cowl, handlebar, rider arms, red tail lamp; gloss haze reflection; rim emissive cut 2.4 -> 1.8.
+
+## Previous State (v0.73)
 
 Season 3 round 2 fixers: terrace market rebuilt, lit park and street life, low-rise infill towers, skybridges, tower shader and slum roofs.
 
