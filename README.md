@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.83)
+## Current State (v0.84)
+
+Detail pass p9 (holograms + terrain) merged:
+- Rooftop hologram figures (`skyHolograms`): robe, hanging sleeve, shoulder mantle, double halo and two projection rings in the same merged instanced draw; scan-row shader (crawling antialiased rows, faint meridians, fresnel silhouette, dropped rows, refresh band, dissolving feet, soft knee). Still somewhat brighter than the target faint glow.
+- Jellyfish hologram: soft knee 1.15 -> 2.0, deeper blue rib/margin tint and halo sprites, so stacked bell layers stay electric blue.
+- Waterfalls (`?terrain=1`): falling packets, lace toward the foot, ragged widening edges, soft white plume. Frozen fall: fluted ice columns with crevices and moonlit ridges, icicle tips, about half the brightness.
+- Cliffs (`terrainRock3`): staggered vertical joints (threshold 0.5), bedding shadow gaps, weathered lips, per-block tone, wet seep sheen; fades out 140-420 m.
+- Merge notes: jelly fragment keeps p7's far-range gain reduction together with p9's knee 2.0; glow-volume halo takes p9's deeper blue.
+
+## Previous State (v0.83)
 
 Detail pass p7 (jellyfish + flying cars, pass 2) merged:
 - Vehicle kit hulls (orbit spinners, canyon cars, sky-lane hulls, reel craft): angular wedge with straight profiles and hard creases (chine, character line, shoulder, glass shelf, roof edge), per-panel normals; `vkShape()` mirrors it. Octagonal nacelles with intake lip and dark throat (part code 11), wedge sponsons, sill blades, flank scoops, front splitter; lite loft 16 -> 12 stations.

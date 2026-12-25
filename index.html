@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.83</div>
+    <div class="title">Cityscape · v0.84</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -18348,6 +18348,19 @@ ${GLSL_TR}`)
   trRock *= 0.88 + 0.24 * trG;
   float trStain = tr_n3(vec3(trP.x * 0.3, trP.y * 0.012, trP.z * 0.3));
   trRock *= 0.70 + 0.42 * trStain;
+  // detailer p9 (cliffs): blocky jointing. Vertical fractures that shift from bed to bed, a shadow gap under every
+  // bedding plane and a pale weathered lip on top of it, so the face reads as stacked rock courses instead of a
+  // smooth striped wall; all fade out before they go sub-pixel.
+  float trSteep = 1.0 - smoothstep(0.35, 0.7, trSl);
+  float trJf = (1.0 - smoothstep(140.0, 420.0, trDist)) * trSteep;
+  float trJc = (abs(trN.x) > abs(trN.z) ? trP.z : trP.x) * 0.21 + trLh * 7.3 + (trN2 - 0.5) * 0.5;
+  float trJh = fract(sin(floor(trJc) * 7.31 + trL * 3.7) * 43758.5453);
+  float trJoint = (1.0 - smoothstep(0.0, 0.035, abs(fract(trJc) - 0.5))) * step(0.5, trJh);
+  float trGap = 1.0 - smoothstep(0.0, 0.07, trLf);
+  float trLip = smoothstep(0.86, 0.97, trLf);
+  trRock *= 1.0 - trJf * (0.62 * trJoint + 0.5 * trGap);
+  trRock *= 1.0 + trJf * 0.3 * trLip;
+  trRock *= mix(1.0, 0.8 + 0.4 * trJh, trJf);
   vec3 trSoil = vec3(0.105, 0.09, 0.08) * (0.8 + 0.4 * trN2);
   vec3 trGrass = mix(vec3(0.065, 0.085, 0.045), vec3(0.14, 0.15, 0.075), smoothstep(0.3, 0.75, trN1)) * (0.8 + 0.4 * trN3);
   vec3 trMoss = vec3(0.055, 0.085, 0.05) * (0.8 + 0.5 * trN3);
@@ -18363,9 +18376,10 @@ ${GLSL_TR}`)
   trCol *= mix(1.0, 0.55, trWet);
   diffuseColor.rgb = trCol;
   float trRough = mix(0.93 - 0.12 * trN3, 0.5, trWet);
+  trRough = mix(trRough, 0.38, smoothstep(0.55, 0.8, trStain) * trSteep * 0.6);   // detailer p9: rain seeps down the stained streaks (wet sheen)
   // derivative bump: grain + strata steps on steep faces
   float trBA = (1.0 - smoothstep(60.0, 650.0, trDist)) * (1.0 - trVeg * 0.55);
-  float trB = trN2 * 0.55 + trN3 * 0.28 + trG * 0.06 + (1.0 - trSl) * smoothstep(0.0, 0.15, trLf) * (1.0 - smoothstep(0.8, 1.0, trLf)) * 0.45;
+  float trB = -trJf * (0.5 * trJoint + 0.4 * trGap) + trN2 * 0.55 + trN3 * 0.28 + trG * 0.06 + (1.0 - trSl) * smoothstep(0.0, 0.15, trLf) * (1.0 - smoothstep(0.8, 1.0, trLf)) * 0.45;
   vec3 trDpx = dFdx(trP), trDpy = dFdy(trP);
   float trBx = dFdx(trB), trBy = dFdy(trB);
   vec3 trR1 = cross(trDpy, trN), trR2 = cross(trN, trDpx);
@@ -18389,7 +18403,7 @@ ${GLSL_TR}`)
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.12, trHz);
   #endif`);
       };
-      rockMat.customProgramCacheKey = () => 'terrainRock2';
+      rockMat.customProgramCacheKey = () => 'terrainRock3';
 
       const brassMat = addFill(new THREE.MeshStandardMaterial({ color: 0xb58a4c, metalness: 0.75, roughness: 0.38, emissive: 0x120904 }), 'brass');
       const ironMat = addFill(new THREE.MeshStandardMaterial({ color: 0x3a3b42, metalness: 0.6, roughness: 0.55 }), 'iron');
@@ -18433,8 +18447,20 @@ void main(){
   float nR = max(2.0, floor(W / 9.0));
   float rib = fract(u * nR + (wvn(vec2(ys * 0.018, vF.z * 1.7)) - 0.5) * 0.7);
   float ribA = smoothstep(0.0, 0.16, rib) * smoothstep(1.0, 0.78, rib);
-  float a = edge * mix(0.1, 0.82, foam) * mix(0.25, 1.0, ribA) * smoothstep(0.0, 0.012, v);
-  a *= 1.0 - smoothstep(0.86, 1.0, v) * 0.55;
+  // detailer p9 (waterfalls): the sheet was one even fan of streaks. Water now leaves the lip as a glassy tongue,
+  // breaks into falling packets (slow clumps that travel with the fall), frays into lace toward the bottom and
+  // ends in a soft white plume instead of a cut edge; the outer edges get ragged with height fallen.
+  float pk = wvn(vec2(xs * 0.22 + vF.z * 2.0, q * 0.085));
+  float pk2 = wvn(vec2(xs * 0.7 + 11.0, q2 * 0.19 + vF.z));
+  float packet = smoothstep(0.3, 0.72, pk * 0.65 + pk2 * 0.35);
+  foam *= mix(1.0, 0.35 + 0.95 * packet, smoothstep(0.03, 0.3, v));
+  float lace = smoothstep(0.25 + 0.5 * v, 0.9, s2 * 0.55 + s3 * 0.45 + 0.35 * packet + 0.4 * (1.0 - v));
+  float rag = smoothstep(0.0, 0.1 + 0.3 * v * en, u) * smoothstep(0.0, 0.1 + 0.3 * v * en, 1.0 - u);
+  float a = edge * rag * mix(0.07, 0.8, foam) * mix(0.22, 1.0, ribA) * smoothstep(0.0, 0.012, v);
+  a *= mix(1.0, 0.25 + 0.75 * lace, smoothstep(0.2, 0.9, v));
+  float plume = smoothstep(0.8, 1.0, v) * (0.5 + 0.5 * wvn(vec2(xs * 0.3 - t * 0.2, ys * 0.2 + t * 0.6)));
+  a = mix(a * (1.0 - 0.5 * smoothstep(0.9, 1.0, v)), 0.34 * edge, plume * 0.7);
+  foam = max(foam, plume * 0.75);
   vec3 deep = vec3(0.02, 0.035, 0.06);
   vec3 white = vec3(0.46, 0.52, 0.64) * (0.8 + 0.4 * s3);
   vec3 neon = mix(uNeonA, uNeonB, wvn(vW.xz * 0.012));
@@ -18444,8 +18470,15 @@ void main(){
   col += neon * (0.07 + 0.22 * foam) + uMoon * 0.08 * foam;
   float ic = wvn(vec2(xs * 0.9 + 40.0, ys * 0.045)) * 0.6 + wvn(vec2(xs * 3.2, ys * 0.11)) * 0.4;
   vec3 ice = mix(vec3(0.30, 0.46, 0.62), vec3(0.78, 0.90, 1.0), smoothstep(0.25, 0.85, ic)) * 0.78 + neon * 0.06;
+  // detailer p9: frozen fall = fluted ice columns with dark crevices and a moonlit ridge each, not an even glowing
+  // strip; the foot breaks into icicle tips
+  float colN = xs * 1.6 + 2.0 * wvn(vec2(xs * 0.5, ys * 0.03));
+  float ridge = pow(abs(sin(colN * 3.14159)), 0.6);
+  float tipL = 0.93 + 0.07 * wvn(vec2(floor(colN) * 3.7, 1.0));
+  ice *= (0.22 + 0.5 * ridge) * (0.75 + 0.25 * smoothstep(0.4, 0.9, wvn(vec2(xs * 6.0, ys * 0.5))));
+  ice += uMoon * 0.1 * pow(ridge, 6.0);
   col = mix(col, ice, fr);
-  a = mix(a, edge * (0.82 + 0.18 * ic), fr);
+  a = mix(a, edge * (0.6 + 0.35 * ridge) * (1.0 - smoothstep(tipL - 0.05, tipL, v) * (1.0 - 0.0)), fr);
   gl_FragColor = vec4(col, a);
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -21921,6 +21954,14 @@ float sdFog() {
         limb([-0.06, 0.5, 0], [-0.075, 0.27, -0.03], 0.055, 0.038), limb([-0.075, 0.27, -0.03], [-0.08, 0.04, -0.09], 0.038, 0.024),   // back leg
         limb([0.06, 0.5, 0], [0.07, 0.28, 0.07], 0.055, 0.038), limb([0.07, 0.28, 0.07], [0.075, 0.04, 0.05], 0.038, 0.024),          // front leg
         new THREE.BoxGeometry(0.05, 0.035, 0.11).translate(-0.08, 0.018, -0.07), new THREE.BoxGeometry(0.05, 0.035, 0.11).translate(0.075, 0.018, 0.08),
+        // detailer p9 (holograms): the bare mannequin read as a toy. A long robe (open lathe from the waist, flared hem), a
+        // hanging sleeve on the lowered arm, a shoulder mantle, a thin halo disc behind the head (statue cue, ref 1) and two
+        // projection rings at the feet; all in the same merged draw.
+        lathe([[0.215, 0.07], [0.2, 0.16], [0.168, 0.3], [0.132, 0.43], [0.108, 0.52], [0.1, 0.56]], 24).scale(1, 1, 0.72),
+        lathe([[0.062, 0.44], [0.05, 0.52], [0.036, 0.62], [0.03, 0.66]], 10).scale(1, 1, 0.6).translate(0.166, 0, 0.05),
+        lathe([[0.15, 0.755], [0.142, 0.79], [0.1, 0.83], [0.045, 0.85]], 20).scale(1, 1, 0.66),
+        new THREE.TorusGeometry(0.135, 0.0035, 5, 48).translate(0, 0.945, -0.035), new THREE.TorusGeometry(0.105, 0.002, 5, 40).translate(0, 0.945, -0.035),
+        new THREE.TorusGeometry(0.3, 0.004, 5, 56).rotateX(Math.PI / 2).translate(0, 0.03, 0), new THREE.TorusGeometry(0.24, 0.003, 5, 48).rotateX(Math.PI / 2).translate(0, 0.012, 0),
       ]);
       const holoMat = new THREE.ShaderMaterial({
         uniforms: fogU({}), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -21952,19 +21993,30 @@ varying vec3 vN; varying vec3 vV; varying float vY; varying vec3 vCol; varying f
 #include <fog_pars_fragment>
 ${FOGF}
 void main() {
+  // detailer p9 (holograms): a projected light figure instead of a lat / long wire mannequin. Fine antialiased scan
+  // rows that crawl upward (averaged where they go sub-pixel), faint meridians, a wide fresnel shell so light gathers
+  // at the silhouette, dropped data rows, a slow bright refresh band, deeper blue in the body and cyan at the edge,
+  // and feet that dissolve into the projector beam.
   float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-  float rim = pow(f, 2.0);
-  float scan = 0.55 + 0.45 * smoothstep(0.35, 0.5, abs(fract(vW.y * 2.2 - uTime * 1.3) - 0.5));
-  // r3: wire-mesh body (ref-1 wireframe figure): contour rings + meridians, glowing on the lines
-  float cy = abs(fract(vY * 46.0) - 0.5);
-  float mer = abs(fract(atan(vLP.z, vLP.x) * 3.8197) - 0.5);
-  float wire = max(1.0 - smoothstep(0.0, 0.11, 0.5 - cy), 1.0 - smoothstep(0.0, 0.09, 0.5 - mer));
-  float band = smoothstep(0.0, 0.02, fract(vY * 3.0 - uTime * 0.25)) * 0.3 + 0.7;
-  float flick = 0.82 + 0.18 * sin(uTime * 23.0 + vSeed * 50.0) * sin(uTime * 3.1);
-  float fade = smoothstep(0.0, 0.12, vY) * (0.55 + 0.45 * vY);
-  vec3 c = vCol * (0.05 + 1.1 * rim + 0.9 * wire * (0.4 + 0.6 * rim)) * scan * band * flick * fade;
-  c += vCol * step(0.996, fract(vW.y * 0.7 + uTime * 0.6)) * 0.8;          // bright sweep line
-  gl_FragColor = vec4(c * 1.6, 1.0);
+  float rim = pow(f, 2.0), shell = pow(f, 0.8);
+  float ly = vY * 96.0 - uTime * 0.7, lw = fwidth(vY * 96.0);
+  float row = 1.0 - smoothstep(0.14, 0.26 + lw, abs(fract(ly) - 0.5));
+  row = mix(row, 0.36, smoothstep(0.35, 0.9, lw));
+  float ma = atan(vLP.z, vLP.x) * 3.8197, mw = min(fwidth(ma), 1.0);
+  float mer = 1.0 - smoothstep(0.0, 0.07 + mw, 0.5 - abs(fract(ma) - 0.5));
+  mer = mix(mer, 0.1, smoothstep(0.3, 0.8, mw));
+  float rid = floor(vY * 48.0);
+  float drop = step(0.9, fract(sin(rid * 91.7 + floor(uTime * 6.0) * 13.1 + vSeed * 40.0) * 43758.5));     // dropped data rows
+  float sweep = exp(-pow((fract(vY * 0.8 - uTime * 0.11 + vSeed) - 0.5) * 11.0, 2.0));                   // slow refresh band
+  float flick = 0.86 + 0.14 * sin(uTime * 23.0 + vSeed * 50.0) * sin(uTime * 3.1);
+  float fade = smoothstep(0.0, 0.2, vY) * (0.5 + 0.5 * smoothstep(0.0, 1.0, vY));
+  float body = 0.012 + 0.05 * shell + 0.5 * rim + row * (0.1 + 0.42 * rim) + mer * 0.1 * (0.2 + rim);
+  body *= (1.0 - 0.7 * drop) * (1.0 + 0.9 * sweep);
+  vec3 tintH = mix(vCol * vec3(0.45, 0.8, 1.25), vCol * vec3(0.6, 1.25, 1.3), rim);
+  vec3 c = tintH * body * flick * fade;
+  c += vCol * step(0.997, fract(vW.y * 0.7 + uTime * 0.6)) * 0.5;          // bright sweep line
+  c = c / (1.0 + max(c.r, max(c.g, c.b)) * 2.2);                           // soft knee: stacked shells never clip
+  gl_FragColor = vec4(c * 1.15, 1.0);
 #ifdef USE_FOG
   gl_FragColor.rgb *= 1.0 - sdFog() * 0.7;
 #endif
@@ -22808,7 +22860,7 @@ void main() {
     a = (0.05 + rim * 0.2 + edge * 0.22 + margin * (0.36 + 0.5 * beads) + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
       + (rib * (0.34 + 0.3 * d) * (1.0 - 0.85 * topV) + ribGlow * 0.12 * (1.0 - topV) + fine * 0.42 * mott * (1.0 - topV) + lat * 0.36 * (1.0 - topV)) * apex * wave
       + gonad * 0.34 * (1.0 - 0.5 * topK);
-    tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
+    tint = mix(vCol, vec3(0.16, 0.52, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
     a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
     a *= 1.0 - 0.85 * topV;   // S3R4/A
@@ -22847,7 +22899,8 @@ void main() {
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
   vec3 jc = tint * a * flick * vFog * 0.95 * (1.0 - 0.82 * smoothstep(0.18, 0.6, vV.y)) * mix(1.0, 0.74, smoothstep(40.0, 110.0, vDist));   // merge: + detailer p7 less gain far away (stays electric blue)   // S3R4/A: arms / tentacles dim from above too   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
-  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
+  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0), 1.0);   // detailer p9: knee 1.15 -> 2.0: front + back bell + arms stacked to pale cyan-white in wides; each layer now caps at half, the stack stays the reel's electric blue
+  //   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip   // merge p9: kept p7 far-gain mix and p9 knee 2.0
 }`,
       });
       // r4/A: medusa glow volume: soft camera-facing sprite that fades out when the camera comes close
@@ -23027,8 +23080,8 @@ void main() {
           const gm = new THREE.InstancedMesh(haloGeo.clone(), jellyGlowMat, spots.length * 2); gm.name = 'reelJellyGlow'; gm.renderOrder = 15; gm.userData.reelKeep = true;
           const gb = new Float32Array(spots.length * 2);
           spots.forEach((s, i) => { const k = 14 + 4 * i;
-            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.04, 0.24, 0.8));
-            _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); gm.setMatrixAt(i * 2 + 1, _m); gm.setColorAt(i * 2 + 1, col.setRGB(0.02, 0.16, 0.4));
+            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.035, 0.2, 0.78));   /* detailer p9: deeper reel blue, the halo washed the bell pale cyan in wides */
+            _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); gm.setMatrixAt(i * 2 + 1, _m); gm.setColorAt(i * 2 + 1, col.setRGB(0.015, 0.1, 0.42));
             gb[i * 2] = 0; gb[i * 2 + 1] = 0; });
           gm.geometry.setAttribute('aBob', new THREE.InstancedBufferAttribute(gb, 1));
           add(gm, 2200);
