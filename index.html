@@ -23743,11 +23743,16 @@ void main() {
         // the first six sit deep in the north canyons and no wide saw a large lit element (reel full-01: 2-3 big screens)
         {
           const WC = [[250, 175, 250], [-220, 140, 220], [-140, 120, 114]];
+          // occluders: the generator's boxes plus the reel towers and the block infill (they are not city children)
+          const OCC = B.slice(), RBo = window.__cityReelB, BBo = window.__cityBlocksB;
+          for (const t of ((RBo && RBo.towersList) || [])) OCC.push({ x: t.x, z: t.z, w: t.w, d: t.d, top: t.top });
+          for (const t of ((BBo && BBo.infill) || [])) OCC.push({ x: t.x, z: t.z, w: t.w, d: t.d, top: t.top });
+          api._occN = OCC.length;
           const sees = (f, y, c) => {
             const ox = f.fx + f.n[0], oz = f.fz + f.n[1], dx = c[0] - ox, dz = c[2] - oz, l = Math.hypot(dx, dz) || 1;
             if ((dx * f.n[0] + dz * f.n[1]) / l < 0.3) return false;
-            for (const o of B) {
-              if (o === f.b || o.top < y + 2) continue;
+            for (const o of OCC) {
+              if (o === f.b || o.top < y + 2 || (Math.abs(o.x - f.b.x) < 0.5 && Math.abs(o.z - f.b.z) < 0.5)) continue;
               let t0 = 0, t1 = 1;
               for (const [p, d, c0, hf] of [[ox, dx, o.x, o.w / 2], [oz, dz, o.z, o.d / 2]]) {
                 if (Math.abs(d) < 1e-6) { if (Math.abs(p - c0) > hf) { t0 = 2; break; } continue; }
@@ -23764,7 +23769,21 @@ void main() {
             const w = Math.min(f.fw - 0.8, 26), h = Math.min(w * (ex.length % 2 ? 1.7 : 0.62), f.b.h * 0.35), y = f.b.top - h / 2 - 5 - 10 * hs(f.fx, f.fz + 3);
             if (y - h / 2 < 30) continue;
             let v = 0; for (const c of WC) if (sees(f, y, c)) v++;
-            if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + f.b.h / 200 });
+            if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + y / 60 });
+          }
+          // the colossal reel towers (plain boxes standing on a generator block, base t.y .. t.top): their upper faces
+          // clear the skyline, so a screen there is what the wides actually see
+          for (const t of ((RBo && RBo.towersList) || [])) {
+            if (t.cyl || t.top - t.y < 40 || (mono && Math.hypot(t.x - mono.x, t.z - mono.z) < 40)) continue;
+            for (let k = 0; k < 4; k++) {
+              const n = NRM[k], fw = n[0] ? t.d : t.w, off = n[0] ? t.w / 2 : t.d / 2;
+              if (fw < 11) continue;
+              const f = { b: { x: t.x, z: t.z, top: t.top, h: t.top - t.y }, n, fw, fx: t.x + n[0] * off, fz: t.z + n[1] * off, clr: 45, vis: 1, reel: true };
+              const w = Math.min(fw - 1, 30), h = Math.min(w * (hs(f.fx, f.fz) < 0.45 ? 1.6 : 0.62), (t.top - t.y) * 0.4);
+              const y = Math.max(t.y + h / 2 + 3, t.top - h / 2 - 6 - 18 * hs(f.fz, f.fx + 1));
+              let v = 0; for (const c of WC) if (sees(f, y, c)) v++;
+              if (v) ex.push({ f, w, h, y, v, sc: v * 2 + w / 20 + y / 60 + 1 });
+            }
           }
           ex.sort((a, c) => c.sc - a.sc);
           let nx = 0;
@@ -23903,6 +23922,7 @@ void main() {
       // sign batches are built by several modules at different times: the pass re-runs (it marks what it has seen)
       const later = () => { for (const ms of [2500, 6000]) setTimeout(() => { try { signPass(); } catch (e) {} }, ms); };
       setTimeout(buildAll, 900); later();
+      setTimeout(() => { const RBo = window.__cityReelB, BBo = window.__cityBlocksB, n = ((RBo && RBo.towersList) || []).length + ((BBo && BBo.infill) || []).length; if (n && api._occN !== undefined && api._occN < n + 10) { try { build(); } catch (e) { console.warn('[s3HeroLights]', e); } } }, 4200);   // S3R4/A: the line-of-sight screens need the late towers as occluders
       const gb = document.getElementById('generate-btn');
       if (gb) gb.addEventListener('click', () => { setTimeout(buildAll, 1200); later(); });
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => { uTime.value = t; if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
