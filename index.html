@@ -6117,7 +6117,7 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
 { vec3 vkV = normalize(vViewPosition); float vkF = pow(1.0 - clamp(dot(normal, vkV), 0.0, 1.0), 3.0);
   vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
   float vkLit = step(vVg, 0.5) + step(6.5, vVg);
-  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.10 + 0.5 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
+  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.15 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
   totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.05 + 0.25 * vkF, 0.3 + 0.5 * vkF, vkZ.x);
   totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.35;
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
@@ -6636,7 +6636,7 @@ float adLED(vec2 uv, float asp, float n){
             float soft = face * face;
             float t = vF.y; vec3 c;
             if (vF.x < 0.5) { float fl = 0.8 + 0.2 * sin(uTime * 43.0 + t * 20.0) * sin(uTime * 17.0);
-              c = mix(vec3(1.0, 0.32, 0.08), vec3(1.0, 0.75, 0.5), pow(1.0 - t, 4.0)) * pow(1.0 - t, 2.2) * (0.35 + 0.9 * soft) * fl * 0.9; }
+              c = mix(vec3(1.0, 0.32, 0.08), vec3(1.0, 0.75, 0.5), pow(1.0 - t, 4.0)) * pow(1.0 - t, 2.2) * (0.1 + 0.9 * soft * soft) * fl * 0.9 * smoothstep(0.0, 0.08, t); }
             else c = vec3(0.62, 0.78, 1.0) * pow(1.0 - t, 2.0) * smoothstep(0.0, 0.05, t) * soft * 0.10;
             c *= (1.0 - smoothstep(170.0, 270.0, vD)) * smoothstep(2.0, 7.0, vD) * mix(1.0, 0.3, entFog());
             gl_FragColor = vec4(c, 1.0);
@@ -6659,7 +6659,7 @@ float adLED(vec2 uv, float asp, float n){
           void main(){
             vec2 d = (vUv - 0.5) * 2.0;
             float r = length(d * vec2(1.0, 1.0));
-            float a = exp(-r * r * 3.5) * 0.5;   // detailer p6: was 1.1; the pad read as a glowing slab under the hull
+            float a = exp(-r * r * 3.5) * 0.32;   // detailer p6: was 1.1; the pad read as a glowing slab under the hull
             gl_FragColor = vec4(vCol * a * mix(1.0, 0.3, entFog()), 1.0);
           }`,
       });
@@ -6846,6 +6846,7 @@ float adLED(vec2 uv, float asp, float n){
         carMesh = new THREE.InstancedMesh(carGeo, carMat, cars.length); carMesh.name = 'entSpinners';
         cars.forEach((c, i) => carMesh.setColorAt(i, c.col));   // detailer p4: flank line + under-glow panel take the car's colour
         underMesh = new THREE.InstancedMesh(underGeo, underMat, cars.length);
+        carMesh.frustumCulled = false; underMesh.frustumCulled = false;   // detailer p6: the bounds were those of the first frame, so a car on the far side of its loop vanished (lamps and trails flew on without a hull)
         fxMesh = new THREE.InstancedMesh(fxGeo, fxMat, cars.length); fxMesh.name = 'entSpinnerFx'; fxMesh.instanceMatrix = carMesh.instanceMatrix; fxMesh.frustumCulled = false; fxMesh.renderOrder = 6;
         { const V = carGeo.attributes.aVar.array, AC = [null, PAL.amber, PAL.cool, PAL.amber, null];   // under-glow pad matches the variant's accent
           cars.forEach((c, i) => { const a = AC[V[i % 64]]; if (a) c.col = a.clone(); carMesh.setColorAt(i, c.col); }); }
@@ -7068,8 +7069,8 @@ float adLED(vec2 uv, float asp, float n){
           underMesh.setMatrixAt(i, _m);
           // lights: 2 head, 2 tail, under-halo, nav blink, roof strobe
           let v;
-          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 1.25, null);   // detailer p4: lamps sit on the new nose / tail bar
-          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 1.25, null);
+          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 0.85, null);   // detailer p4: lamps sit on the new nose / tail bar
+          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 0.85, null);
           v = loc(0.4, 0.17, -2.4); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.1, null);
           v = loc(-0.4, 0.17, -2.4); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.1, null);
           v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 3.0, null);   // detailer p6: was 7.0, the halo turned a distant car into a ball
@@ -21728,7 +21729,7 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
           const r = (t < 0.9 ? Math.pow(Math.sin(a), 0.78) : 1.0 - 0.09 * Math.pow((t - 0.9) / 0.1, 1.5)) + lip;
           const y = t < 0.9 ? 0.92 * Math.pow(Math.cos(a), 1.2) : -0.15 * (t - 0.9) / 0.1;   // detailer p6: taller dome (0.76), the reel's bell is a high mushroom cap
           bellP.push([r, y]); }
-        lathe(bellP, 64, 0, 0.022);
+        lathe(bellP, 96, 0, 0.022);   // detailer p6: 96 segments (6 per scallop; 4 showed as facets on the margin at close range)
         const ribbon = (cx, cz, ang, len, wid, seg, part, ph, ruffle) => {
           for (let pl = 0; pl < 2; pl++) {
             const ox = pl ? -Math.sin(ang) : Math.cos(ang), oz = pl ? Math.cos(ang) : Math.sin(ang);
@@ -21850,7 +21851,8 @@ void main() {
       + gonad * 0.34 * (1.0 - 0.5 * topK);
     tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
-    a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
+    a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
+    a *= 1.0 - 0.4 * topK;                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
     float run = 0.5 + 0.7 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
@@ -21867,7 +21869,7 @@ void main() {
     // detailer p6: the four arms stacked into a white smear; the membrane is now thin (it only shows where the
     // helix turns edge-on, via fresnel), the ragged edge and the mid vein carry the light
     float thin = 0.35 + 0.65 * fr;
-    a = 1.5 * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.035 + 0.07 * folds) * thin + frill * 0.36 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
+    a = 1.5 * mix(1.0, 0.4, max(smoothstep(0.002, 0.008, fwidth(t)), smoothstep(0.5, 0.95, abs(vV.y)))) * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.06 + 0.11 * folds) * thin + frill * 0.36 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
     tint = mix(vCol, vec3(0.2, 0.62, 1.5), frill * 0.6 + vein * 0.3);
     tint = mix(tint, vec3(0.85, 0.45, 1.3), clamp(vein * 0.5 + frill * 0.12, 0.0, 1.0) * (1.0 - t));
   }
