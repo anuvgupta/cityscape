@@ -22445,7 +22445,7 @@ void main(){
         if (frame++ % 20) return;
         const tr = window.__cityTrafficRiver, tm = window.__cityTerraceMarket;
         if (!tr || !tr.runs || !tr.runs.length || !tm || !tm.kit) return;
-        const k = tr.runs.map((r) => r.ax + r.c.toFixed(1) + (r.hero ? 'h' : '')).join(',') + '|' + cityGroup.children.length;
+        const ch = cityGroup.children, k = tr.runs.map((r) => r.ax + r.c.toFixed(1) + (r.hero ? 'h' : '')).join(',') + '|' + ch.length + (ch.length ? ch[0].uuid + ch[ch.length - 1].uuid : '');
         if (k === key) return;
         key = k;
         try { rebuild(); } catch (e) { console.warn('[parkLife]', e); clear(); }
