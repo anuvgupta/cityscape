@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.79)
+## Current State (v0.80)
+
+Detail pass p7 (slum and water) merged; its code landed in the v0.79 merge commit, this entry documents it:
+- Canal barges are drawn for the first time (own scene group `p7Boats`; the `streetR2` root stays LOD-culled, so the r2 canyon cars under it remain hidden). Lofted working barge (about 2,200 tris) with wheelhouse, nav lights, tarp canopy, cargo, fenders, vertex-colour albedo and baked lantern spill; gentle roll and pitch. 4 moving barges kept to the in-city reach, 5 moored at the new jetties. `window.__cityBoatPos(moored)` framing helper.
+- Footbridges built out: deck on girders, twin arch ribs with spandrel posts, piers and footings, post-and-rail parapets with the dim S3R4/B LED line now under the handrail (halos 0.7), corner lamp standards and stair flights. `__cityscapeEnv.bridges`.
+- Embankments: quay guard rail (breaks at bridge landings), bollards, ladders, outfall pipes, pontoon jetties with cleats and lamps (`__cityscapeEnv.jetties`). Position-hashed, no RNG draws.
+- Slum shacks: doors, awnings with bulbs, downpipes, ladders, TV masts with beacons, header tanks, tarp planks (instanced `p7SlumKit`, LOD cull 170 m). Toxic drums use a lathe profile with shaded hoops and rust.
+- Bio-vats: guard rods, brass hoops, bolted flange, handwheel lid, gauge box and riser pipe.
+
+## Previous State (v0.79)
 
 Season 3 round 4 fixers merged (wides + close scenes):
 - Look-down fog and grade: rays plunging from height lose ambient, light-atlas and glow in-scatter; deeper toe when the camera looks down from above ~45 m (straight-down frame now near the reel's full-03 levels). Violet removed from main-city fog and mist aloft; look-down light bars, end-on searchlight shafts and beam cards damped; aerial depth of field keeps near roofs crisp.
