@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.72)
+## Current State (v0.73)
+
+Season 3 round 2 fixers: terrace market rebuilt, lit park and street life, low-rise infill towers, skybridges, tower shader and slum roofs.
+
+- Terrace market (window.__cityTerraceMarket): moved under the viaduct clear of plaza trusses; instanced walking/sitting people with clothing, hair and gait variants; human-scale chairs and tables (no blank grey boards); glyph-atlas sign boxes with invented shop words; shelf walls with bottles; upper gallery, cabled canopy with lanterns, planters, palms and a dark wet floor with amber/red smears. Shots aisle, reel (9:16), stall, crowd, high, top.
+- Park and street life (window.__cityParkLife): 38 x 26 m lit garden deck near the look-down focus with trees, lamp pools, benches and people; street clutter (shopfronts, vending, condensers, umbrellas). Shots parkLookdown, parkWalk.
+- Low-rise infill (window.__cityBlocksB): 341 of 485 low blocks continue up as set-back towers in the reel tower skin, kept clear of decks, bridges, signs, cables and shot sightlines; seeded layout unchanged. 90 skybridges with window strips, sign bars and parapet pinpoints; 18 drum crowns.
+- Reel tower shader: tighter lit window pockets, occasional lit floors, finer window module, teal street wash; detailed roofs (parapet, plant boxes, ducts, LED dashes).
+- Facade rim light (wet roof sheen, cyan parapet line, street-glow fresnel); about half the slum tarps become pitched corrugated roofs with eave bulbs. Wide-8 balcony camera no longer sits inside a tower.
+
+## Previous State (v0.72)
 
 Model detail pass: magenta pocket scene (figure, ledge, glass rail). Still one draw call for the figure; nothing outside the hidden magenta root changes.
 
