@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.75)
+## Current State (v0.76)
+
+Season 3 round 3 fixers merged (grade, light-shaped fog, depth of field, rain on glass, interior kits):
+- Grade: the four stacked composite grade stages are one stage. Warm hues skip the desaturation and cyan tint, so the amber avenue reads amber. Deeper toe, less cobalt in deep shadows, half the blue floor. Tunable through uGr.
+- Fog: a world-space light atlas (4 height slices, about 4,300 sources) is sampled in the mist march, so haze glows around signs and the jellyfish (which are also dynamic point sources). Ambient in-scatter is cut 40%, density pools low with a slow drifting bank octave, and the air is clear within about 80 m of the camera. Near towers stay black and crisp. Mist upsample is 9 taps.
+- Depth of field: depth-driven disc blur with thin-lens falloff and autofocus on the frame centre (12 taps high, 20 ultra, off on medium/low, ?dof=0). Shots can carry focus / aperture.
+- Rain on glass: window-pane mode (setGlass in (1, 2]) with sized drops, beaded trickles, rivulets, condensation blur, meniscus rims and catch-lights, masked to the glass. The reel window frame is an opaque padded frame.
+- Camera kits (__cityCamKit): 'cabin' (dashboard, boombox, green 21:34 clock), 'apartment' and 'balcony' foreground meshes, a deterministic handheld float on capture cameras, faster mist drift, and per-shot dim flags (hide rooftop holograms, dim the clock).
+- New menu shot list __cityShotsB (07-16, including 9:16 window, cabin-with-jellyfish, apartment and balcony presets).
+
+## Previous State (v0.75)
 
 Model detail pass, airships and elevated train:
 - Train cars: lofted body with tumblehome, rounded shoulders and bevelled ends; two full bogies (flanged wheels on the rails, axle boxes, springs, motor), underfloor boxes, roof AC units, conduits, a pantograph on every third car, gangway bellows and couplers.
