@@ -7509,7 +7509,7 @@ float spGN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
       // seam, rivet heads, and rust/verdigris weeping from each seam down the underside.
       const pipeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.5, roughness: 0.72 });
       pipeMat.onBeforeCompile = (sh) => {
-        rimPatch(sh, 0.7, 0.04, 0.5);
+        rimPatch(sh, 0.7, 0.11, 0.5);   // detailer p8: 0.04 -> 0.11, pipe runs were pure black tubes with their flanges and rivets lost; a cool rim draws the silhouette
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPpL;')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
@@ -7531,7 +7531,7 @@ vPpL = vec3(position.y, atan(position.z, position.x), 1.0);
   diffuseColor.rgb *= 1.0 - 0.35 * band + 0.25 * rv - 0.2 * weld;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.08, 0.04), drip * 0.55); }`);
       };
-      pipeMat.customProgramCacheKey = () => 'spPipe2';
+      pipeMat.customProgramCacheKey = () => 'spPipe3';
       const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.0, roughness: 0.8, side: THREE.DoubleSide });
       leafMat.onBeforeCompile = (sh) => {
         rimPatch(sh, 0.7, 0.07, -0.2);
@@ -7715,7 +7715,7 @@ float gRiv = gFace * step(0.74, gR) * step(gR, 0.79) * smoothstep(0.35, 0.2, len
 vec3 gBase = gAlb * mix(1.0, gTurn, gFace) * (0.78 + 0.4 * gNz) * (1.0 + gRiv * 0.6);
 gBase = mix(gBase, gBase * 0.18 + vec3(0.012, 0.01, 0.008), gGrime);
 gBase = mix(gBase, vec3(0.16, 0.36, 0.30) * (0.6 + 0.6 * gNz), gVerd);
-gBase = mix(gBase, diffuseColor.rgb * 1.5 + vec3(0.08, 0.055, 0.01), gWorn * 0.85);
+gBase = mix(gBase, diffuseColor.rgb * 1.5 + vec3(0.05, 0.045, 0.035), gWorn * 0.85);
 if (vGp > 3.5) gBase *= 0.55;
 diffuseColor.rgb = gBase;`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
@@ -7733,10 +7733,12 @@ metalnessFactor *= 1.0 - gVerd * 0.8 - gGrime * 0.3;`)
   // realism r5: worn brass tooth tips / chamfers catch the sodium street light from below and a
   // warm fresnel edge, so giant canyon gears read as cast brass, not black cut-outs
   float gNV = abs(dot(normal, gV)); float gEdge = pow(1.0 - gNV, 3.0);
-  vec3 gBr = vec3(0.95, 0.5, 0.16) * (1.0 - gGrime * 0.7) * (1.0 - gVerd * 0.8);
-  totalEmissiveRadiance += gBr * (gWorn * 0.2 + gEdge * 0.11 + 0.03 * max(dot(gWN, normalize(vec3(-0.3, -0.6, 0.5))), 0.0) + 0.012 * gFace); }`);
+  // detailer p8: the tips glowed saturated orange (toy gold teeth against the reel's blue-black). Worn metal now
+  // takes a dull bronze from below and a cool sky sheen from above, at under half the gain
+  vec3 gBr = mix(vec3(0.50, 0.36, 0.22), vec3(0.26, 0.38, 0.60), smoothstep(-0.2, 0.7, gWN.y)) * (1.0 - gGrime * 0.7) * (1.0 - gVerd * 0.8);
+  totalEmissiveRadiance += gBr * (gWorn * 0.085 + gEdge * 0.11 + 0.03 * max(dot(gWN, normalize(vec3(-0.3, -0.6, 0.5))), 0.0) + 0.012 * gFace); }`);
       };
-      gearMat.customProgramCacheKey = () => 'spGear2';
+      gearMat.customProgramCacheKey = () => 'spGear3';
 
       // Deck: wet paving on top (tiles, puddles, LED inlays, lamp pools, smeared neon
       // reflections), beam grid + light fixtures underneath, LED nosing on the sides.
@@ -8070,7 +8072,7 @@ void main() {
 
       // Steam puffs: each point loops along aDir with buoyancy + drift.
       const steamMat = new THREE.ShaderMaterial({
-        uniforms: fogU({ uPx, uColA: { value: new THREE.Color(0xb9b3d6) }, uColB: { value: new THREE.Color(0xe6a089) } }),
+        uniforms: fogU({ uPx, uColA: { value: new THREE.Color(0xa9b8d8) }, uColB: { value: new THREE.Color(0x86b4cf) } }),   // detailer p8: lilac/salmon -> cool blue-grey / cyan-grey (the reel's vapour is blue mist, never pink)
         fog: true, transparent: true, depthWrite: false,
         vertexShader: `
 uniform float uPx; uniform float uTime; attribute vec4 aSeed; attribute vec3 aDir; varying float vA; varying float vMix; varying float vRot;
@@ -8194,6 +8196,9 @@ void main() {
   ink = max(ink, hand(vUv, tm * 6.2831853, 0.78, 0.022));
   ink = max(ink, hand(vUv, tm / 12.0 * 6.2831853 + vPh * 20.0, 0.50, 0.04));
   ink = max(ink, 1.0 - smoothstep(0.06, 0.06 + px, r));
+  // detailer p8: backlit opal, not a flat lamp. Hot spot behind the arbor, falloff to a dim rim, at ~0.6 of the
+  // old level so the dial stops blooming to white (the reel keeps warm light small and low)
+  face *= 0.62 * (1.0 - 0.5 * r * r) * (0.92 + 0.08 * sin(a * 12.0));
   vec3 col = mix(face, vec3(0.035, 0.022, 0.015), ink);
   col = mix(col, vec3(0.20, 0.12, 0.05), smoothstep(0.965, 0.965 + px, r));
   gl_FragColor = vec4(col, 1.0);
@@ -10491,6 +10496,244 @@ void main() {
             }
           }
         }
+        // ========== BEGIN P8 STEAMWORKS (detailer p8: steampunk boilers + chimneys) ==========
+        // The steampunk set had pipes, gears and steam but nothing that MAKES the steam. This adds, as ONE
+        // merged mesh / one draw call (spSteamworks, culled via __cityLOD):
+        //   * roof boiler sets: riveted lathe drums with dished ends, strap bands, steam dome, safety valve,
+        //     firebox door, saddles, and a banded steel flue strapped up the facade to a rain cap;
+        //   * octagonal brick chimneys on plinths with corbelled crowns, iron straps, a caged ladder,
+        //     lightning rod and a red aircraft beacon (the reel's dark roof stacks with red pinpoints).
+        // Brick courses and plate seams / rivet rows are drawn in the fragment shader from a per-vertex
+        // (arc metres, height metres, kind) attribute, so there are no textures and no extra geometry.
+        // Dark oxidised colours + the module's cool rim patch: they read as blue-rimmed silhouettes.
+        {
+          const p8Mat = (rebuild._p8Mat = rebuild._p8Mat || (() => {
+            const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.55, roughness: 0.5 });
+            m.onBeforeCompile = (sh) => {
+              rimPatch(sh, 0.95, 0.2);
+              sh.vertexShader = sh.vertexShader
+                .replace('#include <common>', '#include <common>\nattribute vec3 aP8; varying vec3 vP8;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP8 = aP8;');
+              sh.fragmentShader = sh.fragmentShader
+                .replace('#include <common>', `#include <common>
+varying vec3 vP8;
+float p8H(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`)
+                .replace('#include <color_fragment>', `#include <color_fragment>
+{ float p8k = vP8.z;
+  float p8aa = clamp(1.0 - max(fwidth(vP8.x), fwidth(vP8.y)) * 4.0, 0.0, 1.0);   // fade the pattern out before it aliases
+  if (p8k > 0.5 && p8k < 1.5) {                       // brick: running bond, 0.46 x 0.16 m
+    vec2 q = vP8.xy / vec2(0.46, 0.16); float row = floor(q.y); q.x += 0.5 * mod(row, 2.0);
+    vec2 f = fract(q); float id = p8H(vec2(floor(q.x), row));
+    float face = smoothstep(0.0, 0.07, f.x) * smoothstep(1.0, 0.93, f.x) * smoothstep(0.0, 0.16, f.y) * smoothstep(1.0, 0.84, f.y);
+    float streak = p8H(vec2(floor(vP8.x * 3.0), 7.0));                                  // soot runs down from the crown
+    diffuseColor.rgb *= mix(0.78, (0.42 + 0.58 * face) * (0.62 + 0.76 * id), p8aa) * (0.75 + 0.35 * streak);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))) * vec3(0.8, 0.9, 1.15), 0.45);   // soot-cooled: the reel has no red masonry
+  } else if (p8k > 1.5) {                              // riveted plate: lap seam every 1.3 m, rivet row each side
+    vec2 pq = vP8.yx;                                  // ring seams along the axis
+    float fx = fract(pq.x / 1.3); float d = min(fx, 1.0 - fx) * 1.3;
+    float seam = smoothstep(0.035, 0.012, d);
+    float rv = length(vec2(d - 0.085, (fract(pq.y / 0.16) - 0.5) * 0.16));
+    float rivet = smoothstep(0.034, 0.02, rv);
+    float plate = p8H(vec2(floor(pq.x / 1.3), floor(pq.y / 1.9)));
+    float weep = smoothstep(0.45, 1.0, fx) * p8H(vec2(floor(pq.y * 5.0), floor(pq.x / 1.3)));   // rust weeping below each seam
+    diffuseColor.rgb *= mix(1.0, (0.8 + 0.4 * plate) * (1.0 - 0.55 * seam) * (1.0 + 1.1 * rivet), p8aa);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.07, 0.04), 0.35 * weep * p8aa);
+  } }`)
+                .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vP8.z > 0.5 && vP8.z < 1.5) roughnessFactor = 0.92;')
+                .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (vP8.z > 0.5 && vP8.z < 1.5) metalnessFactor = 0.0;');
+            };
+            m.customProgramCacheKey = () => 'spP8Steamworks1';
+            return m;
+          })());
+          // deterministic local RNG: must not advance the module's seed stream (everything after this
+          // block keeps its layout)
+          let p8s = 0x9e3779b1;
+          const pr = () => { p8s ^= p8s << 13; p8s ^= p8s >>> 17; p8s ^= p8s << 5; return ((p8s >>> 0) % 100000) / 100000; };
+          const prr = (a, b) => a + (b - a) * pr();
+          const parts = [];
+          const _pm = new THREE.Matrix4(), _pc = new THREE.Color();
+          let KM = new THREE.Matrix4();                                  // current kit -> world
+          // tag(geo, R, kind): aP8 = (arc metres, height metres, kind) from the primitive's own uv/y
+          const add = (geo, color, kind, R, m) => {
+            const g = geo.index ? geo.toNonIndexed() : geo;
+            const n = g.attributes.position.count, a = new Float32Array(n * 3), uv = g.attributes.uv, P = g.attributes.position, N = g.attributes.normal;
+            for (let i = 0; i < n; i++) {
+              const cap = kind && Math.abs(N.getY(i)) > 0.97;
+              a[i * 3] = uv.getX(i) * 6.2832 * (R || 1); a[i * 3 + 1] = P.getY(i); a[i * 3 + 2] = cap ? 0 : (kind || 0);
+            }
+            g.setAttribute('aP8', new THREE.BufferAttribute(a, 3));
+            if (m) g.applyMatrix4(m);
+            g.applyMatrix4(KM);
+            parts.push({ g, color });
+          };
+          const T = (x, y, z, rx, ry, rz) => _pm.makeRotationFromEuler(_e.set(rx || 0, ry || 0, rz || 0, 'YXZ')).setPosition(x, y, z).clone();
+          const cyl = (rt, rb, h, seg, color, kind, m, open) => add(new THREE.CylinderGeometry(rt, rb, h, seg, 1, !!open), color, kind, (rt + rb) / 2, m);
+          const bx = (sx, sy, sz, color, m) => add(new THREE.BoxGeometry(sx, sy, sz), color, 0, 1, m);
+          const rod = (ax, ay, az, bx2, by, bz, r, color, seg) => {
+            _d.set(bx2 - ax, by - ay, bz - az); const len = _d.length(); if (len < 1e-3) return;
+            _q.setFromUnitVectors(Y_AXIS, _d.multiplyScalar(1 / len));
+            add(new THREE.CylinderGeometry(r, r, len, seg || 7, 1, true), color, 0, r, new THREE.Matrix4().compose(new THREE.Vector3((ax + bx2) / 2, (ay + by) / 2, (az + bz) / 2), _q, new THREE.Vector3(1, 1, 1)));
+          };
+          const IRON = 0x343943, IRONDK = 0x1e2128, SOOT = 0x0e0f13, BRICK = 0x3c2622, BRICKDK = 0x2a1b19, STONE = 0x44424c, COP = 0x40302a, VERD = 0x2f6a5e, BRASS = 0x6e5430;
+          const kitAt = (x, y, z, ax, az) => { KM = new THREE.Matrix4().makeBasis(new THREE.Vector3(az, 0, -ax), Y_AXIS, new THREE.Vector3(ax, 0, az)).setPosition(x, y, z); };
+          const wpt = (lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(KM);
+          // horizontal fire-tube drum along local x, centred (cx, cy, cz)
+          const drum = (cx, cy, cz, r, L, shell) => {
+            const pf = [], hl = L / 2;
+            for (let i = 0; i <= 3; i++) { const a = i / 3 * Math.PI / 2; pf.push(new THREE.Vector2(Math.sin(a) * r, -hl - 0.32 * r + (1 - Math.cos(a)) * 0.32 * r)); }   // dished end
+            pf.push(new THREE.Vector2(r, hl));
+            for (let i = 2; i >= 0; i--) { const a = i / 3 * Math.PI / 2; pf.push(new THREE.Vector2(Math.sin(a) * r, hl + 0.32 * r - (1 - Math.cos(a)) * 0.32 * r)); }
+            const M = T(cx, cy, cz, 0, 0, -Math.PI / 2);
+            add(new THREE.LatheGeometry(pf, 14), shell, 2, r, M);
+            for (let i = 0; i < 4; i++) cyl(r + 0.045, r + 0.045, 0.16, 14, IRONDK, 0, T(cx - hl + 0.35 + i * (L - 0.7) / 3, cy, cz, 0, 0, -Math.PI / 2), true);          // strap bands
+            for (const e of [-1, 1]) {                                                                                                                            // saddles
+              bx(0.34, cy - r * 0.35, r * 1.7, STONE, T(cx + e * hl * 0.62, (cy - r * 0.35) / 2, cz));
+              bx(0.5, 0.12, r * 1.95, IRONDK, T(cx + e * hl * 0.62, 0.06, cz));
+            }
+            // steam dome + safety valve + whistle
+            cyl(r * 0.36, r * 0.4, r * 0.55, 12, COP, 2, T(cx - hl * 0.25, cy + r + r * 0.2, cz), true);
+            add(new THREE.SphereGeometry(r * 0.36, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), COP, 0, 1, T(cx - hl * 0.25, cy + r + r * 0.47, cz));
+            cyl(r * 0.43, r * 0.43, 0.07, 12, BRASS, 0, T(cx - hl * 0.25, cy + r + r * 0.47, cz));
+            cyl(0.07, 0.09, 0.55, 6, BRASS, 0, T(cx + hl * 0.3, cy + r + 0.2, cz));
+            cyl(0.13, 0.07, 0.16, 6, BRASS, 0, T(cx + hl * 0.3, cy + r + 0.52, cz));
+            // firebox front: door ring, two fire doors, hinge bar, ash pan, water gauge
+            const fxp = cx + hl + 0.32 * r;
+            cyl(r * 0.62, r * 0.62, 0.1, 14, IRONDK, 0, T(fxp - 0.02, cy - r * 0.1, cz, 0, 0, -Math.PI / 2));
+            for (const e of [-1, 1]) bx(0.07, r * 0.5, r * 0.36, SOOT, T(fxp + 0.05, cy - r * 0.18, cz + e * r * 0.2));
+            bx(0.05, 0.05, r * 0.9, BRASS, T(fxp + 0.09, cy + r * 0.12, cz));
+            bx(0.5, 0.18, r * 1.1, IRONDK, T(fxp + 0.1, cy - r * 0.78, cz));
+            rod(fxp + 0.02, cy + r * 0.2, cz + r * 0.52, fxp + 0.02, cy + r * 0.75, cz + r * 0.52, 0.035, BRASS, 5);
+            return { domeX: cx - hl * 0.25, domeY: cy + r + r * 0.83, valveX: cx + hl * 0.3, fx: fxp };
+          };
+          // steel flue from y0 to y1 at local (x, z): rolled sections, bands, crown ring, rain cap
+          const flue = (x, z, y0, y1, r) => {
+            const h = y1 - y0;
+            cyl(r * 0.86, r, h, 10, IRON, 2, T(x, y0 + h / 2, z), true);
+            for (let y = y0 + 1.2; y < y1 - 0.5; y += 2.6) { const rr2 = r * (1 - 0.14 * (y - y0) / h) + 0.04; cyl(rr2, rr2, 0.14, 10, IRONDK, 0, T(x, y, z), true); }
+            cyl(r * 1.08, r * 0.9, 0.3, 10, IRONDK, 0, T(x, y1 - 0.1, z), true);
+            cyl(r * 0.8, r * 0.8, 0.04, 10, SOOT, 0, T(x, y1 - 0.3, z));                       // dark throat
+            for (let k = 0; k < 3; k++) { const a = k * 2.094 + 0.4; rod(x + Math.cos(a) * r * 0.9, y1, z + Math.sin(a) * r * 0.9, x + Math.cos(a) * r * 0.9, y1 + 0.5, z + Math.sin(a) * r * 0.9, 0.035, IRONDK, 5); }
+            add(new THREE.ConeGeometry(r * 1.45, r * 0.6, 10, 1, true), IRONDK, 0, 1, T(x, y1 + 0.5 + r * 0.3, z));
+          };
+          let nBoiler = 0, nStack = 0; const sites = [];
+          // real roof occupancy: setback tiers / pyramid caps stand on the base box, so a kit only goes
+          // where nothing rises above the roof slab it sits on
+          const crowns = [];
+          { let sc = root; while (sc.parent) sc = sc.parent;
+            sc.traverse((o) => { if (!o.isInstancedMesh || !/^bld(Tiers|Pyramids)$/.test(o.name) || !o.parent || o.parent.name !== 'bldDecorGroup') return;
+              const e = o.instanceMatrix.array;
+              for (let i = 0; i < o.count; i++) { const k = i * 16; crowns.push({ x: e[k + 12], z: e[k + 14], hw: Math.abs(e[k]) / 2 + Math.abs(e[k + 8]) / 2, hd: Math.abs(e[k + 10]) / 2 + Math.abs(e[k + 2]) / 2, top: e[k + 13] + Math.abs(e[k + 5]) / 2 }); } }); }
+          const crownAt = (x, z, pad, y) => { for (const c of crowns) if (c.top > y + 0.3 && Math.abs(x - c.x) < c.hw + pad && Math.abs(z - c.z) < c.hd + pad) return true; return false; };
+          const NB = 18, NS = 12;
+          const cand = live.filter((b) => b.h > 20 && b.h < 175 && Math.min(b.hw, b.hd) >= 2.7 && Math.hypot(b.x - siteW.x, b.z - siteW.z) < 280)
+            .map((b) => ({ b, k: pr() })).sort((a, b2) => a.k - b2.k).map((o) => o.b);
+          for (const b of cand) {
+            if (nBoiler >= NB && nStack >= NS) break;
+            const [ax, az] = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(pr() * 4)];
+            const fw = (ax ? b.hd : b.hw), fo = (ax ? b.hw : b.hd), u = prr(-0.5, 0.5) * Math.max(0, fw - 3.2);
+            const ex = b.x + ax * fo + (az ? u : 0), ez = b.z + az * fo + (ax ? u : 0);      // roof-edge point on that face
+            if (occupiedW(ex + ax * 1.4, ez + az * 1.4, 0.6, b.h - 14)) continue;             // flue would run inside a neighbour
+            const roof = b.h;
+            if (crownAt(ex - ax * 1.9, ez - az * 1.9, 1.6, roof) || occupiedW(ex - ax * 1.9, ez - az * 1.9, 0.2, roof + 0.5)) continue;
+            if (nBoiler < NB && fw >= 3.1 && fo >= 2.9 && (pr() < 0.62 || nStack >= NS)) {
+              // ── roof boiler set + facade flue ──
+              kitAt(ex, roof, ez, ax, az);
+              const r = Math.min(prr(0.9, 1.2), fo * 0.36), L = Math.min(prr(4.2, 5.8), fw * 2 - 2.2), shell = pr() < 0.3 ? 0x24423c : (pr() < 0.5 ? COP : IRON);
+              const d = drum(0, r + 0.5, -(r + 1.1), r, L, shell);
+              const two = fo > 5.2 && pr() < 0.6;
+              if (two) drum(prr(-0.4, 0.4), r * 0.8 + 0.45, -(r * 2 + 1.1 + r * 0.8 + 0.5), r * 0.8, L * 0.85, IRON);
+              bx(L + 2.4, 0.14, (two ? r * 3.6 : r * 2) + 2.4, IRONDK, T(0, 0.07, -(two ? r * 1.8 : r) - 1.1));   // chequer-plate plinth
+              const fr = prr(0.42, 0.56), fz = fr + 0.28, drop = Math.min(roof - 6, prr(6, 15)), top = roof + prr(8, 17);
+              flue(d.domeX, fz, -drop, top, fr);
+              // flue foot: elbow + thimble into the wall, standoff brackets, breeching from the steam dome
+              add(new THREE.SphereGeometry(fr * 1.05, 8, 6), IRON, 0, 1, T(d.domeX, -drop, fz));
+              rod(d.domeX, -drop, fz, d.domeX, -drop, -0.1, fr * 0.9, IRON, 10);
+              cyl(fr * 1.3, fr * 1.3, 0.1, 12, IRONDK, 0, T(d.domeX, -drop, 0.05, Math.PI / 2, 0, 0));
+              for (let y = -drop + 2.2; y < top - 1; y += 3.6) if (y < -0.3) { bx(0.1, 0.1, fz, IRONDK, T(d.domeX - fr * 0.7, y, fz / 2)); bx(0.1, 0.1, fz, IRONDK, T(d.domeX + fr * 0.7, y, fz / 2)); bx(fr * 2.5, 0.12, 0.08, IRONDK, T(d.domeX, y, fz + fr * 0.2)); }
+              for (const e of [-1, 1]) rod(d.domeX, top * 0.62, fz, d.domeX + e * 2.6, 0.2, -0.6, 0.02, IRONDK, 4);   // guy wires down to the parapet
+              const by = d.domeY + 0.9;
+              rod(d.domeX, d.domeY - 0.1, -(r + 1.1), d.domeX, by, -(r + 1.1), 0.16, COP, 8);
+              add(new THREE.SphereGeometry(0.21, 8, 6), COP, 0, 1, T(d.domeX, by, -(r + 1.1)));
+              rod(d.domeX, by, -(r + 1.1), d.domeX, by, fz, 0.16, COP, 8);
+              cyl(0.24, 0.24, 0.07, 8, BRASS, 0, T(d.domeX, by, -0.35, Math.PI / 2, 0, 0));
+              // feed pipe + handwheel valve along the plinth edge
+              rod(-L / 2 - 0.8, 0.3, -0.5, L / 2 + 0.8, 0.3, -0.5, 0.08, VERD, 6);
+              rod(d.valveX, 0.3, -0.5, d.valveX, 0.3, -(r + 1.1) + r * 0.95, 0.06, VERD, 6);
+              add(new THREE.TorusGeometry(0.2, 0.03, 5, 12), 0x4a1c18, 0, 1, T(d.valveX + 0.6, 0.62, -0.5, Math.PI / 2, 0, 0));
+              rod(d.valveX + 0.6, 0.3, -0.5, d.valveX + 0.6, 0.62, -0.5, 0.03, BRASS, 5);
+              // roof conduits: thin pipe runs fanning from the plinth across the slab, with saddle clips
+              { const deep = Math.min(fo * 2 - 0.5, 9), z0 = -(two ? r * 3.6 : r * 2) - 2.3;
+                if (deep + z0 > 0.8) for (let k = 0; k < 5; k++) { const x0 = -L / 2 + (k + 0.5) * L / 5, x1 = Math.max(-fw - u + 0.4, Math.min(fw - u - 0.4, x0 + (k - 2) * 0.9));
+                  rod(x0, 0.09, z0, x1, 0.09, -deep, 0.045 + 0.015 * (k % 2), k % 2 ? VERD : IRON, 5);
+                  bx(0.22, 0.1, 0.08, IRONDK, T((x0 + x1) / 2, 0.1, (z0 - deep) / 2)); } }
+              // a row of three capped vent stubs off the back end (the reel's roof-edge stack silhouettes)
+              for (let k = 0; k < 3; k++) { const vz = -(r + 1.1) + (k - 1) * Math.min(0.95, r * 0.85), vh = 1.5 + 0.35 * ((k * 7) % 3);
+                cyl(0.2, 0.23, vh, 8, IRON, 2, T(-L / 2 - 0.8, 0.14 + vh / 2, vz), true);
+                cyl(0.27, 0.27, 0.08, 8, IRONDK, 0, T(-L / 2 - 0.8, 0.14 + vh * 0.55, vz), true);
+                add(new THREE.ConeGeometry(0.33, 0.2, 8, 1, true), IRONDK, 0, 1, T(-L / 2 - 0.8, 0.3 + vh, vz)); }
+              // light + steam: a low ember glow at the fire doors, steam off the safety valve, smoke off the flue
+              const f = wpt(d.fx + 0.25, r * 0.85 + 0.5, -(r + 1.1)); glow(f.x, f.y, f.z, 0xff7a2a, 1.1);
+              const v = wpt(d.valveX, r * 2 + 1.3, -(r + 1.1)); vent(v.x, v.y, v.z, ax * 0.2, 1, az * 0.2, 1.3, 5);
+              const tp = wpt(d.domeX, top + 0.9, fz); vent(tp.x, tp.y, tp.z, 0.25, 1, 0.1, 2.6 + fr * 3, 14 + fr * 10);
+              if (pr() < 0.45) { const bp = wpt(d.domeX, top + 0.5 + fr * 0.75, fz); glow(bp.x, bp.y, bp.z, COL.red, -1.5); }
+              sites.push({ t: 'boiler', x: ex, y: roof, z: ez, ax, az, top }); nBoiler++;
+            } else if (nStack < NS) {
+              // ── brick chimney on a plinth, set in from the roof edge ──
+              const R0 = Math.min(prr(1.1, 1.5), Math.min(fw, fo) * 0.4), R1 = R0 * 0.68, H = prr(12, 22), inset = R0 * 1.3 + 0.35;
+              kitAt(ex - ax * inset, roof, ez - az * inset, ax, az);
+              bx(R0 * 2.5, 1.5, R0 * 2.5, STONE, T(0, 0.75, 0));
+              bx(R0 * 2.7, 0.22, R0 * 2.7, 0x24222a, T(0, 1.6, 0));
+              add(new THREE.CylinderGeometry(R1, R0, H, 8, 1, true), BRICK, 1, (R0 + R1) / 2, T(0, 1.7 + H / 2, 0));
+              const top = 1.7 + H;
+              // corbelled crown: three stepped courses, stone cap ring, dark throat
+              cyl(R1 * 1.1, R1 * 1.02, 0.4, 8, BRICKDK, 1, T(0, top - 1.0, 0), true);
+              cyl(R1 * 1.2, R1 * 1.1, 0.4, 8, BRICK, 1, T(0, top - 0.6, 0), true);
+              cyl(R1 * 1.26, R1 * 1.26, 0.34, 8, STONE, 0, T(0, top - 0.2, 0));
+              cyl(R1 * 0.8, R1 * 0.8, 0.04, 8, SOOT, 0, T(0, top - 0.01, 0));
+              for (let y = 4.5; y < top - 2; y += 4.2) { const rr2 = R0 + (R1 - R0) * (y - 1.7) / H + 0.03; cyl(rr2, rr2 + 0.012, 0.16, 8, IRONDK, 0, T(0, y, 0), true); }   // iron straps
+              // caged ladder up the outward face (leans with the batter)
+              const lz0 = R0 * 0.94 + 0.16, lz1 = R1 * 0.94 + 0.16;
+              for (const e of [-1, 1]) rod(e * 0.22, 1.7, lz0, e * 0.22, top + 0.9, lz1, 0.025, IRONDK, 4);
+              for (let y = 2.1; y < top + 0.8; y += 0.6) { const zz = lz0 + (lz1 - lz0) * (y - 1.7) / (H + 0.9); bx(0.44, 0.03, 0.03, IRONDK, T(0, y, zz)); }
+              for (let y = 5; y < top; y += 1.8) { const zz = lz0 + (lz1 - lz0) * (y - 1.7) / (H + 0.9); add(new THREE.TorusGeometry(0.36, 0.018, 3, 7, Math.PI), IRONDK, 0, 1, T(0, y, zz, Math.PI / 2, 0, 0)); }
+              rod(0, 5, lz0 + 0.36, 0, top, lz1 + 0.36, 0.016, IRONDK, 4); for (const e of [-1, 1]) rod(e * 0.3, 5, lz0 + 0.2, e * 0.3, top, lz1 + 0.2, 0.016, IRONDK, 4);
+              // lightning rod with earth strap, beacon bracket
+              rod(R1 * 0.95, top - 0.3, 0, R1 * 0.95, top + 2.6, 0, 0.025, COP, 4);
+              rod(R1 + 0.02, top - 0.3, 0.1, R0 + 0.02, 1.7, 0.1, 0.018, COP, 4);
+              bx(0.16, 0.2, 0.16, IRONDK, T(-R1 * 0.95, top + 0.1, 0));
+              const bp = wpt(-R1 * 0.95, top + 0.35, 0); glow(bp.x, bp.y, bp.z, COL.red, -1.9);
+              const tp = wpt(0, top + 0.6, 0); vent(tp.x, tp.y, tp.z, 0.3, 1, 0.12, 4.2 + R1 * 2, 24);
+              sites.push({ t: 'stack', x: ex - ax * inset, y: roof, z: ez - az * inset, ax, az, top }); nStack++;
+            }
+          }
+          if (parts.length) {
+            let n = 0; for (const p of parts) n += p.g.attributes.position.count;
+            const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), a8 = new Float32Array(n * 3);
+            let o = 0;
+            for (const p of parts) {
+              const k = p.g.attributes.position.count;
+              pos.set(p.g.attributes.position.array, o * 3); nor.set(p.g.attributes.normal.array, o * 3); a8.set(p.g.attributes.aP8.array, o * 3);
+              _pc.set(p.color);
+              for (let j = 0; j < k; j++) { col[(o + j) * 3] = _pc.r; col[(o + j) * 3 + 1] = _pc.g; col[(o + j) * 3 + 2] = _pc.b; }
+              o += k; p.g.dispose();
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+            g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+            g.setAttribute('aP8', new THREE.BufferAttribute(a8, 3));
+            g.computeBoundingSphere();
+            const mesh = new THREE.Mesh(g, p8Mat); mesh.name = 'spSteamworks';
+            built.add(mesh);
+            if (window.__cityLOD && window.__cityLOD.unregister && rebuild._p8Mesh) window.__cityLOD.unregister(rebuild._p8Mesh);
+            rebuild._p8Mesh = mesh;
+            if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(mesh, { cull: 620 });
+            api._p8Sites = sites;
+            api.stats.boilers = nBoiler; api.stats.chimneys = nStack; api.stats.steamworksTris = n / 3;
+            api._p8Kits = cand.length;
+          }
+        }
+        // ========== END P8 STEAMWORKS ==========
         // pipe bridges across streets between facing towers
         let pipeBridges = 0;
         for (let t = 0; t < 900 && pipeBridges < 70; t++) {
@@ -10515,6 +10758,16 @@ void main() {
           if (Math.abs(lxm) < 9 && lzm > 120 && lzm < 150 && y < 20) continue;
           if (occupiedW((x0 + x1) / 2, (z0 + z1) / 2, 0.4, y)) continue;
           pipe(x0, y, z0, x1, y, z1, r, col, 2.2);
+          // detailer p8: the span used to vanish flush into both walls (a bare tube). Each end now has a
+          // riveted wall plate, a bolted flange + packing gland, and a knee brace up from the wall.
+          { const ux = alongX ? 1 : 0, uz = alongX ? 0 : 1;
+            for (const [ex, ez, sg] of [[x0, z0, 1], [x1, z1, -1]]) {
+              box(B.iron, ex + ux * sg * 0.04, y, ez + uz * sg * 0.04, alongX ? 0.08 : r * 4.4, r * 4.4, alongX ? r * 4.4 : 0.08, 0, COL.soot);
+              strut(B.brassCyl, ex + ux * sg * 0.08, y, ez + uz * sg * 0.08, ex + ux * sg * 0.2, y, ez + uz * sg * 0.2, r * 1.75, 0x3a342e);
+              strut(B.brassCyl, ex + ux * sg * 0.2, y, ez + uz * sg * 0.2, ex + ux * sg * 0.55, y, ez + uz * sg * 0.55, r * 1.3, col);
+              strut(B.iron, ex + ux * sg * 0.05, y - r * 4.2 - 0.5, ez + uz * sg * 0.05, ex + ux * sg * 1.25, y - r * 1.05, ez + uz * sg * 1.25, 0.07, COL.iron);
+              box(B.iron, ex + ux * sg * 1.25, y - r * 1.1, ez + uz * sg * 1.25, alongX ? 0.12 : r * 2.5, 0.07, alongX ? r * 2.5 : 0.12, 0, COL.iron);
+            } }
           if (chance(0.5)) pipe(x0, y + r * 2.6, z0 + (alongX ? 0 : 0), x1, y + r * 2.6, z1, r * 0.6, pick(PIPE_COLS), 2.2);
           if (chance(0.55)) {
             valve((x0 + x1) / 2, y, (z0 + z1) / 2, alongX ? 0 : 1, alongX ? 1 : 0, r);
