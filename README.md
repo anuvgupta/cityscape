@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.69)
+## Current State (v0.70)
+
+Season 3 round 1 fixers (merged 08:3x UTC):
+- Hero lights (`window.__cityHeroLights`): 6 face-wide procedural video screens on city towers plus 6 giant screens on the megatower wall, each with a facade wall-wash and a mist glow; 12 katakana tube signs (crimson verticals, white-cyan above screens, per-glyph stutter).
+- Signage: 55% fewer small signs aloft and 30% fewer at street level, two colour families only (crimson / blue); billboards palette-snapped, no violet halo, tube glyphs on dark backing; crimson exempt from highlight desaturation.
+- Jellyfish rebuilt: deep bell with rolled lip, meridian ribs and fibres, scalloped margin, frilled oral arms.
+- Rain about 45% dimmer with shorter streaks. Ice lake: megatower rings reach the shore plus a rim of up to 16 megatowers (`__cityLakeOpen = true` restores the old shore).
+- Traffic river: 9 streets / 4 glowing hero avenues with sodium kerb lamps instead of a salmon grid (14000 -> 405 instances); mist light map roads dim cyan.
+- Lamp sprites capped (car, bike, beacons, aircraft) and faded near the lens; aircraft hulls longer; shop-spill z-fighting fixed; road grain fades at grazing angles, darker tarmac, cyan/blue/crimson reflections.
+
+## Previous State (v0.69)
 
 Model detail pass (facades):
 - New FACADE-RELIEF module (`window.__cityFacadeRelief = { stats, rebuild(), root }`): real instanced geometry over the painted facades with one shared near-black shader (blue rim on upward faces, cyan street bounce, fog-ceiling dissolve, follows the sunset sky). Rebuilds with the reel towers.
