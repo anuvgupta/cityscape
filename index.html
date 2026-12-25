@@ -1131,7 +1131,16 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // cold white / blue pinpoints, a warm minority, dimmer; the odd floor flickers off over time.
     if (!slum && vFacWY > 9.0) {
       float keep = step(fcH(cell + 23.9), mix(0.42, 0.22, smoothstep(9.0, 40.0, vFacWY)));
-      if (mega) keep *= smoothstep(0.3, 0.62, fcN(vec2(col * 0.13, fl * 0.21) + so * 1.7)) * (0.35 + 0.65 * step(0.3, fcH(vec2(fl, 3.3) + so)));   // clustered, irregular specks
+      if (mega) {
+        // detailer p1: per-type lit pattern on the colossal towers, gated (on / off) instead of dimmed, so
+        // light gathers in pockets with black gaps between them: apartments in blotchy clusters, offices
+        // in runs along single floors, curtain walls in pockets plus the odd vertical stack
+        float pk = fcN(vec2(col * 0.13, fl * 0.21) + so * 1.7), pk2 = fcN(vec2(col * 0.045, fl * 0.07) + so * 0.9);
+        float dens = smoothstep(0.45, 0.75, pk) * smoothstep(0.28, 0.58, pk2);
+        if (type > 0.5 && type < 1.5) dens = max(dens * 0.45, step(0.8, fcH(vec2(fl, 7.7) + so)) * smoothstep(0.4, 0.62, fcN(vec2(col * 0.07 + fl * 3.1, fl) + so)));
+        else if (type > 3.5) dens = max(dens * 0.75, step(0.88, fcH(vec2(floor(col / 2.0), 5.5) + so)) * smoothstep(0.45, 0.68, fcN(vec2(col, fl * 0.09) + so)) * 0.8);
+        keep = step(fcH(cell + 23.9), 0.035 + 0.9 * dens);
+      }
       keep *= step(0.06, fcH(vec2(fl, floor(uFacTime * 0.07 + h3 * 9.0)) + so));
       lit *= keep;
       float lumL = dot(lc, vec3(0.3, 0.55, 0.15));
@@ -12810,7 +12819,7 @@ ${SPILL_GLSL}`)
 
       const C = {
         kerb: col(0x6a6a70, 0.55), gutter: col(0x101014, 0.6), bollard: col(0x2a2a30), band: col(0xffc060, 0.25),
-        ac: col(0x8f8d86, 0.42), acDk: col(0x2a2a2c), grille: col(0x18181a), iron: col(0x2a2622, 0.8), rust: col(0x5a3020, 0.5),
+        ac: col(0x55565a, 0.42), acDk: col(0x2a2a2c), grille: col(0x18181a), iron: col(0x2a2622, 0.8), rust: col(0x5a3020, 0.5),
         pipe: col(0x3a3d42, 0.7), bag: col(0x0b0d0c), bag2: col(0x151a22), bag3: col(0x1d1a12), vend: col(0x23252c),
         cab: col(0x3a4a42, 0.6), tank: col(0x2d2c30, 0.8), roof: col(0x202024),
         vendC: [col(0x40d8ff, 0.35), col(0xff3a6a, 0.35), col(0xffe0b0, 0.35), col(0x9aff5a, 0.3)],
@@ -14111,7 +14120,6 @@ void main(){
             if (nF > mechN && !cin) for (let fl = 4; fl < nF - 3.5; fl++) {
               const mm = (fl + offs) % mechN;
               if (mm === mechW - 1 && fl - (mechW - 1) >= 4) { put(B, x, 2.3 + (fl + 1) * fhh + 0.02, z, w + 0.4, 0.13, d + 0.4, wallC, 3); st.ledges++; }
-              if (mm === 0) put(B, x, 2.3 + fl * fhh, z, w + 0.2, 0.07, d + 0.2, C.dark, 0);
             }
             const yT = 2.3 + nF * fhh;
             if (type === 0 || type === 2) {
@@ -14146,14 +14154,14 @@ void main(){
             for (let i = 0; i < nA; i++) {
               const cx = alongX ? ax0 + (i - (nA - 1) / 2) * 0.92 : inx(q(1) < 0.5 ? 0.85 : 0.15, 1.0), cz = alongX ? az0 : inz(0.5, 1.6) + (i - (nA - 1) / 2) * 0.92;
               if (Math.abs(cx - x) > w / 2 - 0.6 || Math.abs(cz - z) > d / 2 - 0.6) continue;
-              put(SL, cx, H + 0.06, cz, 0.84, 0.12, 0.64, C.dark, 0); put(SL, cx, H + 0.38, cz, 0.72, 0.52, 0.5, C.ac, 2, alongX ? 0 : Math.PI / 2);
+              put(SL, cx, H + 0.3, cz, 0.72, 0.6, 0.5, C.ac, 2, alongX ? 0 : Math.PI / 2);
             }
             if (q(6) < 0.6) { const L = (alongX ? w : d) * (0.35 + 0.3 * q(7)), dx = inx(0.5, 1), dz = inz(0.5 + (q(8) - 0.5) * 0.4, 1.2);
               put(SL, dx, H + 0.34, dz, alongX ? L : 0.3, 0.22, alongX ? 0.3 : L, C.steel, 0);
-              for (const f of [-0.4, 0, 0.4]) put(SL, dx + (alongX ? f * L : 0), H + 0.12, dz + (alongX ? 0 : f * L), 0.1, 0.24, 0.1, C.dark, 0);
+              for (const f of [-0.3, 0.3]) put(SL, dx + (alongX ? f * L : 0), H + 0.12, dz + (alongX ? 0 : f * L), 0.1, 0.24, 0.1, C.dark, 0);
               put(SL, dx + (alongX ? L / 2 : 0), H + 0.42, dz + (alongX ? 0 : L / 2), 0.42, 0.5, 0.42, C.ac, 2); }
             for (let i = 0; i < 3; i++) { if (q(9 + i) < 0.4) continue; const vx = inx(q(12 + i), 0.9), vz = inz(q(15 + i), 0.9);
-              put(SL, vx, H + 0.3, vz, 0.13, 0.6, 0.13, C.pipe, 0, 0.785); put(SL, vx, H + 0.64, vz, 0.24, 0.05, 0.24, C.pipe, 0); }
+              put(SL, vx, H + 0.3, vz, 0.13, 0.6, 0.13, C.pipe, 0, 0.785); }
             if (q(18) < 0.35) { const mx = inx(q(19), 1), mz = inz(q(20), 1), mh = 2.2 + 2.5 * q(21);
               put(SL, mx, H + mh / 2, mz, 0.05, mh, 0.05, C.steel, 0);
               for (let j = 0; j < 3; j++) put(SL, mx, H + mh * (0.62 + 0.14 * j), mz, 0.9 - 0.2 * j, 0.03, 0.03, C.steel, 0, q(22));
@@ -14168,7 +14176,7 @@ void main(){
               const px = x + sx * (w / 2 + (onX ? 0.07 : -0.17)), pz = z + sz * (d / 2 + (onX ? -0.17 : 0.07));
               const SL = sm(x, z);
               put(SL, px, (H - 0.2) / 2 + 0.1, pz, 0.075, H - 0.4, 0.075, C.pipe, 0, 0.785);
-              for (let y = 1.2; y < Math.min(H - 0.6, 14); y += 3.6) put(SL, px, y, pz, 0.15, 0.05, 0.15, C.pipe, 0);
+              for (let y = 1.4; y < Math.min(H - 0.6, 9); y += 5.4) put(SL, px, y, pz, 0.15, 0.05, 0.15, C.pipe, 0);
               put(SL, px, H - 0.32, pz, 0.2, 0.22, 0.2, C.pipe, 0);                                      // hopper head
               st.pipes++;
             }
@@ -14185,8 +14193,8 @@ void main(){
                 const bw = (fw - 2 * cm) / nB;
                 for (let c = 0; c <= nB; c += 2) {
                   const u = cm + c * bw - fw / 2;
-                  if (xf) put(B, x + sgn * (w / 2 + 0.05), (yT + 2.4) / 2, z - sgn * u, 0.13, yT - 2.4, 0.05, C.steel, 0);
-                  else put(B, x + sgn * u, (yT + 2.4) / 2, z + sgn * (d / 2 + 0.05), 0.05, yT - 2.4, 0.13, C.steel, 0);
+                  if (xf) put(sm(x, z), x + sgn * (w / 2 + 0.05), (yT + 2.4) / 2, z - sgn * u, 0.13, yT - 2.4, 0.05, C.steel, 0);
+                  else put(sm(x, z), x + sgn * u, (yT + 2.4) / 2, z + sgn * (d / 2 + 0.05), 0.05, yT - 2.4, 0.13, C.steel, 0);
                   st.fins = (st.fins || 0) + 1;
                 }
               } }
@@ -14206,8 +14214,8 @@ void main(){
               if (bc >= 0) { const bu = cm + (bc + 0.5) * bw - fw / 2, bl = Math.min(bw - 0.08, ww + 0.34), SL = sm(x, z);
                 for (let fl = 1; fl < Math.min(nF, 10); fl++) {
                   const y = gH + fl * fhh + 0.27;
-                  if (xf) { put(SL, x + sgn * (w / 2 + 0.19), y, z - sgn * bu, 0.38, 0.6, bl, C.conc, 4); put(SL, x + sgn * (w / 2 + 0.2), y + 0.31, z - sgn * bu, 0.42, 0.035, bl + 0.04, C.steel, 3); }
-                  else { put(SL, x + sgn * bu, y, z + sgn * (d / 2 + 0.19), bl, 0.6, 0.38, C.conc, 4); put(SL, x + sgn * bu, y + 0.31, z + sgn * (d / 2 + 0.2), bl + 0.04, 0.035, 0.42, C.steel, 3); }
+                  if (xf) { put(SL, x + sgn * (w / 2 + 0.19), y, z - sgn * bu, 0.38, 0.6, bl, C.conc, 4); }
+                  else { put(SL, x + sgn * bu, y, z + sgn * (d / 2 + 0.19), bl, 0.6, 0.38, C.conc, 4); }
                   st.balconies = (st.balconies || 0) + 1;
                 } }
               for (let fl = 0; fl < Math.min(nF, 12); fl++) for (let col = 0; col < nB; col++) {
