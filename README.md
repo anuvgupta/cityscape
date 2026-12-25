@@ -36,7 +36,18 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.71)
+## Current State (v0.72)
+
+Model detail pass: magenta pocket scene (figure, ledge, glass rail). Still one draw call for the figure; nothing outside the hidden magenta root changes.
+
+- Figure body lofted from elliptical cross-sections (hips, waist, rib cage, shoulder blades, spine groove, neck), head with jaw/nose/ears, tapered arms with elbows and hands (left hand on the wall frame, right forearm raised in front as in reel 2).
+- Floor-length satin gown with modelled folds deepest at the hem, pooled train, waistband, back tie and halter front; anisotropic satin streaks, fold valleys, red wall key and violet city rim.
+- Hair: 168 tapered wavy locks from a centre parting over a scalp shell, strand highlights, gentle sway, graded to the reel's pink-red. Skin: wrapped red key, hair shadow on the back, violet rim.
+- Fixed skin pixels speckling into the gown shader (part-id threshold) and clamped two fresnel pow() calls.
+- Ledge: contact and cast shadow of the figure on the mosaic floor; 3.5 x 5 cm brushed cap rail.
+- Glass balustrade: fresnel reflection (red room / violet city), panel joints every 2.2 m, faint smears and a polished top edge.
+
+## Previous State (v0.71)
 
 Model detail pass: people and robots.
 
