@@ -7270,7 +7270,7 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
       };
       hullMat.customProgramCacheKey = () => 'spHull3';
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
-      const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.38, envMapIntensity: 1.6 });
+      const gearMat = new THREE.MeshStandardMaterial({ color: 0x5e6670, metalness: 1.0, roughness: 0.38, envMapIntensity: 0.9 });   // S3R4/A: dark cool steel silhouettes (bright gold gear rings read as toys in the reel grade)
       gearMat.onBeforeCompile = (sh) => {
         rimPatch(sh, 0.3, 0.16);   // s2-r5/B: 0.22/0.05 -> giant canyon gears read as flat black cut-outs; a cool rim picks the teeth out
         sh.uniforms.uTime = uTime;
@@ -19707,7 +19707,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           if (hsl.s < 0.3) return false;                                   // whites / greys stay
           const h = hsl.h * 360;
           if (h >= 185 && h <= 245) return false;                          // already blue / cyan
-          if (h >= 345 || h <= 7) return false;                            // crimson accent
+          if (!noRed && (h >= 345 || h <= 7)) return false;                // crimson accent
           if (h > 14 && h < 62 && y < 12) return false;                    // street-level sodium
           const r = noRed ? 0.15 + 0.85 * hh(key) : hh(key), t = r < 0.15 ? T[0] : r < 0.5 ? T[1] : r < 0.85 ? T[2] : T[3];
           const k = mx / Math.max(t.r, t.g, t.b), w = 1 - hsl.s;
@@ -19728,7 +19728,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               for (let i = 0; i < o.count; i++) {
                 o.getMatrixAt(i, m4); v.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld);
                 o.getColorAt(i, cc);
-                if (remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013)) { o.setColorAt(i, cc); n++; }
+                if (remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013, /^(bldNeon|bldNeonRims)$/.test(o.name) && v.y > 14)) { o.setColorAt(i, cc); n++; }   // S3R4/A: tower edge strips are blue only (the crimson ones graded to salmon dashes); crimson is for signs
               }
               o.instanceColor.needsUpdate = true;
             }
@@ -20620,7 +20620,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 } else cu.tFocus.value = focusRT[dof._i].texture;
                 cu.tDepth.value = sceneRT.depthTexture;
                 const tele = Math.min(1.6, Math.max(0.75, 50 / camera.fov));   // a longer lens has the shallower field
-                cu.uDof.value.set(dof.far * ap * tele, dof.near * ap * tele, dof.taps, fx > 0 ? fx : 0);
+                const hiK = sh ? 1 : 1 - 0.85 * THREE.MathUtils.smoothstep(camera.position.y, 40, 110);   // S3R4/A: an aerial / look-down keeps its near roofs crisp (they smeared); only the distance softens
+                cu.uDof.value.set(dof.far * ap * tele * (sh ? 1 : 1 + 0.5 * (1 - hiK)), dof.near * ap * tele * hiK, dof.taps, fx > 0 ? fx : 0);
               } else cu.uDof.value.x = 0;
             }
             {   // S3R4/A: a camera that looks down from a height gets a deeper toe (reel full-03/04/07: the look-down is ~45% under level 16)
@@ -21756,7 +21757,7 @@ void main() {
         const isCrown = (b) => crownSet.some((c) => Math.abs(c.x - b.x) < 0.5 && Math.abs(c.z - b.z) < 0.5);
         const leds = [], bcn = [], rings = [], shafts = [], bridges = [];
         const BLUE = [[0.12, 0.56, 1.0], [0.0, 0.78, 1.0], [0.04, 0.42, 1.0]], RED = [1.0, 0.1, 0.2];
-        const ledCol = (x, z, s) => { const r = H(x, z, s); return r < 0.1 ? RED : BLUE[Math.floor(r * 31) % 3]; };
+        const ledCol = (x, z, s) => { const r = H(x, z, s); return BLUE[Math.floor(r * 31) % 3]; };   // S3R4/A: no red edge strips (they graded to salmon dashes)
         const towers = B.filter((b) => b.h > 40 && awayM(b.x, b.z, 30));
         // a) cylindrical crown shafts on the tallest crown-free towers + ring lights
         const cyl = towers.filter((b) => b.h > 95 && !isCrown(b) && Math.min(b.w, b.d) > 7).sort((a, b) => b.h - a.h).slice(0, 7);
@@ -21902,9 +21903,9 @@ void main() {
             _q.setFromEuler(_e.set(0, H(b.x, b.z, 3) * 6.28, 0));
             _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q, _s.set(s, s, s)); hm.setMatrixAt(i, _m);
             const col = new THREE.Color(HOLO_COLS[i % HOLO_COLS.length]);
-            hm.setColorAt(i, col);
+            hm.setColorAt(i, col.clone().multiplyScalar(0.3));   // S3R4/A: a faint glow, not a toy figure (no counterpart in the reel)
             _m.compose(_p.set(b.x, b.top + 0.1, b.z), _q.identity(), _s.set(s * 0.32, s * 1.05, s * 0.32)); cm.setMatrixAt(i, _m);
-            cm.setColorAt(i, col);
+            cm.setColorAt(i, col.clone().multiplyScalar(0.4));
           });
           add(hm, 1400); add(cm, 1400);
         }
@@ -23443,7 +23444,7 @@ vec3 portrait(vec2 p, float t, float sd) {
   p.x += 0.02 * sin(t * 0.23 + sd * 6.0); p.y += 0.015 * sin(t * 0.31);
   p *= 1.0 - 0.05 * sin(t * 0.11 + sd);
   float streak = n2(vec2((p.x + p.y * 0.6) * 9.0, p.y * 1.5 - t * 0.6));
-  vec3 bg = mix(vec3(0.03, 0.22, 0.44), vec3(0.30, 0.74, 0.95), smoothstep(0.35, 0.85, streak));
+  vec3 bg = mix(vec3(0.015, 0.12, 0.3), vec3(0.14, 0.46, 0.76), smoothstep(0.35, 0.85, streak));
   vec2 hc = vec2(0.10, -0.04);
   float head = 1.0 - smoothstep(0.97, 1.03, ell(p, hc, vec2(0.33, 0.43)));
   float neck = (1.0 - smoothstep(0.10, 0.13, abs(p.x - hc.x - 0.02))) * step(p.y, -0.3);
@@ -23451,7 +23452,7 @@ vec3 portrait(vec2 p, float t, float sd) {
   vec3 col = bg;
   col = mix(col, vec3(0.05, 0.16, 0.30), sh);                           // shoulders (dark jacket)
   col = mix(col, vec3(0.2, 0.46, 0.66), neck * (1.0 - sh));
-  vec3 skin = mix(vec3(0.22, 0.50, 0.72), vec3(0.80, 0.97, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
+  vec3 skin = mix(vec3(0.12, 0.36, 0.6), vec3(0.62, 0.88, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
   col = mix(col, skin, head);
   float blink = 1.0 - 0.92 * smoothstep(0.96, 1.0, sin(t * 0.9 + sd * 9.0));
   for (int i = 0; i < 2; i++) {
@@ -23481,12 +23482,12 @@ vec3 eyeShot(vec2 p, float t, float sd) {
   float lid = 0.26 * (1.0 - 0.95 * smoothstep(0.97, 1.0, sin(t * 0.7 + sd * 4.0)));
   float alm = abs(p.y) - lid * (1.0 - p.x * p.x / 0.36);
   float open = 1.0 - smoothstep(-0.01, 0.01, alm);
-  vec3 col = mix(vec3(0.20, 0.55, 0.80), vec3(0.50, 0.85, 1.0), n2(p * 3.0 + t * 0.05));     // skin
+  vec3 col = mix(vec3(0.05, 0.22, 0.42), vec3(0.16, 0.46, 0.72), n2(p * 3.0 + t * 0.05));     // skin (S3R4/A: darker, the eye carries the light)
   col *= 0.75 + 0.25 * smoothstep(0.0, 0.2, alm);                                             // lid shadow
   float lash = 1.0 - smoothstep(0.0, 0.03, abs(alm));
   vec2 ic = vec2(0.05 * sin(t * 0.33 + sd * 2.0), 0.0);
   float r = length(p - ic), a = atan(p.y - ic.y, p.x - ic.x);
-  vec3 eye = vec3(0.9, 1.0, 1.0);
+  vec3 eye = vec3(0.62, 0.88, 1.0) * (0.75 + 0.25 * smoothstep(0.6, 0.1, abs(p.x)));
   float iris = 1.0 - smoothstep(0.22, 0.235, r);
   vec3 irc = mix(vec3(0.05, 0.4, 0.8), vec3(0.4, 0.95, 1.0), 0.5 + 0.5 * sin(a * 36.0 + n2(vec2(a * 6.0, r * 20.0)) * 5.0));
   irc *= 0.55 + 0.6 * smoothstep(0.06, 0.22, r); irc = mix(irc, vec3(0.02, 0.1, 0.2), smoothstep(0.2, 0.235, r));
@@ -23651,7 +23652,7 @@ void main() {
   float slow = h1(sd * 5.7) < 0.12 ? 0.55 + 0.45 * step(0.25, h1(floor(uTime * 1.3) + sd * 3.0)) : 1.0;
   float red = step(vCol.g * 2.5, vCol.r);
   float core = smoothstep(0.5, 0.9, s0);
-  vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.82, red)) * core * mix(1.0, 0.35, red);
+  vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.95, red)) * core * mix(1.0, 0.35, red);
   vec2 e = min(vUv, 1.0 - vUv);
   vec3 spill = vCol * s2 * 0.42 * smoothstep(0.0, 0.2, min(e.x * (span.x + 1.0), e.y * (span.y + 1.0)));   // light on the wall behind
   gl_FragColor = vec4((tube * on * hum + spill) * slow * mix(0.4, 1.0, vFogK), 1.0);
@@ -23660,7 +23661,7 @@ void main() {
       const plane = new THREE.PlaneGeometry(1, 1);
       let meshes = [];
       const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), col = new THREE.Color();
-      const CAMS = [[120, 180, -200], [-200, 140, -200], [172.7, 41.8, -72.7], [345, 140, -155], [140, 120, -170], [140, 70, 120], [-174, 1, -23]];
+      const CAMS = [[120, 180, -200], [-200, 140, -200], [172.7, 41.8, -72.7], [345, 140, -155], [140, 120, -170], [140, 70, 120], [-174, 1, -23], [250, 175, 250], [-220, 140, 220], [-140, 120, 114]];   // S3R4/A: + the wide / SW telephoto / avenue cameras
       const NRM = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       function clear() { for (const m of meshes) { root.remove(m); if (LOD) LOD.unregister(m); m.dispose && m.dispose(); } meshes = []; api.screens = []; api.signs = []; }
       function build() {
@@ -23706,7 +23707,7 @@ void main() {
         const screens = [], signs = [], used = [];
         const far = (f, r) => used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > r);
         for (const f of faces) {
-          if (screens.length >= 6) break;
+          if (screens.length >= 9) break;   // S3R4/A: was 6 (the wides had no big light source in frame)
           if (f.fw < 13 || f.b.h < 85 || f.clr < 18 || !far(f, 55)) continue;
           // the city's towers are slim (13-19 m faces): the screen spans the whole face; every other one is a tall portrait wall
           const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)), h = Math.min(w * (screens.length % 2 ? 1.9 : 0.62), f.b.h * 0.3);
@@ -23749,17 +23750,17 @@ void main() {
         // crimson hero signs on other open faces: 3 horizontal (big), 3 vertical
         let nH = 0, nV = 0;
         for (const f of faces) {
-          if (nH + nV >= 8) break;
+          if (nH + nV >= 6) break;
           if (f.used || !far(f, 26) || f.vis < 0.3) continue;
           const wantV = nV < 8 && (f.fw < 22 || nH >= 3);
           if (!wantV && (nH >= 3 || f.fw < 22)) continue;
           const row = 1 + ((nH + nV * 3) % 7), nG = [...WORDS[row]].length;
           if (wantV) {
             const gs = Math.min(7.5, f.b.h * 0.5 / (nG + 1), f.fw * 0.42);
-            signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 6, 135), lat: Math.max(0, f.fw / 2 - gs * 0.75) * (hs(f.fx, 5.1) < 0.5 ? -1 : 1), c: [1.0, 0.07, 0.15], seed: hs(f.fx, 7.7) }); nV++;
+            signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 6, 135), lat: Math.max(0, f.fw / 2 - gs * 0.75) * (hs(f.fx, 5.1) < 0.5 ? -1 : 1), c: [0.78, 0.03, 0.085], seed: hs(f.fx, 7.7) }); nV++;
           } else {
             const gs = Math.min((f.fw - 1) / (nG + 1), 8.5);
-            signs.push({ f, row, n: nG, vert: 0, gs, y: Math.max(45, Math.min(f.b.top - gs - 8, 70 + 60 * hs(f.fx, 9.9))), lat: 0, c: [1.0, 0.07, 0.15], seed: hs(f.fz, 8.8) }); nH++;
+            signs.push({ f, row, n: nG, vert: 0, gs, y: Math.max(45, Math.min(f.b.top - gs - 8, 70 + 60 * hs(f.fx, 9.9))), lat: 0, c: [0.78, 0.03, 0.085], seed: hs(f.fz, 8.8) }); nH++;
           }
           used.push(f); f.used = true;
         }
@@ -23776,10 +23777,10 @@ void main() {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
           screens.forEach((s, i) => {
             im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
-            aS.set([s.seed, s.w / s.h, i % 3, 1.45], i * 4);
+            aS.set([s.seed, s.w / s.h, i % 3, 1.05], i * 4);   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
-            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.10, 0.44, 0.72));
+            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34));   // S3R4/A: the wash drew a box around the screen
             aW.set([s.w / 2, s.h / 2, s.y - wy, s.seed], wi * 4);
             _m.makeScale(s.w * 3.4, s.w * 3.4, 1); _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.07, 0.42, 0.72));
             wi++;
@@ -23826,13 +23827,13 @@ void main() {
             const hsh = hs(p.x * 0.37 + p.y * 0.11, p.z * 0.53 + i * 0.013);
             const big = Math.max(s.x, s.y, s.z) > (blades ? 14 : 5);
             // street level keeps more (close-range density), aloft thins hard; big ones always stay
-            const cut = big ? 0 : (p.y > 22 ? 0.55 : 0.3);
+            const cut = big ? 0 : (p.y > 22 ? 0.68 : 0.3);
             if (hsh < cut) { s.set(0, 0, 0); m4.compose(p, q, s); o.setMatrixAt(i, m4); dropped++; continue; }
             kept++;
             if (o.instanceColor) {
               o.getColorAt(i, c);
               const mx = Math.max(c.r, c.g, c.b, 1e-4), r = c.r / mx, g = c.g / mx, b = c.b / mx;
-              if (r > 0.8 && g < 0.75) { const warm = g > b + 0.15 && g > 0.4; if (!warm) c.setRGB(mx, mx * 0.07, mx * 0.15); }   // pink / magenta / red -> crimson (amber stays)
+              if (r > 0.8 && g < 0.75) { const warm = g > b + 0.15 && g > 0.4; if (!warm) c.setRGB(mx * 0.74, mx * 0.03, mx * 0.085); }   /* S3R4/A: deep crimson, ~30% dimmer (was hot pink after bloom) */   // pink / magenta / red -> crimson (amber stays)
               else if (b >= g && r > 0.45) c.setRGB(mx * 0.2, mx * 0.62, mx);                                      // violet -> blue
               o.setColorAt(i, c);
             }
