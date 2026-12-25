@@ -36,7 +36,17 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.74)
+## Current State (v0.75)
+
+Model detail pass, airships and elevated train:
+- Train cars: lofted body with tumblehome, rounded shoulders and bevelled ends; two full bogies (flanged wheels on the rails, axle boxes, springs, motor), underfloor boxes, roof AC units, conduits, a pantograph on every third car, gangway bellows and couplers.
+- Train shader (spTrainP5): gasketed windows, two-leaf doors, amber destination displays, red waist band, panel seams, grime. Dim cool tube-lit interiors with seats, poles and passenger silhouettes replace the blown-out cream band. Only the lead car has a windscreen and headlamps, and only the tail car has red lamps.
+- Viaduct: sleepers at about 0.8 spacing, lateral X-bracing, gusset plates, check rail, cable trough, and overhead contact and messenger wires with droppers and insulators.
+- Airship envelope (spHull3): pillowed fabric panels, lapped seams with lacing, patches, registration glyphs, warm gondola spill. Ad-screen pink is now crimson.
+- Gondola: framed, curtained cabin windows (amber, dimmer), portholes, raked bridge glazing, plate seams and rivets.
+- Airship geometry: bow battens, dorsal catwalk, gas valves, beacon mast, fin bracing wires, access trunk, handling lines, detailed engine nacelles. The searchlight is a small hooded lens and its cone is brighter (0.30 to 0.40).
+
+## Previous State (v0.74)
 
 Season 3 model detail pass, vehicles: one shared lofted flying car (VEHICLE-KIT, window.__cityVehKit = { spinner, patch, GLSL }) used by all four flying-vehicle systems, and a more detailed light cycle.
 
