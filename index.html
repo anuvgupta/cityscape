@@ -22325,10 +22325,14 @@ void main() {
         parts.push({ geo: loft([[1.09, 0.134, 0.098, 0.003, 0.0], [1.17, 0.134, 0.096, 0.002, 0.0], [1.27, 0.148, 0.102, 0.0, 0.0], [1.36, 0.165, 0.106, 0.0, 0.0], [1.415, 0.176, 0.098, 0.0, 0.0], [1.45, 0.168, 0.082, 0.0, -0.002],
             [1.478, 0.11, 0.066, 0.0, -0.004], [1.5, 0.058, 0.055, 0.0, -0.006], [1.54, 0.047, 0.05, 0.0, -0.008], [1.6, 0.05, 0.052, 0.0, -0.008]], 6, 56, (a, y) => {
           const m = bump(y, 1.29, 0.17);
-          return -0.009 * bump(a, BK, 0.17) * m + 0.007 * (bump(a, BK - 0.62, 0.3) + bump(a, BK + 0.62, 0.3)) * bump(y, 1.35, 0.07) - 0.004 * bump(y, 1.47, 0.02) * bump(a, BK, 0.9);
-        }), id: 1 });
+          return -0.009 * bump(a, BK, 0.17) * m + 0.007 * (bump(a, BK - 0.62, 0.3) + bump(a, BK + 0.62, 0.3)) * bump(y, 1.35, 0.07) - 0.004 * bump(y, 1.47, 0.02) * bump(a, BK, 0.9)
+            + 0.034 * (bump(a, 3 * BK - 0.52, 0.4) + bump(a, 3 * BK + 0.52, 0.4)) * bump(y, 1.3, 0.06);   // bust (front; the halter top is shaded on it)
+        }), id: 1.2 });
         parts.push({ geo: loft([[1.318, 0.158, 0.106], [1.332, 0.161, 0.107]], 2, 48), id: 0.5 });                 // tie string across the back
         parts.push({ geo: new THREE.SphereGeometry(0.098, 24, 16).scale(0.93, 1.18, 1.04), m: T(0, 1.665, -0.012), id: 1 });
+        parts.push({ geo: new THREE.SphereGeometry(0.062, 16, 12).scale(0.95, 1.0, 1.05), m: T(0, 1.6, -0.04), id: 1 });      // jaw / chin
+        parts.push({ geo: new THREE.SphereGeometry(0.017, 10, 8).scale(0.85, 1.5, 1.3), m: T(0, 1.652, -0.108), id: 1 });      // nose (profile only: the reel never shows her face)
+        parts.push({ geo: new THREE.SphereGeometry(0.02, 8, 6).scale(0.5, 1.3, 1.0), m: T(-0.09, 1.66, -0.01), id: 1 }, { geo: new THREE.SphereGeometry(0.02, 8, 6).scale(0.5, 1.3, 1.0), m: T(0.09, 1.66, -0.01), id: 1 });   // ears
         // arms: shoulder ball, upper arm, elbow, forearm, wrist, hand (palm + thumb + finger block)
         const zHint = () => new THREE.Vector3(0, 0, 1);
         const arm = (sh, el, wr, hd, palmN) => {
@@ -22339,7 +22343,7 @@ void main() {
           }, 22, 12, zHint), id: 1 });
           parts.push({ geo: new THREE.SphereGeometry(0.044, 12, 9).scale(1.05, 0.8, 0.95), m: T(sh[0] * 0.93, sh[1] + 0.002, sh[2]), id: 1 });
           const tip = mid(wr, hd, 1.0), knu = mid(wr, hd, 0.55), pn = new THREE.Vector3(...palmN);
-          parts.push({ geo: tube([wr, knu, tip], (t) => [0.03 + 0.012 * bump(t, 0.45, 0.3) - 0.014 * ss(0.7, 1.0, t), 0.014 - 0.006 * ss(0.5, 1.0, t)], 8, 10, () => pn), id: 1 });
+          parts.push({ geo: tube([wr, knu, tip], (t) => [0.021 + 0.019 * ss(0.0, 0.4, t) - 0.022 * ss(0.62, 1.0, t), 0.019 - 0.007 * ss(0.0, 0.35, t) - 0.007 * ss(0.5, 1.0, t)], 12, 10, () => pn), id: 1 });
           const th = new THREE.Vector3().crossVectors(new THREE.Vector3(hd[0] - wr[0], hd[1] - wr[1], hd[2] - wr[2]).normalize(), pn).multiplyScalar(0.04);
           parts.push({ geo: tube([mid(wr, hd, 0.2), [knu[0] + th.x, knu[1] + th.y, knu[2] + th.z], [knu[0] + th.x * 1.5 + (hd[0] - wr[0]) * 0.25, knu[1] + th.y * 1.5 + (hd[1] - wr[1]) * 0.25, knu[2] + th.z * 1.5 + (hd[2] - wr[2]) * 0.25]], (t) => [0.011 - 0.004 * t, 0.01 - 0.004 * t], 5, 6, () => pn), id: 1 });
         };
@@ -22398,7 +22402,8 @@ void main() {
             float fres = pow(clamp(1.0 - dot(n, V), 0.0, 1.0), 2.5);
             float wallOcc = 0.55 + 0.45 * smoothstep(-0.1, 0.5, vB.y);    // floor bounce darkens toward the hem
             vec3 col;
-            if (vId < 0.8) {
+            bool sat = vId < 0.8 || (abs(vId - 1.2) < 0.05 && vB.z < 0.012 - abs(vB.x) * 0.1 && vB.y < 1.455 - abs(vB.x) * 0.9);   // halter front on the torso
+            if (sat) {
               // satin: tight weave grain along the fall of the cloth, two anisotropic lobes + a broad sheen
               float mic = mn21(vec2(ang * 40.0, vB.y * 7.0)) - 0.5, mic2 = mn21(vec2(ang * 9.0 + 3.0, vB.y * 30.0)) - 0.5;
               vec3 tng = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0));
@@ -22418,7 +22423,7 @@ void main() {
               col += vec3(1.0, 0.3, 0.4) * pow(nh, 300.0) * dk * 0.5;
               col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.12 + fres * 0.16);
               col *= wallOcc;
-              if (vId > 0.4) col = col * 0.7 + vec3(0.05, 0.0, 0.006);     // waistband / tie string: matte
+              if (vId > 0.4 && vId < 0.8) col = col * 0.7 + vec3(0.05, 0.0, 0.006);     // waistband / tie string: matte
             } else if (vId < 1.5) {
               // skin: soft wrapped key with a redder terminator (cheap subsurface), faint sheen, violet city rim
               float nl = dot(n, Lk), wrap = max(nl * 0.62 + 0.38, 0.0), w2 = wrap * wrap;
