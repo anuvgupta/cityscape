@@ -7137,6 +7137,7 @@ float shN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
   return mix(mix(shH(i), shH(i+vec2(1.,0.)), u.x), mix(shH(i+vec2(0.,1.)), shH(i+vec2(1.,1.)), u.x), u.y); }`)
           .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec4 diffuseColor = vec4( diffuse, opacity );
 vec3 shGlow = vec3(0.0);
+float shBump = 0.0;   // detailer p5: quilted envelope relief (applied to the shading normal below)
 if (vSpPart > 4.5 && vSpPart < 5.5) {
   // envelope: 28 doped-fabric gores, panels sag between the frame rings, oil/soot streaks
   float ang = atan(vSpL.y, vSpL.z);
@@ -7148,6 +7149,33 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
   float tone = 0.86 + 0.14 * shH(vec2(gi, floor((vSpL.x + 17.5) / 4.5)));
   float streak = shN(vec2(gi * 3.0 + gf * 3.0, vSpL.x * 0.35)) * smoothstep(1.5, -5.0, vSpL.y);
   diffuseColor.rgb *= tone * (0.74 + 0.26 * seam) * (0.86 + 0.14 * sag) * (1.0 - 0.35 * streak);
+  // detailer p5: panels pillow out between the frames and the gore seams; a lapped mid-bay seam with a
+  // lacing row; stencilled registration glyphs on the bow flank; patched panels
+  float haa = clamp(fwidth(vSpL.x) * 1.5, 0.004, 0.5);
+  float lat = pow(max(sin(3.14159 * gf), 0.0), 0.6);
+  shBump = 0.11 * sqrt(max(sag, 0.0)) * lat * smoothstep(23.0, 19.0, abs(vSpL.x));
+  float midS = smoothstep(0.03 + haa, 0.03 - haa, abs(fx - 0.5) * 4.5);
+  float lace = smoothstep(0.10, 0.06, abs(fx - 0.5) * 4.5 - 0.12) * step(0.5, fract(g * 5.0));
+  diffuseColor.rgb *= 1.0 - 0.4 * midS - 0.18 * lace;
+  float patchP = step(0.93, shH(vec2(gi * 1.7 + 5.0, floor((vSpL.x + 17.5) / 2.25) + vSpId * 3.0)));
+  diffuseColor.rgb *= 1.0 + 0.45 * patchP;
+  vec2 rg = vec2((abs(vSpL.x - 13.0) < 3.0 ? (vSpL.x - 10.0) / 1.2 : -1.0), (vSpL.y + 0.9) / 1.8);
+  if (rg.x > 0.0 && rg.x < 5.0 && rg.y > 0.0 && rg.y < 1.0 && abs(vSpL.z) > 2.0) {
+    vec2 ci = floor(rg), q = (fract(rg) - 0.5) / vec2(0.34, 0.38);
+    float hb = shH(ci + vec2(vSpId * 5.0 + 2.0, 9.0));
+    float inb = step(abs(q.x), 1.0) * step(abs(q.y), 1.0), w = 0.2, st = 0.0;
+    st = max(st, step(0.4, fract(hb * 7.0)) * step(abs(q.y - 0.8), w));
+    st = max(st, step(0.5, fract(hb * 13.0)) * step(abs(q.y), w));
+    st = max(st, step(0.4, fract(hb * 17.0)) * step(abs(q.x + 0.8), w));
+    st = max(st, step(0.5, fract(hb * 23.0)) * step(abs(q.x - 0.8), w) * step(q.y, 0.2));
+    st = max(st, step(0.6, fract(hb * 31.0)) * step(abs(q.y + 0.8), w));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.66), inb * st * 0.55 * (0.6 + 0.4 * shN(vSpL.xy * 6.0)));
+  }
+  // light spill: the gondola windows warm the belly above them, the ad-screen lifts the fabric round it
+  float gsp = exp(-length(vec2((vSpL.x - 2.0) / 6.5, vSpL.z / 2.6))) * smoothstep(-3.6, -6.0, vSpL.y);
+  shGlow += vec3(1.0, 0.62, 0.32) * gsp * 0.035 * tone;
+  float asp = exp(-max(max(abs(vSpL.x - 1.0) - 7.2, abs(vSpL.y + 0.3) - 1.75), 0.0) * 0.9) * step(2.0, abs(vSpL.z));
+  shGlow += vec3(0.1, 0.55, 0.9) * asp * 0.03 * tone;
   // flank ad-screen: scrolling glyph blocks on both sides, framed in brass
   float sx = vSpL.x - 1.0;
   if (abs(sx) < 7.2 && abs(vSpL.y + 0.3) < 1.75) {
@@ -7170,7 +7198,7 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
     st = max(st, step(0.7, fract(hb * 31.0)) * step(abs(q.y + 0.8), w));
     float glyph = on * inb * st;
     float hue = step(0.5, shH(vec2(row, vSpId + 1.0)));
-    vec3 sc = mix(vec3(1.0, 0.18, 0.55), vec3(0.0, 0.85, 1.0), hue);
+    vec3 sc = mix(vec3(1.0, 0.10, 0.14), vec3(0.0, 0.85, 1.0), hue);   // detailer p5: crimson rows (was pink: no magenta in the blue city)
     float flick = 0.85 + 0.15 * sin(uTime * 23.0 + row);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.015, 0.03), frame);
     float scan = 0.85 + 0.15 * sin(vSpL.y * 60.0);
@@ -7178,20 +7206,52 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.42, 0.2), (1.0 - frame));
   }
 } else if (vSpPart > 5.5 && vSpPart < 6.5) {
-  // gondola: riveted dark panels with a warm window band and a few dark cabins
+  // gondola (detailer p5): riveted plating, a row of framed cabin windows with mullions and curtains,
+  // portholes on the lower deck, a wrap-round bridge glazing at the bow; warm, dimmer than the old band
   float y = vSpL.y + 7.65;
-  float wx = fract((vSpL.x - 2.0) / 0.9);
-  float band = step(-0.15, y) * step(y, 0.42);
-  float win = band * step(0.14, wx) * step(wx, 0.86) * step(abs(vSpL.x - 2.0), 5.2);
-  float lit = step(0.18, shH(vec2(floor((vSpL.x - 2.0) / 0.9), vSpId)));
-  vec3 wc = mix(vec3(1.0, 0.72, 0.4), vec3(1.0, 0.86, 0.62), shH(vec2(floor(vSpL.x / 0.9), 3.0 + vSpId)));
-  shGlow = wc * win * lit * 1.5;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.45, 0.2), step(abs(y - 0.62), 0.05) + step(abs(y + 0.3), 0.04));
-  diffuseColor.rgb *= 0.85 + 0.15 * step(0.08, fract(vSpL.x / 1.8));
+  float gx = vSpL.x - 2.0;
+  float gaa = clamp(fwidth(vSpL.x) + fwidth(vSpL.y), 0.003, 0.2);
+  float ci = floor(gx / 0.9), wx = (fract(gx / 0.9) - 0.5) * 0.9;
+  float wsd = max(abs(wx) - 0.30, abs(y - 0.16) - 0.21) ;
+  float cabin = step(abs(gx + 0.6), 4.3);
+  float win = cabin * smoothstep(gaa, -gaa, wsd);
+  float frame = cabin * smoothstep(0.045 + gaa, 0.045 - gaa, wsd) * (1.0 - win);
+  float mull = smoothstep(0.015 + gaa, 0.015 - gaa, abs(wx)) + smoothstep(0.012 + gaa, 0.012 - gaa, abs(y - 0.24));
+  float lh = shH(vec2(ci, vSpId + 4.0));
+  float lit = step(0.3, lh);
+  float curtain = step(0.75, lh) * step(abs(wx), 0.3) * smoothstep(0.02, 0.2, abs(wx) - 0.08);
+  vec3 wc = mix(vec3(1.0, 0.50, 0.17), vec3(1.0, 0.66, 0.30), shH(vec2(ci, 3.0 + vSpId)));
+  float inner = 0.45 + 0.55 * smoothstep(-0.05, 0.37, y);
+  shGlow = wc * win * lit * (1.0 - 0.75 * clamp(mull, 0.0, 1.0)) * (1.0 - 0.5 * curtain) * inner * 0.85;
+  // bridge glazing at the bow: tall raked panes, dim instrument glow
+  float bz = step(4.0, gx) * step(gx, 5.55);
+  float bp = bz * smoothstep(gaa, -gaa, max(abs(fract(atan(vSpL.z, gx - 3.2) * 5.0) - 0.5) - 0.42, abs(y - 0.2) - 0.3));
+  shGlow += vec3(0.25, 0.75, 0.9) * bp * 0.22 * (0.4 + 0.6 * smoothstep(0.5, -0.1, y));
+  // portholes on the lower deck
+  float px = (fract(gx / 1.35 + 0.5) - 0.5) * 1.35;
+  float pd = length(vec2(px, y + 0.42));
+  float port = step(abs(gx + 0.6), 4.0) * smoothstep(0.1 + gaa, 0.1 - gaa, pd);
+  float pring = step(abs(gx + 0.6), 4.0) * smoothstep(0.15 + gaa, 0.15 - gaa, pd) * (1.0 - port);
+  shGlow += vec3(1.0, 0.7, 0.4) * port * step(0.45, shH(vec2(floor(gx / 1.35 + 0.5), vSpId + 8.0))) * 0.6;
+  vec3 ga = diffuseColor.rgb * (0.8 + 0.2 * shN(vec2(vSpL.x * 3.0, y * 5.0)));
+  ga *= 1.0 - 0.45 * smoothstep(0.012 + gaa, 0.012 - gaa, abs(fract(gx / 1.8) - 0.5) * 1.8);              // plate seams
+  ga *= 1.0 + 0.5 * smoothstep(0.03, 0.0, length(vec2((fract(gx / 0.3) - 0.5) * 0.3, abs(y - 0.02) - 0.56)));   // rivet rows
+  ga = mix(ga, vec3(0.6, 0.45, 0.2), smoothstep(0.035 + gaa, 0.035 - gaa, abs(y - 0.62)) + smoothstep(0.03 + gaa, 0.03 - gaa, abs(y + 0.72)));
+  ga = mix(ga, vec3(0.5, 0.38, 0.18), max(frame, pring));
+  ga = mix(ga, vec3(0.01, 0.012, 0.016), max(max(win, port), bp));
+  diffuseColor.rgb = ga;
 }`)
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSpEm + shGlow;');
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSpEm + shGlow;')
+          .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+{ // detailer p5: derivative bump from the envelope relief height
+  vec3 sgX = dFdx(-vViewPosition), sgY = dFdy(-vViewPosition);
+  vec3 r1 = cross(sgY, normal), r2 = cross(normal, sgX);
+  float det = dot(sgX, r1);
+  vec3 grad = sign(det) * (dFdx(shBump) * r1 + dFdy(shBump) * r2);
+  normal = normalize(abs(det) * normal - grad);
+}`);
       };
-      hullMat.customProgramCacheKey = () => 'spHull2';
+      hullMat.customProgramCacheKey = () => 'spHull3';
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
       const gearMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.38, envMapIntensity: 1.6 });
       gearMat.onBeforeCompile = (sh) => {
@@ -7657,7 +7717,7 @@ void main() {
   float fall = (0.08 + 0.92 * exp(-(1.0 - vH) * 2.6)) * smoothstep(0.0, 0.18, 1.0 - vH) * smoothstep(0.0, 0.2, vH);
   float dust = 0.2 + 1.1 * spNoise(vWp.xz * 0.09 + vec2(uTime * 0.25, vWp.y * 0.06 - uTime * 0.6)) * spNoise(vWp.zy * 0.05 + vec2(uTime * 0.11, 3.0))
                     * (0.7 + 0.3 * spNoise(vWp.xy * 0.9 + vec2(0.0, uTime * 3.0)));   // drifting haze + rain glitter (r4/A: patchier)
-  vec3 col = vec3(0.45, 0.75, 1.0) * core * fall * dust * 0.3;   // r4/A: ~40% of r3 (read as cardboard cones)
+  vec3 col = vec3(0.45, 0.75, 1.0) * core * fall * dust * 0.4;   // r4/A: ~40% of r3 (read as cardboard cones)
   gl_FragColor = vec4(col, 1.0);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -7919,43 +7979,117 @@ void main() {
       });
 
       // Train cars: lit window band, doors, brass waist stripe, headlight on the end faces.
-      const trainMat = new THREE.MeshStandardMaterial({ color: 0x24303a, metalness: 0.5, roughness: 0.4 });
+      // detailer p5 (airships-train): the car is a lofted body (aPart 1) with bogies, underfloor gear, roof
+      // units, a pantograph (aPart 2, every third car) and gangway bellows (aPart 3, not on the tail car).
+      // The side shader draws rounded gasketed windows, two-leaf doors, a destination display, panel seams,
+      // grime and a dim cool interior (the old band was a run of blown-out cream rectangles); only the
+      // lead / tail car ends carry a windscreen and lamps.
+      const trainMat = new THREE.MeshStandardMaterial({ color: 0x24303a, metalness: 0.5, roughness: 0.4, vertexColors: true });
       trainMat.onBeforeCompile = (sh) => {
         rimPatch(sh, 1.0, 0.06);
+        sh.uniforms.uTime = uTime;
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vSpL; varying vec3 vSpN;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpL = position; vSpN = normal;');
+          .replace('#include <common>', '#include <common>\nattribute float aPart; varying vec3 vSpL; varying vec3 vSpN; varying float vSpPart; varying float vSpId;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpL = position; vSpN = normal; vSpPart = aPart;\n#ifdef USE_INSTANCING\nvSpId = float(gl_InstanceID);\n#else\nvSpId = 0.0;\n#endif\nif (aPart > 1.5 && aPart < 2.5 && abs(mod(vSpId, 3.0) - 1.0) > 0.5) transformed = vec3(0.0, 2.3, 0.0);\nif (aPart > 2.5 && aPart < 3.5 && mod(vSpId, 6.0) > 4.5) transformed = vec3(0.0, 1.2, 0.0);');
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vSpL; varying vec3 vSpN;')
+          .replace('#include <common>', `#include <common>
+uniform float uTime; varying vec3 vSpL; varying vec3 vSpN; varying float vSpPart; varying float vSpId;
+float trH(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float trN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(trH(i), trH(i+vec2(1.,0.)), u.x), mix(trH(i+vec2(0.,1.)), trH(i+vec2(1.,1.)), u.x), u.y); }
+float trBox(vec2 q, vec2 h, float r){ vec2 d = abs(q) - (h - r); return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }`)
           .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `vec3 spGlow = vec3(0.0);
 vec4 diffuseColor = vec4( diffuse, opacity );
-if (abs(vSpN.z) > 0.5) {
-  float wx = fract(vSpL.x / 1.1 + 0.5);
-  float door = step(abs(abs(vSpL.x) - 2.75), 0.42);
-  float win = step(1.05, vSpL.y) * step(vSpL.y, 1.72) * step(0.10, wx) * step(wx, 0.90) * step(abs(vSpL.x), 4.25);
-  float dwin = door * step(0.95, vSpL.y) * step(vSpL.y, 1.8) * step(0.03, abs(abs(vSpL.x) - 2.75));
-  float wi = floor(vSpL.x / 1.1 + 0.5);
-  float wh = fract(sin(wi * 12.9898 + sign(vSpL.z) * 4.1) * 43758.5453);
-  float wy = (vSpL.y - 1.05) / 0.67;
-  float interior = 0.45 + 0.55 * smoothstep(0.35, 1.0, wy);
-  float seat = 1.0 - 0.55 * step(wy, 0.38) * step(0.2, fract(vSpL.x / 1.1 + 0.5 + 0.25));
-  vec2 hp = vec2((wx - 0.35 - wh * 0.3) * 1.1, vSpL.y - 1.38);
-  float pax = step(0.45, wh) * max(step(length(hp * vec2(1.0, 0.85)), 0.085), step(abs(hp.x), 0.16) * step(hp.y, -0.06));
-  float strip = step(0.92, wy);
-  vec3 wcol = mix(vec3(1.0, 0.78, 0.5), vec3(0.75, 0.9, 1.0), step(0.7, wh));
-  spGlow = wcol * max(win * (1.0 - door), dwin) * (interior * seat * (1.0 - 0.9 * pax) * 0.55 + strip * 0.45);
-  float stripe = step(0.78, vSpL.y) * step(vSpL.y, 0.90);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.14), stripe);
-  spGlow += vec3(0.0, 0.8, 1.0) * step(0.28, vSpL.y) * step(vSpL.y, 0.34) * 0.9;
-} else if (abs(vSpN.x) > 0.5) {
-  float ws = step(1.05, vSpL.y) * step(vSpL.y, 1.75) * step(abs(vSpL.z), 0.85);
-  spGlow = vec3(1.0, 0.86, 0.62) * ws * 0.9;
-  float hlx = length(vec2(abs(vSpL.z) - 0.62, vSpL.y - 0.6));
-  spGlow += (vSpN.x > 0.0 ? vec3(1.0, 0.95, 0.8) : vec3(1.0, 0.1, 0.1)) * step(hlx, 0.16) * 2.0;
+if (vSpPart > 0.5 && vSpPart < 1.5) {
+  float cid = mod(vSpId, 6.0);
+  float carH = trH(vec2(vSpId * 3.1 + 1.0, 7.0));
+  float aa = clamp(fwidth(vSpL.x) + fwidth(vSpL.y), 0.004, 0.3);
+  float grime = trN(vec2(vSpL.x * 7.0 + vSpId * 9.0, vSpL.y * 0.9)) * 0.6 + trN(vSpL.xy * 2.3 + vSpId) * 0.4;
+  if (abs(vSpN.z) > 0.6 && vSpL.y < 1.93) {
+    float sd = sign(vSpL.z), ax = abs(vSpL.x);
+    float dxl = abs(ax - 2.75);
+    float door = step(dxl, 0.47);
+    // windows: 5 panes between the doors, one pane beyond each door
+    float wp = vSpL.x / 0.73 + 0.5;
+    float wi = ax < 1.83 ? floor(wp) : 9.0 * sign(vSpL.x);
+    vec2 wq = ax < 1.83 ? vec2((fract(wp) - 0.5) * 0.73, vSpL.y - 1.38) : vec2(ax - 3.72, vSpL.y - 1.38);
+    float zone = max(step(ax, 1.825), step(3.3, ax) * step(ax, 4.14));
+    float wsd = trBox(wq, vec2(0.295, 0.29), 0.07);
+    float win = zone * smoothstep(aa, -aa, wsd);
+    float gask = zone * smoothstep(0.035 + aa, 0.035 - aa, wsd) * (1.0 - win);
+    // doors: two leaves with tall narrow panes, a centre seam and a recessed outline
+    vec2 dq = vec2(abs(dxl - 0.215), vSpL.y - 1.34);
+    float dsd = trBox(dq, vec2(0.125, 0.36), 0.05);
+    float dwin = door * smoothstep(aa, -aa, dsd);
+    float dgask = door * smoothstep(0.03 + aa, 0.03 - aa, dsd) * (1.0 - dwin);
+    float dseam = step(0.52, vSpL.y) * step(vSpL.y, 1.84) * max(smoothstep(0.012 + aa, 0.012 - aa, dxl), smoothstep(0.016 + aa, 0.016 - aa, abs(dxl - 0.45)));
+    dseam = max(dseam, door * smoothstep(0.012 + aa, 0.0, abs(vSpL.y - 0.535)));
+    // interior: dim cool tubes on the ceiling, seat backs, the odd standing or seated passenger
+    float wy = clamp((vSpL.y - 1.09) / 0.58, 0.0, 1.0);
+    float wh = trH(vec2(wi * 3.7 + sd * 11.0, vSpId + 2.0));
+    float interior = 0.22 + 0.78 * smoothstep(0.25, 1.0, wy);
+    float seat = 1.0 - 0.6 * step(wy, 0.30) * step(0.18, fract(vSpL.x / 0.73 + 0.75));
+    vec2 hp = vec2(wq.x - (wh - 0.5) * 0.3, vSpL.y - 1.42 - step(0.8, wh) * 0.1);
+    float pax = step(0.42, wh) * max(smoothstep(0.09 + aa, 0.09 - aa, length(hp * vec2(1.0, 0.85))), smoothstep(0.17 + aa, 0.17 - aa, abs(hp.x)) * step(hp.y, -0.07));
+    float tube = smoothstep(0.86, 0.93, wy) * step(0.08, fract(vSpL.x / 1.46));
+    float pole = smoothstep(0.02 + aa, 0.02 - aa, abs(fract(vSpL.x / 1.46 + 0.5) - 0.5) * 1.46) * 0.5;
+    vec3 wcol = mix(vec3(0.50, 0.80, 1.0), vec3(1.0, 0.80, 0.56), step(0.72, carH));
+    float flick = carH < 0.22 ? 0.35 + 0.65 * step(0.35, trH(vec2(floor(uTime * 11.0), vSpId))) : 1.0;
+    float lum = (interior * seat * (1.0 - 0.92 * pax) * (1.0 - pole) * 0.34 + tube * 0.5) * flick;
+    float glassA = max(win * (1.0 - door), dwin);
+    spGlow = wcol * glassA * lum * (0.85 + 0.15 * wh);
+    // painted body: belt grooves, panel seams, red waist band, grime rising from the skirt
+    vec3 alb = diffuseColor.rgb * (0.80 + 0.35 * trH(vec2(floor(vSpL.x / 1.46 + 0.5), vSpId)) * 0.4);
+    float seamV = smoothstep(0.012 + aa, 0.012 - aa, abs(fract(vSpL.x / 1.46) - 0.5) * 1.46) * step(vSpL.y, 1.0) * (1.0 - door);
+    float seamH = max(smoothstep(0.012 + aa, 0.012 - aa, abs(vSpL.y - 1.0)), smoothstep(0.012 + aa, 0.012 - aa, abs(vSpL.y - 1.80)));
+    alb = mix(alb, vec3(0.30, 0.035, 0.05), step(0.84, vSpL.y) * step(vSpL.y, 0.93) * (1.0 - door));
+    alb *= 1.0 - 0.55 * max(seamV, seamH) - 0.7 * dseam;
+    alb *= 0.55 + 0.45 * smoothstep(0.45, 1.1, vSpL.y + grime * 0.35);
+    alb *= 0.82 + 0.18 * grime;
+    alb = mix(alb, vec3(0.006, 0.007, 0.009), max(gask, dgask));
+    alb = mix(alb, vec3(0.010, 0.016, 0.022), glassA);
+    diffuseColor.rgb = alb;
+    // destination display over each door (amber dot matrix), thin cyan sill light on the skirt
+    vec2 sg = vec2((ax - 2.75 + 0.36) / 0.09, (vSpL.y - 1.745) / 0.03);
+    float sgOn = step(dxl, 0.36) * step(1.745, vSpL.y) * step(vSpL.y, 1.835);
+    float dot2 = step(0.42, trH(floor(sg) + vec2(floor(uTime * 0.25) * 3.0, 5.0))) * smoothstep(0.5, 0.3, length(fract(sg) - 0.5));
+    spGlow += vec3(1.0, 0.55, 0.12) * sgOn * dot2 * 0.9;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.004), sgOn);
+    spGlow += vec3(0.0, 0.75, 1.0) * smoothstep(0.022 + aa, 0.022 - aa, abs(vSpL.y - 0.50)) * 0.55;
+    // door-open warning lamp beside each door
+    spGlow += vec3(1.0, 0.08, 0.06) * smoothstep(0.03 + aa, 0.03 - aa, length(vec2(dxl - 0.56, vSpL.y - 1.80))) * 0.8;
+  } else if (abs(vSpN.x) > 0.6) {
+    float fr = step(0.0, vSpN.x);
+    float lead = fr * step(cid, 0.5), tail = (1.0 - fr) * step(4.5, cid);
+    float cab = max(lead, tail);
+    vec2 q = vec2(vSpL.z, vSpL.y);
+    float scr = smoothstep(aa, -aa, trBox(q - vec2(0.0, 1.48), vec2(0.82, 0.36), 0.12));
+    float mull = smoothstep(0.02 + aa, 0.02 - aa, abs(q.x));
+    vec3 alb = diffuseColor.rgb * (0.7 + 0.3 * grime);
+    if (cab > 0.5) {
+      alb = mix(alb, vec3(0.008, 0.012, 0.018), scr);
+      spGlow = vec3(0.45, 0.75, 1.0) * scr * (1.0 - mull) * 0.07 * smoothstep(1.1, 1.8, q.y);
+      float lamp = smoothstep(0.11 + aa, 0.11 - aa, length(vec2(abs(q.x) - 0.68, q.y - 0.74)));
+      float bar = smoothstep(0.02 + aa, 0.02 - aa, abs(q.y - 0.98)) * step(abs(q.x), 0.86);
+      vec3 lc = lead > 0.5 ? vec3(1.0, 0.95, 0.82) : vec3(1.0, 0.07, 0.08);
+      spGlow += lc * (lamp * 2.2 + bar * 0.5);
+      vec2 dg = vec2((q.x + 0.5) / 0.1, (q.y - 1.93) / 0.035);
+      float dOn = step(abs(q.x), 0.5) * step(1.93, q.y) * step(q.y, 2.07);
+      spGlow += vec3(1.0, 0.55, 0.12) * dOn * step(0.45, trH(floor(dg) + 3.0)) * smoothstep(0.5, 0.3, length(fract(dg) - 0.5)) * lead;
+      alb = mix(alb, vec3(0.004), dOn);
+    } else {
+      alb *= 0.6;   // gangway end: door with a small lit pane behind the bellows
+      spGlow = vec3(0.5, 0.8, 1.0) * smoothstep(aa, -aa, trBox(q - vec2(0.0, 1.45), vec2(0.2, 0.3), 0.05)) * 0.12;
+    }
+    diffuseColor.rgb = alb;
+  } else {
+    // roof and shoulders: weathered, streaked along the car
+    diffuseColor.rgb *= (0.5 + 0.3 * grime) * (0.85 + 0.15 * trN(vec2(vSpL.x * 0.6, vSpL.z * 9.0)));
+  }
 }`)
           .replace('totalEmissiveRadiance = emissive;', 'totalEmissiveRadiance = emissive + spGlow;');
       };
-      trainMat.customProgramCacheKey = () => 'spTrain';
+      trainMat.customProgramCacheKey = () => 'spTrainP5';
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x8fdcff, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, emissive: 0x06303c });
       const cableMat = new THREE.LineBasicMaterial({ color: 0x0b0a10 });
 
@@ -8098,12 +8232,73 @@ if (abs(vSpN.z) > 0.5) {
         return mergeGeos(parts);
       })();
       GEO.car = (() => {
-        const roof = new THREE.CylinderGeometry(1.1, 1.1, 8.7, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).scale(1, 0.32, 1).translate(0, 2.05, 0);
-        return mergeGeos([
-          { geo: new THREE.BoxGeometry(8.7, 1.9, 2.2).translate(0, 1.15, 0) },
-          { geo: roof },
-          { geo: new THREE.BoxGeometry(7.6, 0.28, 1.5).translate(0, 0.1, 0) },
-        ]);
+        // detailer p5: lofted car body (tumblehome skirt, flat window side, rounded shoulders and crown,
+        // bevelled ends), two bogies with wheels on the rails, underfloor boxes, roof units, a single-arm
+        // pantograph and gangway bellows. Origin at rail level, +x forward, body half width 1.1.
+        const parts = [];
+        const sec = new THREE.Shape();
+        sec.moveTo(-0.98, 0.42); sec.lineTo(0.98, 0.42); sec.lineTo(1.1, 0.64); sec.lineTo(1.1, 1.92);
+        sec.bezierCurveTo(1.08, 2.18, 0.86, 2.33, 0.55, 2.37); sec.quadraticCurveTo(0, 2.43, -0.55, 2.37);
+        sec.bezierCurveTo(-0.86, 2.33, -1.08, 2.18, -1.1, 1.92); sec.lineTo(-1.1, 0.64); sec.lineTo(-0.98, 0.42);
+        const BL = 8.6;
+        const body = new THREE.ExtrudeGeometry(sec, { depth: BL - 0.2, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelOffset: -0.1, bevelSegments: 2, curveSegments: 5 });
+        body.translate(0, 0, -(BL - 0.2) / 2).rotateY(Math.PI / 2);
+        parts.push({ geo: body, color: 0xffffff, part: 1 });
+        const bx = (w, h, d, x, y, z, color, part, em) => parts.push({ geo: new THREE.BoxGeometry(w, h, d).translate(x, y, z), color, part: part || 0, em });
+        const rd = (ax, ay, az, bxx, by, bz, t, color, part) => {
+          const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bxx, by, bz), d = b.clone().sub(a), len = d.length();
+          const g = new THREE.CylinderGeometry(t, t, len, 5);
+          g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+          g.translate((ax + bxx) / 2, (ay + by) / 2, (az + bz) / 2);
+          parts.push({ geo: g, color, part: part || 0 });
+        };
+        const DK = 0x30343a, MD = 0x505660, LT = 0x8a8f98;
+        // bogies
+        for (const X of [-2.95, 2.95]) {
+          for (const z of [-0.62, 0.62]) {
+            for (const dx of [-0.62, 0.62]) {
+              parts.push({ geo: new THREE.CylinderGeometry(0.3, 0.3, 0.1, 14).rotateX(Math.PI / 2).translate(X + dx, 0.3, z), color: MD });
+              parts.push({ geo: new THREE.CylinderGeometry(0.33, 0.33, 0.025, 14).rotateX(Math.PI / 2).translate(X + dx, 0.3, z - Math.sign(z) * 0.06), color: DK });   // flange
+              bx(0.22, 0.2, 0.1, X + dx, 0.3, z + Math.sign(z) * 0.14, LT);                                                         // axle box
+              parts.push({ geo: new THREE.CylinderGeometry(0.07, 0.07, 0.2, 6).translate(X + dx * 0.45, 0.42, z + Math.sign(z) * 0.14), color: DK });   // coil spring
+            }
+            bx(1.9, 0.12, 0.09, X, 0.36, z + Math.sign(z) * 0.14, DK);                                                              // side frame
+            bx(0.5, 0.16, 0.07, X, 0.16, z + Math.sign(z) * 0.03, DK);                                                              // brake unit
+          }
+          for (const dx of [-0.62, 0.62]) parts.push({ geo: new THREE.CylinderGeometry(0.06, 0.06, 1.24, 6).rotateX(Math.PI / 2).translate(X + dx, 0.3, 0), color: DK });   // axle
+          bx(0.4, 0.18, 1.5, X, 0.4, 0, DK);                                                                                        // bolster
+          bx(0.9, 0.22, 0.7, X, 0.26, 0, MD);                                                                                       // traction motor
+        }
+        // underfloor equipment between the bogies
+        bx(1.5, 0.3, 0.62, -0.9, 0.27, -0.6, DK); bx(0.9, 0.24, 0.5, 0.7, 0.3, -0.62, MD); bx(1.2, 0.3, 0.6, 0.3, 0.27, 0.62, DK);
+        bx(0.7, 0.2, 0.5, -1.2, 0.32, 0.64, MD);
+        parts.push({ geo: new THREE.CylinderGeometry(0.14, 0.14, 1.3, 8).rotateZ(Math.PI / 2).translate(-0.4, 0.26, 0.05), color: MD });   // air reservoir
+        for (const z of [-0.98, 0.98]) bx(3.4, 0.06, 0.04, 0, 0.4, z, LT);                                                          // skirt rail
+        // roof: two AC units with grille slats, conduit, antenna
+        for (const X of [-2.5, 0.2]) {
+          bx(1.7, 0.16, 1.05, X, 2.46, 0, MD);
+          for (let k = -3; k <= 3; k++) bx(0.05, 0.03, 0.9, X + k * 0.22, 2.555, 0, DK);
+        }
+        bx(8.0, 0.05, 0.08, 0, 2.39, 0.62, DK); bx(8.0, 0.05, 0.08, 0, 2.39, -0.62, DK);
+        // pantograph (part 2: shown on every third car)
+        const PX = 2.6, PY0 = 2.42, PYT = 3.86;
+        bx(1.3, 0.06, 0.9, PX, PY0 + 0.03, 0, DK, 2);
+        for (const z of [-0.36, 0.36]) parts.push({ geo: new THREE.CylinderGeometry(0.06, 0.08, 0.14, 6).translate(PX - 0.5, PY0 + 0.12, z), color: 0x6a3a22, part: 2 });   // insulators
+        rd(PX - 0.5, PY0 + 0.18, -0.36, PX + 0.55, PY0 + 0.78, 0, 0.035, MD, 2); rd(PX - 0.5, PY0 + 0.18, 0.36, PX + 0.55, PY0 + 0.78, 0, 0.035, MD, 2);
+        rd(PX + 0.55, PY0 + 0.78, 0, PX - 0.25, PYT - 0.06, 0, 0.03, MD, 2);
+        rd(PX - 0.3, PY0 + 0.2, 0, PX + 0.45, PY0 + 0.7, 0.1, 0.018, LT, 2);                                                         // thrust rod
+        for (const dx of [-0.16, 0.16]) {
+          bx(0.07, 0.035, 1.25, PX - 0.25 + dx, PYT - 0.02, 0, LT, 2);                                                               // collector strips
+          for (const z of [-1, 1]) rd(PX - 0.25 + dx, PYT - 0.02, z * 0.62, PX - 0.25 + dx, PYT - 0.16, z * 0.8, 0.018, LT, 2);       // horns
+        }
+        bx(0.36, 0.03, 0.05, PX - 0.25, PYT - 0.05, 0, MD, 2);
+        // gangway bellows + coupler toward the next car (part 3: not on the tail car)
+        for (let k = 0; k < 3; k++) bx(0.14, 1.72 - (k % 2) * 0.08, 1.36 - (k % 2) * 0.08, -BL / 2 - 0.1 - k * 0.14, 1.34, 0, 0x101216, 3);
+        bx(0.5, 0.12, 0.16, -BL / 2 - 0.2, 0.46, 0, DK, 3);
+        // nose coupler, wiper, snow plough lip under both ends
+        bx(0.3, 0.14, 0.2, BL / 2 + 0.1, 0.46, 0, DK);
+        for (const e of [-1, 1]) bx(0.08, 0.2, 1.7, e * (BL / 2 - 0.15), 0.3, 0, DK);
+        return mergeGeos(parts);
       })();
       GEO.ship = (() => {
         // Rigid-airship hull: a smooth lathe envelope (rounded nose, long parallel midbody, tapered
@@ -8174,7 +8369,8 @@ if (abs(vSpN.z) > 0.5) {
           for (const x of [GX - 4.5, GX - 1, GX + 2.5, GX + 5]) rod(x, GY + 0.9, z * 0.7, x + (x > GX ? -1.2 : 1.2), -R + 0.35, z * 1.6, 0.06, COL.brassDk);
         }
         parts.push({ geo: new THREE.CylinderGeometry(0.55, 0.75, 0.75, 14).translate(5.5, GY - 1.2, 0), color: COL.brass });   // searchlight turret
-        parts.push({ geo: new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(5.5, GY - 1.55, 0), color: 0xfff2d8, em: 2.2 });
+        parts.push({ geo: new THREE.SphereGeometry(0.36, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.6, 1).translate(5.5, GY - 1.6, 0), color: 0xd8ecff, em: 1.7 });   // detailer p5: a lens in its housing (was a 1 m glowing ball)
+        parts.push({ geo: new THREE.CylinderGeometry(0.5, 0.56, 0.3, 14, 1, true).translate(5.5, GY - 1.66, 0), color: COL.brassDk });
         // engine pods on outriggers
         for (const z of [-1, 1]) {
           const PX = -6, PY = -R * 0.62, PZ = z * (R + 1.6);
@@ -8187,6 +8383,53 @@ if (abs(vSpN.z) > 0.5) {
           rod(PX - 0.8, PY + 0.2, PZ, PX - 1.6, PY + 1.9, z * (R - 0.6), 0.12, COL.brassDk);
           rod(PX, PY - 0.5, PZ, PX, -R + 0.3, z * 1.2, 0.08, COL.brassDk);
           box(0.5, 0.18, 0.5, PX + 2.2, PY, PZ, 0xff9040, 1.6);                                     // exhaust glow
+        }
+        // ── detailer p5 (airships-train): small-scale structure ──
+        {
+          // bow battens: 12 stiffening ribs running back from the mooring cap over the nose
+          for (let k = 0; k < 12; k++) {
+            const an = (k + 0.5) / 12 * Math.PI * 2, ca = Math.cos(an), sa = Math.sin(an);
+            let px = H - 0.5;
+            for (const nx of [H - 1.6, H - 3.4, H - 5.6, H - 8.0]) { rod(px, (rAt(px) + 0.04) * ca, (rAt(px) + 0.04) * sa, nx, (rAt(nx) + 0.04) * ca, (rAt(nx) + 0.04) * sa, 0.045, COL.brassDk); px = nx; }
+          }
+          // dorsal catwalk with stanchions and a lifeline, gas-valve hoods, beacon mast
+          box(30, 0.06, 0.5, -1, R + 0.05, 0, COL.brassDk);
+          for (let x = -16; x <= 14; x += 2) box(0.035, 0.55, 0.035, x, R + 0.33, 0.22, COL.brassDk);
+          box(30, 0.03, 0.03, -1, R + 0.6, 0.22, COL.brassDk);
+          for (const x of [-12, -6, 4.5, 10]) {
+            parts.push({ geo: new THREE.CylinderGeometry(0.34, 0.42, 0.22, 10).translate(x, R * Math.cos(0.28) + 0.08, R * Math.sin(0.28) * (x > 0 ? 1 : -1)), color: COL.brass });
+            parts.push({ geo: new THREE.SphereGeometry(0.34, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1).translate(x, R * Math.cos(0.28) + 0.19, R * Math.sin(0.28) * (x > 0 ? 1 : -1)), color: COL.brassDk });
+          }
+          parts.push({ geo: new THREE.CylinderGeometry(0.03, 0.06, 1.3, 6).translate(0, R + 0.7, 0), color: COL.brassDk });
+          parts.push({ geo: new THREE.SphereGeometry(0.11, 8, 6).translate(0, R + 1.38, 0), color: 0xff2030, em: 1.5 });
+          rod(0, R + 1.25, 0, 6, R + 0.08, 0, 0.012, COL.brassDk); rod(0, R + 1.25, 0, -6, R + 0.08, 0, 0.012, COL.brassDk);   // aerial wires
+          // fin bracing wires: tip of each fin down to the hull on both sides
+          for (let a = 0; a < 4; a++) {
+            const ca = Math.cos(a * Math.PI / 2), sa = Math.sin(a * Math.PI / 2);
+            const tipR = sink(-21) + 2.85;
+            for (const sd of [-1, 1]) for (const [fxx, hx] of [[-19.4, -17.2], [-14.6, -13.0]]) {
+              const fr = fxx < -17 ? tipR : sink(fxx) + 1.0, hr = rAt(hx) + 0.03, off = sd * 0.42;
+              // fin plane: radial dir (0, ca, sa) rotated like the fin (rotateX): y = r*ca, z = r*sa ; lateral = (0, -sa, ca)
+              rod(fxx, fr * ca, fr * sa, hx, hr * Math.cos(off) * ca - hr * Math.sin(off) * sa, hr * Math.cos(off) * sa + hr * Math.sin(off) * ca, 0.018, COL.brassDk);
+            }
+          }
+          // gondola: access trunk up into the keel, bow handling lines, ventral aerial and skid, lamp yoke
+          parts.push({ geo: new THREE.CylinderGeometry(0.42, 0.5, 1.5, 10).translate(GX - 1.5, -R - 0.25, 0), color: 0x3a3238 });
+          parts.push({ geo: new THREE.CylinderGeometry(0.52, 0.52, 0.08, 10).translate(GX - 1.5, -R + 0.05, 0), color: COL.brass });
+          for (const z of [-1, 1]) { rod(5.5, GY - 0.85, z * 0.5, 5.5, GY - 1.6, z * 0.62, 0.035, COL.brassDk); rod(GX + 5.6, GY + 0.3, z * 0.5, 15.5, -rAt(15.5) * 0.985, z * 0.9, 0.014, COL.brassDk); }
+          rod(GX - 4.6, GY - 1.0, 0, GX - 5.4, GY - 2.2, 0, 0.02, COL.brassDk);
+          parts.push({ geo: new THREE.SphereGeometry(0.3, 10, 6).scale(1.6, 0.7, 0.8).translate(GX - 2.6, GY - 1.25, 0), color: COL.brassDk });   // landing bumper
+          rod(GX - 2.6, GY - 0.95, 0, GX - 2.6, GY - 1.2, 0, 0.05, COL.brassDk);
+          for (let k = 0; k < 4; k++) rod(GX + 1.5 + k * 0.01, GY - 0.95, -1.24, GX + 1.5, GY - 0.95 - 0.5 - k * 0.5, -1.24, 0.012, COL.brassDk);   // drop line
+          // engine nacelles: radiator fins, exhaust stack, nav lamp, faired pylon
+          for (const z of [-1, 1]) {
+            const PX = -6, PY = -R * 0.62, PZ = z * (R + 1.6);
+            for (let k = 0; k < 5; k++) parts.push({ geo: new THREE.CylinderGeometry(1.02, 1.02, 0.035, 14, 1, true).rotateZ(-Math.PI / 2).translate(PX + 0.95 + k * 0.13, PY, PZ), color: COL.brassDk });
+            parts.push({ geo: new THREE.CylinderGeometry(0.1, 0.13, 1.5, 7).rotateZ(-Math.PI / 2 + 0.22).translate(PX + 1.1, PY + 0.95, PZ), color: COL.brassDk });   // exhaust stack
+            parts.push({ geo: new THREE.CylinderGeometry(0.2, 0.2, 0.12, 12, 1, true).rotateZ(-Math.PI / 2).translate(PX - 2.5, PY, PZ), color: COL.brass });        // prop hub collar
+            parts.push({ geo: new THREE.BoxGeometry(1.5, 0.1, 2.1).rotateX(z * -0.82).translate(PX, PY + 1.05, z * (R + 0.45)), color: 0x4a4038 });                  // faired pylon
+            parts.push({ geo: new THREE.SphereGeometry(0.1, 8, 6).translate(PX, PY, PZ + z * 0.98), color: z > 0 ? 0x30ff60 : 0xff2030, em: 1.6 });
+          }
         }
         // bow + stern running-light housings
         parts.push({ geo: new THREE.SphereGeometry(0.22, 8, 6).translate(0, -0.5, R + 0.05), color: 0x30ff60, em: 2 });
@@ -9485,6 +9728,11 @@ void main() {
             lbox(B.brass, 0, yT + 0.75, TZ + e * (TW + 0.05), EXT * 2, 0.05, 0.05, 0, COL.brassDk); // handrail
           }
           lbox(B.iron, 0, RAIL_Y - 0.25, TZ, EXT * 2, 0.14, TW * 2, 0, COL.soot);               // deck plate
+          // detailer p5: overhead line (contact + messenger wire under the mast arms), check rail, cable trough
+          lbox(B.iron, 0, RAIL_Y + 3.9, TZ, EXT * 2, 0.03, 0.03, 0, COL.soot);
+          lbox(B.iron, 0, RAIL_Y + 4.24, TZ, EXT * 2, 0.025, 0.025, 0, COL.soot);
+          lbox(B.iron, 0, RAIL_Y - 0.08, TZ + 0.5, EXT * 2, 0.08, 0.05, 0, COL.iron);
+          lbox(B.iron, 0, RAIL_Y - 0.1, TZ - TW + 0.28, EXT * 2, 0.16, 0.3, 0, COL.iron);
           lbox(B.brassCyl, 0, yB + 0.75, TZ + TW + 0.75, 0.42, EXT * 2, 0.42, 0, COL.copper, 0, 0, 0, 0, 0, Math.PI / 2); // steam main
           lbox(B.brassCyl, 0, yB + 1.75, TZ + TW + 0.6, 0.22, EXT * 2, 0.22, 0, COL.verd, 0, 0, 0, 0, 0, Math.PI / 2);
           const BAY = 3.15;
@@ -9499,7 +9747,9 @@ void main() {
               if (i % 2 === 0) lbox(B.iron, x0, yT + 0.4, z + e * 0.05, 0.04, 0.75, 0.04, 0, COL.iron);
             }
             lbox(B.iron, x0, yB, TZ, 0.14, 0.14, TW * 2, 0, COL.iron);
-            if (i % 2 === 0) lbox(B.iron, x0 + 0.5, RAIL_Y - 0.15, TZ, 0.3, 0.08, 1.9, 0, COL.brick);   // sleepers (every other shown)
+            for (let k = 0; k < 4; k++) lbox(B.iron, x0 + (k + 0.5) * BAY / 4, RAIL_Y - 0.15, TZ, 0.22, 0.08, 1.9, 0, k % 2 ? COL.soot : COL.brick);   // detailer p5: sleepers at ~0.8 (was one per 6.3)
+            lstrut(B.iron, x0, yB + 0.02, TZ + (i % 2 ? TW : -TW), x1, yB + 0.02, TZ + (i % 2 ? -TW : TW), 0.05, COL.iron);       // lower lateral bracing
+            for (const e of [-1, 1]) { lbox(B.iron, x0, yT - 0.2, TZ + e * TW, 0.62, 0.42, 0.3, 0, COL.ironLt); lbox(B.iron, x0, yB + 0.2, TZ + e * TW, 0.62, 0.42, 0.3, 0, COL.ironLt); }   // gusset plates at the truss nodes
             if (i % 5 === 0) lbox(B.brassCyl, x0, yB + 0.75, TZ + TW + 0.75, 0.56, 0.16, 0.56, 0, COL.brass, 0, 0, 0, 0, 0, Math.PI / 2);
           }
           // lattice piers
@@ -9533,6 +9783,9 @@ void main() {
             for (const e of [-1, 1]) for (const s of [-1, 1]) lstrut(B.iron, x + s * 1.0, top - 3.2, TZ + e * TW, x + s * 5.2, yB - 0.1, TZ + e * TW, 0.12, COL.iron);
             lbox(B.ironCyl, x, RAIL_Y + 2.0, TZ - TW - 0.1, 0.06, 5.0, 0.06, 0, COL.iron);
             lbox(B.iron, x, RAIL_Y + 4.3, TZ - TW / 2, 0.07, 0.07, TW + 0.3, 0, COL.iron);
+            lbox(B.iron, x, RAIL_Y + 4.08, TZ, 0.03, 0.4, 0.03, 0, COL.iron);                                 // dropper to the wires
+            lstrut(B.iron, x, RAIL_Y + 3.3, TZ - TW - 0.1, x, RAIL_Y + 4.28, TZ - TW * 0.4, 0.03, COL.iron);  // arm stay
+            lbox(B.brass, x, RAIL_Y + 4.3, TZ - TW - 0.02, 0.12, 0.16, 0.12, 0, 0x5a3020);                    // insulator
             lbox(B.neon, x, RAIL_Y + 4.1, TZ - TW * 0.45, 0.16, 0.16, 0.16, 0, 0xffc880, 0, x);
             lglow(x, RAIL_Y + 4.1, TZ - TW * 0.45, 0xffb060, 1.4);
             lglow(x, yB - 0.6, TZ, COL.cyan, 1.5);
@@ -10025,7 +10278,7 @@ void main() {
           _q2.setFromEuler(_e.set(-Math.PI / 2, 0, 0));
           _m.compose(_p2.set(_tg.x, 0.35, _tg.z), _q2, _s.set(rad * 2.4, rad * 2.4, 1));
           poolMesh.setMatrixAt(i, _m);
-          setDyn(di++, _p.x, _p.y, _p.z, 0xcfeaff, 7);
+          setDyn(di++, _p.x, _p.y, _p.z, 0xcfeaff, 5);
           lp(21.5, 0, 0, _p2); setDyn(di++, _p2.x, _p2.y, _p2.z, 0xffffff, 2.5);
           lp(-22, 0, 0, _p2); setDyn(di++, _p2.x, _p2.y, _p2.z, 0xffffff, (t * 1.1 + i * 0.37) % 1 < 0.12 ? 6 : 0.01);
           lp(0, -0.5, 6.4, _p2); setDyn(di++, _p2.x, _p2.y, _p2.z, 0x30ff60, 3);
