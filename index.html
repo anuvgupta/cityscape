@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.85</div>
+    <div class="title">Cityscape · v0.86</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -9198,6 +9198,9 @@ if (vSpPart > 0.5 && vSpPart < 1.5) {
         if (order) im.renderOrder = order;
         // r2/B: explicit (mutable) LOD policy for the solid props, so the street-level cull can tighten it
         if (/^sp(Pipes|Iron|IronCyl|Brass|Elbows|Discs|ValveWheels|Cones|Spires|TubeRibs|Foliage|Gears)$/.test(name)) im.userData.lodPolicy = { kind: 'prop', pxMul: 1, cell: 56, base: 1 };
+        // perf audit s3: 27 gears of ~3,560 tris sat in 3 city-wide chunks and never reached their sub-pixel levels (the
+        // level test uses the chunk's nearest point); one chunk per gear-train cluster lets the far trains decimate
+        if (name === 'spGears') im.userData.lodPolicy = { kind: 'prop', pxMul: 1, cell: 16, base: 1, budget: 10 };
         group.add(im);
         return im;
       }

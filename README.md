@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.85)
+## Current State (v0.86)
+
+Season 3 performance / LOD audit, part 3:
+- Steampunk gears (27 x ~3,560 tris) now chunk per gear-train cluster (10 chunks, was 3 city-wide ones), so far trains reach their existing sub-pixel decimated levels: gears 85k -> 37k triangles at the wide aerial camera, +3 to +7 draw calls.
+- Totals, v0.84 content without any of the audit -> v0.86 (calls / triangles, 960x540). Medium: wide aerial 364 / 1.77M -> 361 / 1.52M; mid skyline 374 / 2.15M -> 368 / 1.91M; street 425 / 2.36M -> 428 / 2.05M; market 359 / 2.41M -> 350 / 2.15M; magenta pocket 22 / 93k. High: aerial 389 / 1.98M -> 393 / 1.74M; skyline 386 / 2.37M -> 387 / 2.13M; street 442 / 2.50M -> 453 / 2.27M; market 370 / 2.55M -> 368 / 2.34M.
+- Screenshots of all five cameras against that baseline: Medium at most 2 pixels and High at most 5 pixels differ by more than 32/255 (moving craft lamps and the cinema-mode caption).
+
+## Previous State (v0.85)
 
 Season 3 performance / LOD audit, part 2 (iPad Safari; only invisible cost cut, looks unchanged):
 - Flying craft levels: `__cityLOD.instanceLevels(mesh, { attrs, pos, ext, keep })` places every shader-animated instance on the CPU with the module's own path and packs it into the full hull or a vertex-cluster level (grid 16 / 8), each used only while its cluster cell projects under 0.75 px. Lamp, nozzle and beacon vertices are never merged (`simplify(geo, grid, keep)`). Applied to the reel craft bodies (`reelCraftBody`) and the sky-lane hulls (`r5bCraftHulls`): about 45k fewer triangles at the aerial camera, at most 2 extra draw calls. `__cityLOD.levelsOn = false` for A/B.
