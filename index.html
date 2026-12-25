@@ -6038,7 +6038,7 @@ vec3 vkShape(vec3 p, float g, float var){
   return p;
 }`;
       kit.GLSL = `
-float vkVariant = 0.0, vkTime = 0.0;
+float vkVariant = 0.0, vkTime = 0.0, vkHead = 0.0;   // vkHead: crew silhouette behind the glass (set by vkZones)
 float vkVarOf(float seed){ float h = fract(seed * 91.37 + 0.123); return h < 0.4 ? 0.0 : h < 0.6 ? 1.0 : h < 0.7 ? 2.0 : h < 0.86 ? 3.0 : 4.0; }
 float vkLine(float d, float w){ float fw = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w, w + fw, abs(d)); }
 // livery per variant: paint in, paint out (taxi ochre with a checker belt, police dark with pale doors, cargo
@@ -6075,6 +6075,11 @@ vec4 vkZones(vec3 p, vec3 nL, float g){
   glass *= (1.0 - roofP) * (1.0 - pillar) * (1.0 - split);
   float van = step(2.5, vkVariant) * step(vkVariant, 3.5);
   glass *= 1.0 - van * step(p.z, -0.16);                      // cargo: panelled rear, glass only on the cab
+  { // detailer p7: a readable cockpit. Two seat backs behind the glass (soft rounded slabs seen through the screen
+    // and the side windows) and a canopy that darkens towards the sill, where you look down into the cabin
+    vec2 qf = abs(vec2(abs(p.x) - 0.25, p.y - b - 0.25)) - vec2(0.085, 0.15), qs = abs(vec2(p.z - 0.18, p.y - b - 0.25)) - vec2(0.07, 0.15);
+    float sf = 1.0 - smoothstep(0.02, 0.07, length(max(qf, 0.0))), ss = 1.0 - smoothstep(0.02, 0.07, length(max(qs, 0.0)));
+    vkHead = glass * max(0.6 * max(sf * smoothstep(0.2, 0.4, nL.z), ss * side), 0.5 * (1.0 - smoothstep(0.08, 0.42, p.y - b))); }
   float seam = 0.0;
   seam += van * side * step(p.z, -0.3) * step(b + 0.1, p.y) * (vkLine(fract(p.z * 4.0) - 0.5, 0.03) + vkLine(p.y - (b + 0.12), 0.008));   // box ribs
   seam += van * step(p.z, -2.2) * (vkLine(p.x, 0.01) + vkLine(abs(p.x) - 0.5, 0.008));                                                    // rear doors
@@ -6163,20 +6168,21 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
 { vec3 vkV = normalize(vViewPosition); float vkF = pow(1.0 - clamp(dot(normal, vkV), 0.0, 1.0), 3.0);
   vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
   float vkLit = step(vVg, 0.5) + step(6.5, vVg) * step(vVg, 10.5);
-  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.07 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
-  totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x);
+  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.07 + 0.6 * vkF, 0.26 + 1.0 * vkF, vkZ.x) * (1.0 - 0.8 * vkHead);
+  totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x) * (1.0 - 0.7 * vkHead);
+  totalEmissiveRadiance += vec3(0.012, 0.03, 0.05) * vkZ.x * (1.0 - vkHead);   // dim cabin fill, so the crew read as silhouettes
   totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.2;
   totalEmissiveRadiance += vkRim(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(vkV, viewMatrix)) * vkLit * (1.0 - 0.6 * vkZ.y);
   totalEmissiveRadiance += vec3(0.16, 0.34, 0.55) * vkRain(vVp, normalize(vVn), vkTime) * step(vVg, 0.5);
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
   { float vkB = 0.15 - 0.03 * vVp.z;   // cabin seen through the glass: warm instrument glow under the windscreen, a cold screen between the seats
-    totalEmissiveRadiance += vkZ.x * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
+    totalEmissiveRadiance += vkZ.x * (1.0 - vkHead) * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
       + vec3(0.2, 0.6, 1.0) * 0.05 * exp(-(pow(vVp.z - 0.2, 2.0) * 30.0 + vVp.x * vVp.x * 30.0 + pow(vVp.y - vkB - 0.2, 2.0) * 60.0))); }
   totalEmissiveRadiance += vkAcc * (0.95 * vkZ.z + 1.0 * vkZ.w); }`);   // detailer p6: flank line was 1.7 (read as a toy light tube)
           if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 { float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
         };
-        mat.customProgramCacheKey = () => 'vehKit7' + (opts.nearFade || '');
+        mat.customProgramCacheKey = () => 'vehKit9' + (opts.nearFade || '');
         return mat;
       };
       return kit;
@@ -15591,7 +15597,7 @@ void main(){
   if (vBp > 6.5) paint = vec3(0.009, 0.01, 0.013);
   vec3 env = vkEnv(reflect(-V, n)) + vkNeon(reflect(-V, n), vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.07 + 0.75 * F) * (1.0 - 0.7 * Z.y);   // detailer p7: was 0.22 + ...; the reel's craft are near-silhouettes
-  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
+  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + (env * (0.28 + 1.1 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F) + vec3(0.012, 0.03, 0.05)) * (1.0 - 0.8 * vkHead);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
   if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
   if (vBp < 0.5) col += vec3(0.16, 0.34, 0.55) * vkRain(kp, kn, vkTime);
@@ -16930,7 +16936,7 @@ void main(){
   vec3 R = reflect(-V, n);
   vec3 env = vkEnv(R) + vkNeon(R, vW) * (Z.x > 0.5 ? 0.3 : 0.1);
   vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.07 + 0.75 * F) * (1.0 - 0.7 * Z.y);   // detailer p7: was 0.25 + ...
-  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.06;   // detailer p7: was 0.3; on the flat screen panel the lobe lit the whole pane
+  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + (env * (0.28 + 1.1 * F) + vec3(0.012, 0.03, 0.05)) * (1.0 - 0.8 * vkHead) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.06;   // detailer p7: was 0.3; on the flat screen panel the lobe lit the whole pane
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
   if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
   if (vBp < 0.5) col += vec3(0.16, 0.34, 0.55) * vkRain(kp, normalize(vLn), vkTime);
