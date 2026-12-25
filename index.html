@@ -7270,7 +7270,7 @@ if (vSpPart > 4.5 && vSpPart < 5.5) {
       };
       hullMat.customProgramCacheKey = () => 'spHull3';
       // Gears: brass, spun in their own plane by the vertex shader (aFx.x = rad/s, aFx.y = phase).
-      const gearMat = new THREE.MeshStandardMaterial({ color: 0x5e6670, metalness: 1.0, roughness: 0.38, envMapIntensity: 0.9 });   // S3R4/A: dark cool steel silhouettes (bright gold gear rings read as toys in the reel grade)
+      const gearMat = new THREE.MeshStandardMaterial({ color: 0x3c424a, metalness: 1.0, roughness: 0.42, envMapIntensity: 0.7 });   // S3R4/A: dark cool steel silhouettes (bright gold gear rings read as toys in the reel grade)
       gearMat.onBeforeCompile = (sh) => {
         rimPatch(sh, 0.3, 0.16);   // s2-r5/B: 0.22/0.05 -> giant canyon gears read as flat black cut-outs; a cool rim picks the teeth out
         sh.uniforms.uTime = uTime;
@@ -15144,7 +15144,7 @@ void main(){
                        : vec3(1.0, 0.12, 0.14) * 0.34 * fade * nearK * min(1.0, 0.2 / w + 0.35);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
-    vec3 c = aPart < 1.5 ? p + dir * 2.4 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 2.58 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
+    vec3 c = aPart < 1.5 ? p + dir * 1.69 - vec3(0.0, 0.06, 0.0) : aPart < 2.5 ? p - dir * 1.82 : p + vec3(0.0, 0.51, 0.0) - dir * 0.21;   // S3R4/A: lamps follow the smaller hull
     // S3R1/B gap 18: lamps are smaller than the hull (was a 1.1 m glow on a 1.5 m wide hull, x2.5 HDR = an orb with a tail)
     float sz = aPart < 1.5 ? 0.34 : aPart < 2.5 ? 0.30 : 0.18;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
     float szp = max(sz, pxw * (aPart < 2.5 ? 2.0 : 1.6));
@@ -15207,7 +15207,7 @@ void main(){
   vec3 sd = normalize(cross(dir, up0));
   vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
   sd = normalize(cross(dir, up));
-  vec3 lp = position * fade * 1.08;   // detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
+  vec3 lp = position * fade * 0.76;   /* S3R4/A: 30% smaller against the towers (was 1.08) */   // detailer p4: lofted 5.1 m hull, no x stretch (S3R1/B gap 18 wanted the hull to span its lamps)
   vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
   vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
   vW = wp; vLp = position; vLn = normal; vBp = aBp; vSeed = aC.y;
@@ -15234,7 +15234,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
   col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
-  col += acc * (1.5 * Z.z + 1.1 * Z.w);
+  col += acc * (0.6 * Z.z + 0.45 * Z.w);   // S3R4/A: soft accent, not a hard cyan outline
   col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -16534,7 +16534,7 @@ void main(){
   float bank = cos(s * 0.021 + seed * 17.0) * 0.22;
   float fade = smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));
   float sc = (0.9 + 0.35 * fract(seed * 7.13)) * step(0.01, aLook.y) * step(aLook.z, 0.5) * fade;
-  vec3 lp = position * sc * 1.22;   // detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
+  vec3 lp = position * sc * 0.86;   /* S3R4/A: was 1.22 */   // detailer p4: the lofted hull is scaled uniformly (was a 1.3x z stretch)
   float cb = cos(bank), sb = sin(bank);
   lp.xy = vec2(cb * lp.x - sb * lp.y, sb * lp.x + cb * lp.y);
   vec3 up = vec3(0.0, 1.0, 0.0);
@@ -16568,7 +16568,7 @@ void main(){
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
   vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
-  em += acc * (1.5 * Z.z + 1.1 * Z.w);
+  em += acc * (0.6 * Z.z + 0.45 * Z.w);   // S3R4/A
   em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
   vec3 c = col + em;
   ${FOGF}
@@ -23512,14 +23512,14 @@ vec3 eyeShot(vec2 p, float t, float sd) {
   return col;
 }
 vec3 waves(vec2 p, float t, float sd) {
-  vec3 col = mix(vec3(0.02, 0.10, 0.22), vec3(0.08, 0.36, 0.62), smoothstep(-0.5, 0.5, p.y));
+  vec3 col = mix(vec3(0.04, 0.2, 0.4), vec3(0.14, 0.52, 0.8), smoothstep(-0.5, 0.5, p.y));   // S3R4/A: brighter sky (the spot read as an unlit teal slab)
   float moon = 1.0 - smoothstep(0.16, 0.17, length(p - vec2(0.42, 0.22)));
   col = mix(col, vec3(0.9, 1.0, 1.0), moon);
   for (int i = 0; i < 5; i++) {
     float fi = float(i), y0 = 0.12 - fi * 0.13;
     float w = y0 + 0.05 * sin(p.x * (5.0 + fi * 1.7) + t * (0.5 + fi * 0.13) + sd * 6.0 + fi) + 0.02 * sin(p.x * 17.0 - t * 0.8 + fi * 3.0);
     float below = 1.0 - smoothstep(-0.004, 0.004, p.y - w);
-    vec3 wc = mix(vec3(0.05, 0.30, 0.55), vec3(0.01, 0.08, 0.18), fi / 4.0);
+    vec3 wc = mix(vec3(0.08, 0.4, 0.68), vec3(0.02, 0.14, 0.3), fi / 4.0);
     col = mix(col, wc, below);
     col += vec3(0.6, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.012, abs(p.y - w))) * 0.9;        // crest line
   }
@@ -23831,7 +23831,7 @@ void main() {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
           screens.forEach((s, i) => {
             im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
-            aS.set([s.seed, s.w / s.h, i % 3, 1.05], i * 4);   // S3R4/A: was 1.45 (the picture clipped to white)
+            aS.set([s.seed, s.w / s.h, i % 3, 1.25], i * 4);   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
             wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34));   // S3R4/A: the wash drew a box around the screen
