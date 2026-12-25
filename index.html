@@ -1182,6 +1182,20 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // so a tower has a lit and a shadow side instead of four identical black faces (mean-neutral)
     else if (abs(N.y) < 0.5) amb *= 0.70 + 0.62 * smoothstep(-0.15, 1.0, dot(normalize(vFacNW), vec3(-0.6, 0.0, 0.8))); }
   glow += alb * amb * 0.42;
+  // S3R2/B gap 17: black masses get a readable edge. Wet roofs mirror the haze at grazing angles (a
+  // roof seen from a camera just above it is not a void), parapets and wall tops catch a thin cyan
+  // line, walls take a fresnel rim from the street glow. All ~0 when seen face-on, so blacks hold.
+  { vec3 rV = normalize(cameraPosition - vFacWP);
+    float rF = pow(1.0 - clamp(abs(dot(normalize(vFacNW), rV)), 0.0, 1.0), 4.0);
+    if (N.y > 0.5) {
+      vec2 e2 = 0.5 * D.xz - abs(P.xz); float ed2 = min(e2.x, e2.y);
+      float wetp = 0.25 + 0.75 * smoothstep(0.38, 0.66, fcN(P.xz * 0.55 + seed * 23.0)) * (0.7 + 0.3 * fcN(P.xz * 4.0 + seed));
+      glow += (uFacSky * 0.6 + vec3(0.008, 0.03, 0.055)) * rF * wetp;
+      glow += vec3(0.006, 0.019, 0.036) * (1.0 - smoothstep(0.10, 0.26 + fwidth(ed2), ed2)) * (0.35 + 0.65 * smoothstep(0.0, 0.5, rF + 0.15));
+    } else if (abs(N.y) < 0.5) {
+      glow += vec3(0.007, 0.026, 0.046) * rF * (0.25 + 0.75 * exp(-max(vFacWY, 0.0) / 70.0));
+      glow += vec3(0.005, 0.015, 0.028) * smoothstep(H - 0.30, H - 0.06, y) * (1.0 - smoothstep(120.0, 320.0, length(vViewPosition)));
+    } }
   diffuseColor.rgb = alb; facGlow = glow; facRough = rough; facMetal = metal;
 }`;
       function patch(shader) {
@@ -1200,7 +1214,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       }
       function apply(mat) {
         mat.onBeforeCompile = patch;
-        mat.customProgramCacheKey = () => 'facadeV4';
+        mat.customProgramCacheKey = () => 'facadeV5';
         return mat;
       }
       function update(t) {
@@ -5024,6 +5038,26 @@ void main() {
           }
         }
         instanced(boxGeo, hutMat, huts, built);
+        // S3R2/B gap 13: slum roofs get a silhouette. About half the flat tarp slabs become pitched
+        // corrugated sheet roofs (one extra instanced draw, position-hashed: no RNG draws), a few carry a
+        // lean-to sheet, and warm bulbs hang at some eaves (existing halo sprites).
+        { const sh = (x, z, k) => { const q = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return q - Math.floor(q); };
+          const flat = [], pitched = [];
+          for (const r of roofs) {
+            const q = sh(r.x, r.z, 1);
+            if (q < 0.52) { const hgt = 0.45 + 0.75 * sh(r.x, r.z, 2); pitched.push({ x: r.x, y: r.y - 0.1, z: r.z, sx: r.sx * 1.04, sy: hgt, sz: r.sz * 1.04, ry: r.ry + (sh(r.x, r.z, 3) < 0.5 ? 0 : Math.PI / 2), rx: r.rx * 0.3, rz: r.rz * 0.3, c: r.c });
+              if (sh(r.x, r.z, 4) < 0.3) flat.push({ x: r.x + Math.cos(r.ry) * r.sx * 0.62, y: r.y - 0.55, z: r.z - Math.sin(r.ry) * r.sx * 0.62, sx: r.sx * 0.5, sy: 0.06, sz: r.sz * 0.8, ry: r.ry, rz: -0.38, c: r.c }); }
+            else flat.push(r);
+            if (sh(r.x, r.z, 5) < 0.22) pushHalo(r.x + r.sx * 0.45 * Math.cos(r.ry), r.y - 0.45, r.z - r.sx * 0.45 * Math.sin(r.ry), sh(r.x, r.z, 6) < 0.8 ? PAL.amber : C('#ff8a3d'), 0.8);
+          }
+          const P = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0,   -0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0,        // +z slope
+                     0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, 0,   0.5, 0, -0.5, -0.5, 1, 0, 0.5, 1, 0,     // -z slope
+                     0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, 0,   -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0,    // gables
+                     -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5,   -0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5];
+          const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+          pg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); pg.computeVertexNormals();
+          const pim = instanced(pg, roofMat, pitched, built); if (pim) pim.name = 'slumPitchedRoofs';
+          roofs.length = 0; for (const r of flat) roofs.push(r); }
         instanced(boxGeo, roofMat, roofs, built);
         // s2-r3/B: shack windows were flat glowing panels; now a dark frame, mullion and a curtain gradient
         const hutWinMat = glowMat.clone();
@@ -13212,7 +13246,7 @@ void main(){
   float pix = fwidth(gq.x) + fwidth(gq.y);
   float near = 1.0 - smoothstep(0.08, 0.35, pix);          // pane detail (blinds, luminaires)
   float mid = 1.0 - smoothstep(0.3, 0.9, pix);             // mullions / pane edges
-  float pv = rh(vec2(cid.x * 1.37 + seed, floor(cid.y / 3.0)));
+  float pv = 0.28 + 0.44 * rh(vec2(cid.x * 1.37 + seed, cid.y));   // S3R2/B: per pane, low contrast (3-floor tint columns read as multi-storey panes)
   float colV = rh(vec2(cid.x, seed * 5.3));
   float mechN = 9.0 + floor(fract(seed * 3.71) * 7.0);
   float mf = mod(cid.y + floor(fract(seed * 1.9) * mechN), mechN);
@@ -13241,11 +13275,16 @@ void main(){
   // lit panes: clustered pockets (low-frequency noise over bay x floor) + a few part-lit floors
   vec2 kq = cid * vec2(0.16, 0.29) + seed * 3.7; vec2 ki = floor(kq), kf = fract(kq); kf = kf * kf * (3.0 - 2.0 * kf);
   float kn = mix(mix(rh(ki), rh(ki + vec2(1.0, 0.0)), kf.x), mix(rh(ki + vec2(0.0, 1.0)), rh(ki + vec2(1.0, 1.0)), kf.x), kf.y);
-  float litF = 0.05 + 0.06 * fract(seed * 7.13);
-  float pocket = smoothstep(0.6, 0.82, kn) * 0.28;   // realism r4: smaller lit pockets (big merged pane blocks read as sprites)
-  float band = step(rh(vec2(cid.y, seed * 3.1)), 0.03) * step(0.35, rh(vec2(floor(cid.x / 6.0), cid.y + seed)));
+  // S3R2/B gap 3: lit windows live in tight pockets (product of two noise octaves: a few floors x a
+  // few bays, 45-60% lit inside, near-dark between), plus whole lit floors on ~1 floor in 14 (reel full-04)
+  vec2 kq2 = cid * vec2(0.047, 0.083) + seed * 9.1 + 17.0; vec2 ki2 = floor(kq2), kf2 = fract(kq2); kf2 = kf2 * kf2 * (3.0 - 2.0 * kf2);
+  float kn2 = mix(mix(rh(ki2), rh(ki2 + vec2(1.0, 0.0)), kf2.x), mix(rh(ki2 + vec2(0.0, 1.0)), rh(ki2 + vec2(1.0, 1.0)), kf2.x), kf2.y);
+  float litF = 0.022 + 0.035 * fract(seed * 7.13);
+  float pocket = smoothstep(0.56, 0.8, kn) * smoothstep(0.36, 0.7, kn2) * 0.62;
+  float fl14 = rh(vec2(cid.y, seed * 3.1));
+  float band = step(fl14, 0.07) * step(0.3, rh(vec2(floor(cid.x / 9.0), cid.y + seed)));
   float r = rh(cid + seed * 31.7);
-  float lit = step(r, litF + pocket + band * 0.5) * step(6.0, hy) * step(hy, H - 4.0) * (1.0 - mech);
+  float lit = step(r, litF + pocket + band * 0.72) * step(6.0, hy) * step(hy, H - 4.0) * (1.0 - mech);
   float pick = rh(cid + 7.7 + seed);
   vec3 wc = pick < 0.5 ? vec3(0.70, 0.82, 1.0) : pick < 0.84 ? vec3(0.34, 0.58, 1.0) : vec3(1.0, 0.68, 0.40);
   float bright = 0.22 + 0.9 * rh(cid + 2.3) * rh(cid + 5.9) + 0.25 * pocket;
@@ -13271,8 +13310,16 @@ void main(){
   float shape = mix(pane * 0.5, pane * sub * (lite + lamp), near);
   float far = smoothstep(0.35, 1.1, pix);
   vec3 win = wc * lit * mix(shape, 0.32, far) * bright * 1.15 * flick * (1.0 - roof);
-  win += wc * (litF + 0.06) * 0.07 * far * (1.0 - roof);
+  win += wc * (litF + 0.03 + 0.5 * pocket) * 0.07 * far * (1.0 - roof);
   col += win;
+  // S3R2/B gap 3: floor banding that survives distance (per 2-floor spandrel tone, fades only when a
+  // band is under ~1 px) and a teal wash rising from the street fog, so slabs read as hundreds of floors
+  { float b2 = fwidth(hy) / (2.0 * FH);
+    float bt = rh(vec2(floor(cid.y / 2.0), seed * 4.7));
+    float bk = (1.0 - smoothstep(0.35, 0.9, b2)) * (1.0 - roof);
+    col *= 1.0 + (0.55 * bt - 0.25) * bk;
+    col += vec3(0.0035, 0.0065, 0.0105) * step(0.62, bt) * bk * (0.4 + 0.6 * F) * (1.0 - spandrel * mid);
+    col += vec3(0.0015, 0.016, 0.024) * exp(-max(vW.y, 0.0) / 30.0) * (1.0 - roof) * (0.6 + 0.4 * bt); }
   // ── detailer p1: per-archetype relief, drawn over the shared grid (fins / bands / concrete hide the
   // panes they cover, so the lit pattern above is untouched). Everything is near-black: it only has
   // to break the flat slab into piers, floors and stained panels, like the reel's towers.
@@ -13338,7 +13385,30 @@ void main(){
     vec3 rc = vT.w < 1.5 ? vec3(0.15, 0.55, 1.0) : vec3(0.0, 0.85, 1.0);
     col += rc * ring * 3.0 * (1.0 - roof);
   }
-  if (roof > 0.5) col = vec3(0.006, 0.008, 0.012) + vec3(0.0, 0.01, 0.02) * rh(floor(vW.xz * 0.5));
+  if (roof > 0.5) {
+    // S3R2/B gaps 7/20: roofs are not blank slabs: parapet that catches the haze, plant boxes with a lit
+    // lip, duct runs, and sparse red / warm pinpoints (reel look-downs: black roofs with specks)
+    vec2 rp = vL.xz * vS.xz; vec2 hs = 0.5 * vS.xz;
+    float ed = cyl > 0.5 ? 0.5 * vS.x - length(rp) : min(hs.x - abs(rp.x), hs.y - abs(rp.y));
+    float ra = fwidth(rp.x) + fwidth(rp.y) + 0.002;
+    col = vec3(0.0035, 0.0045, 0.007) * (0.7 + 0.6 * rh(floor(rp * 0.9) + seed));
+    float pw = max(0.22, ra * 1.2);
+    col += vec3(0.010, 0.028, 0.052) * (1.0 - smoothstep(pw * 0.5, pw, ed)) * min(1.0, 0.22 / pw + 0.35);
+    vec2 rq = rp / 2.6 + seed * 3.0; vec2 rc = floor(rq), rf = fract(rq) - 0.5;
+    float rhv = rh(rc + 5.0);
+    vec2 hb = abs(rf) - vec2(0.2 + 0.2 * rh(rc + 3.0), 0.18 + 0.2 * rh(rc + 9.0));
+    float bx = max(hb.x, hb.y);
+    float inr = step(0.9, ed);
+    float unit = (1.0 - smoothstep(-ra / 2.6, ra / 2.6, bx)) * step(0.58, rhv) * inr;
+    col = mix(col, vec3(0.0015, 0.002, 0.003), unit);
+    col += vec3(0.008, 0.018, 0.032) * unit * (1.0 - smoothstep(0.0, 0.05 + ra / 2.6, abs(bx + 0.03))) * (1.0 - smoothstep(0.5, 2.0, ra));
+    col *= 1.0 - 0.5 * (1.0 - unit) * inr * step(abs(rf.y), 0.06) * step(0.5, rh(vec2(rc.y, seed + 2.0))) * (1.0 - smoothstep(0.4, 1.5, ra));
+    float lp = step(0.9, rh(rc + 17.0 + seed)) * inr;
+    float sp = max(ra * 1.3, 0.07) / 2.6; float dd = length(rf - (vec2(rh(rc + 1.0), rh(rc + 2.0)) - 0.5) * 0.5);
+    float redL = step(0.55, rh(rc + 23.0));
+    float blk = redL > 0.5 ? 0.25 + 0.75 * step(0.5, fract(uTime * 0.6 + rh(rc))) : 1.0;
+    col += mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.07, 0.1), redL) * exp(-dd * dd / (sp * sp)) * min(1.0, 0.035 / sp) * lp * blk * 2.2;
+  }
   // s2-r4/B: towers dissolve upward into a drifting blue fog ceiling (the reel never shows a sky;
   // tops vanish). Banked noise so the ceiling is layered, not a flat gradient.
   {
@@ -13355,6 +13425,7 @@ void main(){
 }`,
       });
       towerMat.extensions = { derivatives: true };
+      api.towerMat = towerMat;   // S3R2/B: shared with the low-rise infill (blocksB module)
       const boxG = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
       const cylG = new THREE.CylinderGeometry(0.5, 0.5, 1, 28, 1).translate(0, 0.5, 0);
       const beaconMat = new THREE.ShaderMaterial({
@@ -22264,6 +22335,312 @@ void main() {
       window.__cityScenes.magentaBalcony = api;
     })();
     // ========== END MAGENTA-DISTRICT MODULE ==========
+    // ========== BEGIN S3R2/B BLOCKS MODULE ==========
+    // Season-3 round-2 fixer B (gaps 7 / 13 / 20). Nothing here touches generateCity() or b.h, so the
+    // seeded layout and every height-keyed placement in the other modules stay exactly as they were
+    // (lifting the tiers in heightFor() was tried: same RNG draws, but all height-keyed site picks moved).
+    //   * Low-rise infill: the low blocks (h < 18, the "toy tiles" in look-downs) continue upward as
+    //     dark set-back mid-rise towers (26-62 units) in the colossal-tower skin (one InstancedMesh,
+    //     shared reel tower material). A one-time occupancy scan of the scene (32 height slabs per
+    //     2-unit cell, all opaque meshes + cables, visibility ignored) keeps every deck, bridge,
+    //     viaduct, sign and cable clear; shot / review sightlines and the slum stay open.
+    // API: window.__cityBlocksB = { stats, rebuild(), root }
+    window.__citySeed.ctx('blocksB');
+    window.__cityBlocksB = (() => {
+      const api = { stats: {} };
+      const root = new THREE.Group(); root.name = 'blocksB'; scene.add(root);
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const vn = (x, z, s) => { const i = Math.floor(x), j = Math.floor(z); let fx = x - i, fz = z - j; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+        return (hh(i, j, s) * (1 - fx) + hh(i + 1, j, s) * fx) * (1 - fz) + (hh(i, j + 1, s) * (1 - fx) + hh(i + 1, j + 1, s) * fx) * fz; };
+      const CELLSZ = 2, R = 284, GN = Math.ceil(2 * R / CELLSZ), SLAB = 2;
+      let occ = null;
+      // ── occupancy scan ────────────────────────────────────────────────────
+      function mark(x0, x1, y0, y1, z0, z1) {
+        if (y1 < 3 || y0 > 64 || x1 < -R || x0 > R || z1 < -R || z0 > R) return;
+        const i0 = Math.max(0, Math.floor((x0 + R) / CELLSZ)), i1 = Math.min(GN - 1, Math.floor((x1 + R) / CELLSZ));
+        const j0 = Math.max(0, Math.floor((z0 + R) / CELLSZ)), j1 = Math.min(GN - 1, Math.floor((z1 + R) / CELLSZ));
+        const s0 = Math.max(0, Math.floor(y0 / SLAB)), s1 = Math.min(31, Math.floor(y1 / SLAB));
+        if (s1 < s0) return;
+        const bits = (s1 - s0 >= 31 ? 0xffffffff : (((1 << (s1 - s0 + 1)) - 1) << s0)) >>> 0;
+        for (let j = j0; j <= j1; j++) { const r = j * GN; for (let i = i0; i <= i1; i++) occ[r + i] |= bits; }
+      }
+      function scan() {
+        occ = new Uint32Array(GN * GN);
+        const v = new THREE.Vector3(), M = new THREE.Matrix4(), IM = new THREE.Matrix4(), bb = new THREE.Box3(), wb = new THREE.Box3();
+        let nObj = 0, nTri = 0;
+        const skipRoot = (o) => { for (let p = o; p; p = p.parent) if (p === root || p === cityGroup || /magenta/i.test(p.name || '')) return true; return false; };
+        scene.traverse((o) => {
+          if (!(o.isMesh || o.isLine) || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+          const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+          if (!mat || (o.isMesh && (mat.transparent || mat.depthWrite === false || mat.side === THREE.BackSide))) return;
+          if (/^(reelTowers|bld|lodB|terrain|sprawl)/i.test(o.name || '') || skipRoot(o)) return;
+          const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); if (!g.boundingSphere) g.computeBoundingSphere();
+          if (!isFinite(g.boundingSphere.radius) || g.boundingSphere.radius > 2500) return;
+          o.updateWorldMatrix(true, false);
+          const box = (m) => { wb.copy(g.boundingBox).applyMatrix4(m); mark(wb.min.x, wb.max.x, wb.min.y, wb.max.y, wb.min.z, wb.max.z); };
+          nObj++;
+          if (o.isInstancedMesh) {
+            for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, IM); M.multiplyMatrices(o.matrixWorld, IM); wb.copy(g.boundingBox).applyMatrix4(M);
+              if (wb.max.x - wb.min.x > 400 || wb.max.z - wb.min.z > 400) continue; mark(wb.min.x, wb.max.x, wb.min.y, wb.max.y, wb.min.z, wb.max.z); }
+            return;
+          }
+          wb.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+          if (wb.max.y < 3 || wb.min.y > 64) return;
+          if (wb.max.x - wb.min.x < 6 && wb.max.z - wb.min.z < 6) { box(o.matrixWorld); return; }
+          const P = g.attributes.position, n = P.count, W = new Float32Array(n * 3), e = o.matrixWorld.elements;
+          for (let i = 0; i < n; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+            W[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; W[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; W[i * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
+          const idx = g.index ? g.index.array : null, step = o.isLine ? (o.isLineSegments ? 2 : 1) : 3, cnt = idx ? idx.length : n, k = o.isLine ? 2 : 3;
+          for (let t = 0; t + k <= cnt; t += step) {
+            let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+            for (let c = 0; c < k; c++) { const a = (idx ? idx[t + c] : t + c) * 3; const x = W[a], y = W[a + 1], z = W[a + 2];
+              if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+            if (x1 - x0 > 160 || z1 - z0 > 160) continue;
+            mark(x0, x1, y0, y1, z0, z1); nTri++;
+          }
+        });
+        api.stats.scanObjects = nObj; api.stats.scanTris = nTri;
+      }
+      // lowest occupied slab bottom above yMin inside the rectangle, or 1e9
+      function ceilingOver(x0, x1, z0, z1, yMin) {
+        const i0 = Math.max(0, Math.floor((x0 + R) / CELLSZ)), i1 = Math.min(GN - 1, Math.floor((x1 + R) / CELLSZ));
+        const j0 = Math.max(0, Math.floor((z0 + R) / CELLSZ)), j1 = Math.min(GN - 1, Math.floor((z1 + R) / CELLSZ));
+        const s0 = Math.min(31, Math.ceil(yMin / SLAB)); let m = 0;
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) m |= occ[j * GN + i];
+        m = (m >>> s0) >>> 0; if (!m) return 1e9;
+        let s = 0; while (!(m & 1)) { m >>>= 1; s++; }
+        return (s0 + s) * SLAB;
+      }
+      const REVIEW_CAMS = [[[-66, 15.7, -2], [-72, 15.2, -14]], [[-120, 1.7, -23], [-60, 7, -23.5]], [[118, 88, -112], [176.5, 93.7, -43.5]], [[172.7, 55.2, -72.7], [51.4, 41.8, -30.3]],
+        [[-78.8, 14.84, 3.89], [-79.4, 14.92, -6.01]], [[-121, 52, -20.3], [-59, 72, -70.3]], [[120, 90, 40], [180, 20, -60]], [[30, 95, 190], [10, 30, 20]]];
+      function buildInfill() {
+        const RB = window.__cityReelB, mat = RB && RB.towerMat; if (!mat) return 0;
+        const tw = (RB.towersList || []), env = window.__cityscapeEnv, slum = env && env.slum;
+        const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
+        const segs = views.filter(([p]) => p[1] < 100).map(([p, l]) => { const dx = l[0] - p[0], dz = l[2] - p[2], L = Math.hypot(dx, dz) || 1; return [p[0], p[2], dx / L, dz / L, p[1], Math.min(L, 150)]; });
+        const list = []; let cand = 0, blocked = 0;
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.geometry || !o.geometry.parameters || o.userData.r2SlumHidden) continue;
+          const p = o.geometry.parameters; if (p.width === undefined) continue;
+          const h = p.height * o.scale.y, x = o.position.x, z = o.position.z, w = p.width * o.scale.x, d = p.depth * o.scale.z;
+          if (o.position.y - h / 2 > 1 || h >= 18 || h < 2.5 || Math.min(w, d) < 3.6) continue;
+          if (Math.abs(x) > 232 || Math.abs(z) > 232) continue;
+          // the slum heart stays a low shanty carpet; its outer ring is walled in by (lower) stacks
+          const sd = slum ? Math.hypot(x - slum.x, z - slum.z) / slum.r : 9;
+          if (sd < 0.42 || (sd < 1.05 && hh(x * 0.31, z * 0.29, 26) > 0.25 + 0.6 * (sd - 0.42) / 0.63)) continue;
+          if (tw.some((t) => Math.abs(t.x - x) < 0.5 && Math.abs(t.z - z) < 0.5)) continue;
+          cand++;
+          if (hh(x * 0.53, z * 0.47, 21) > 0.86) continue;                       // a few stay low: breaks the carpet
+          const r1 = hh(x, z, 22), r2 = hh(x, z, 23), nz = vn(x / 70 + 3.1, z / 70 + 7.7, 24);
+          let top = 26 + 36 * Math.min(1, 0.6 * nz + 0.5 * r1 * r1 + 0.08);
+          if (sd < 1.05) top = 16 + (top - 16) * (0.35 + 0.65 * (sd - 0.42) / 0.63);
+          if (segs.some(([px, pz, dx, dz, py, L]) => { const t = THREE.MathUtils.clamp((x - px) * dx + (z - pz) * dz, 0, L);
+            const dd = Math.hypot(x - px - dx * t, z - pz - dz * t); return dd < Math.max(w, d) / 2 + (py > 12 ? 13 : 3.5) && py < top + 14; })) { blocked++; continue; }
+          const inset = Math.min(0.5 + 0.7 * r2, Math.min(w, d) * 0.14);
+          const hw = w / 2 - inset, hd = d / 2 - inset;
+          const c = ceilingOver(x - hw - 0.6, x + hw + 0.6, z - hd - 0.6, z + hd + 0.6, h + 3.6);
+          if (c < 1e8) top = Math.min(top, c - 2.5);
+          if (top - h < 7) { blocked++; continue; }
+          // gap 20: near-square lots sometimes rise as a drum with a ring-lit crown (reel full-03/04 foreground)
+          const cyl = Math.max(hw, hd) / Math.min(hw, hd) < 1.3 && Math.min(hw, hd) > 2.2 && hh(x, z, 27) < 0.34;
+          list.push({ x, z, w: hw * 2, d: hd * 2, y: h, top, cyl, seed: hh(x, z, 9) * 97, led: !cyl && r2 > 0.93 ? 1 : 0, crown: cyl ? (hh(x, z, 28) < 0.7 ? 1 : 2) : (hh(x, z, 25) > 0.9 ? 1 : 0) });
+        }
+        const mk = (geo, sub, name) => {
+          const m = new THREE.InstancedMesh(geo, mat, Math.max(1, sub.length)); m.name = name; m.count = sub.length;
+          const aT = new Float32Array(Math.max(1, sub.length) * 4), M = new THREE.Matrix4();
+          sub.forEach((t, i) => { const dx = t.cyl ? Math.min(t.w, t.d) : t.w, dz = t.cyl ? Math.min(t.w, t.d) : t.d;
+            M.makeScale(dx, t.top - t.y, dz).setPosition(t.x, t.y, t.z); m.setMatrixAt(i, M); aT.set([t.cyl ? 1 : 0, t.seed, t.led, t.crown], i * 4); });
+          geo.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 4));
+          m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere();
+          root.add(m);
+          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(m, { cull: 2400 });
+        };
+        mk(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), list.filter((t) => !t.cyl), 'blkInfillTowers');
+        mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 24, 1).translate(0, 0.5, 0), list.filter((t) => t.cyl), 'blkInfillDrums');
+        api.stats.drums = list.filter((t) => t.cyl).length;
+        api.stats.candidates = cand; api.stats.infill = list.length; api.stats.blocked = blocked; api.infill = list;
+        return list.length;
+      }
+      // ── skybridges (gap 20): dark decks between neighbouring tall masses, a strip of tiny lit windows
+      // on each side, a short green / red sign bar, an underside LED and green / red / white pinpoints
+      // on the parapet (one InstancedMesh + one Points draw)
+      const uT = { value: 0 };
+      const fogU = () => Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT });
+      const bridgeMat = new THREE.ShaderMaterial({
+        uniforms: fogU(), fog: true,
+        vertexShader: `
+attribute float aSeed; varying vec3 vL; varying vec3 vS; varying vec3 vN; varying float vSd; varying float vWY;
+#include <fog_pars_vertex>
+void main(){
+  vL = position; vN = normal; vSd = aSeed;
+  vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vWY = wp.y;
+  vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec3 vL; varying vec3 vS; varying vec3 vN; varying float vSd; varying float vWY;
+#include <fog_pars_fragment>
+float bh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main(){
+  float sd = floor(vSd * 64.0 + 0.5);
+  bool alongX = vS.x > vS.z;
+  float u = alongX ? (vL.x + 0.5) * vS.x : (vL.z + 0.5) * vS.z;       // along the span
+  float len = alongX ? vS.x : vS.z;
+  float v = (vL.y + 0.5) * vS.y;
+  bool side = abs(vN.y) < 0.5 && (alongX ? abs(vN.z) > 0.5 : abs(vN.x) > 0.5);
+  vec3 col = vec3(0.0035, 0.0045, 0.007) * (0.7 + 0.6 * bh(vec2(floor(u * 0.6), sd)));
+  float au = fwidth(u) + 0.002, av = fwidth(v) + 0.002;
+  if (side) {
+    // window strip: 0.55-unit bays, about a third lit, cool white with a few warm
+    float bq = u / 0.55; float bi = floor(bq), bf = fract(bq);
+    float r = bh(vec2(bi, sd + 1.0));
+    float run = step(0.35, bh(vec2(floor(bi / 7.0), sd + 5.0)));
+    float pane = smoothstep(0.12, 0.12 + au / 0.55, bf) * (1.0 - smoothstep(0.88 - au / 0.55, 0.88, bf)) * smoothstep(0.52, 0.52 + av / vS.y, vL.y + 0.5) * (1.0 - smoothstep(0.80, 0.80 + av / vS.y, vL.y + 0.5));
+    float far = smoothstep(0.25, 0.9, au / 0.55);
+    vec3 wc = r < 0.2 ? vec3(1.0, 0.72, 0.42) : vec3(0.62, 0.82, 1.0);
+    col += wc * step(r, 0.42 * run + 0.04) * mix(pane, 0.3, far) * (0.35 + 0.9 * bh(vec2(bi, sd + 9.0))) * 0.9;
+    // one short sign bar (green or crimson), flickering slightly
+    float sx = len * (0.2 + 0.6 * bh(vec2(sd, 3.0))), sw = 1.6 + 2.2 * bh(vec2(sd, 4.0));
+    float bar = (1.0 - smoothstep(sw - au, sw + au, abs(u - sx))) * smoothstep(0.16, 0.16 + av / vS.y, vL.y + 0.5) * (1.0 - smoothstep(0.4, 0.4 + av / vS.y, vL.y + 0.5));
+    vec3 sc = bh(vec2(sd, 6.0)) < 0.55 ? vec3(0.1, 1.0, 0.35) : vec3(1.0, 0.08, 0.14);
+    float seg = 0.55 + 0.45 * step(0.25, fract(u * 1.6 + sd));
+    col += sc * bar * seg * step(0.35, bh(vec2(sd, 7.0))) * (1.3 + 0.3 * sin(uTime * 7.0 + sd)) ;
+    col += vec3(0.008, 0.02, 0.036) * (1.0 - smoothstep(0.0, 0.06 + av / vS.y, abs(vL.y + 0.5 - 0.97)));     // parapet catches the haze
+  } else if (vN.y < -0.5) {
+    float w = alongX ? vL.z * vS.z : vL.x * vS.x;
+    col += vec3(0.0, 0.5, 0.9) * (1.0 - smoothstep(0.08, 0.08 + fwidth(w) + 0.01, abs(w))) * 0.9;
+    col *= 1.0;
+  } else if (vN.y > 0.5) {
+    float w = alongX ? vL.z * vS.z : vL.x * vS.x;
+    float hsz = 0.5 * (alongX ? vS.z : vS.x);
+    col += vec3(0.008, 0.022, 0.04) * (1.0 - smoothstep(0.0, 0.1 + fwidth(w), hsz - abs(w) - 0.05));
+    col *= 0.7 + 0.5 * step(0.5, fract(u / 3.1 + sd * 0.37));
+  }
+  col += vec3(0.001, 0.012, 0.018) * exp(-max(vWY, 0.0) / 30.0);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      bridgeMat.extensions = { derivatives: true };
+      const pinMat = new THREE.ShaderMaterial({
+        uniforms: fogU(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+attribute vec3 aCol; attribute float aPh; uniform float uTime; varying vec3 vC;
+#include <fog_pars_vertex>
+void main(){
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  float bl = aPh > 0.72 ? 0.2 + 0.8 * step(0.5, fract(uTime * (0.5 + aPh) + aPh * 9.0)) : 1.0;
+  float sz = 520.0 / -mvPosition.z;
+  vC = aCol * bl * min(1.0, sz / 2.2);
+  gl_PointSize = clamp(sz, 2.2, 9.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vC;
+#include <fog_pars_fragment>
+void main(){
+  vec2 q = gl_PointCoord * 2.0 - 1.0; float d = dot(q, q);
+  vec3 c = vC * (exp(-d * 7.0) + 0.2 * exp(-d * 2.0));
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  c *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.5);
+  #else
+  c *= 1.0 - 0.6 * smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+#endif
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+      function buildBridges() {
+        const RB = window.__cityReelB, T = [];
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.geometry || !o.geometry.parameters || o.userData.r2SlumHidden) continue;
+          const p = o.geometry.parameters; if (p.width === undefined) continue;
+          const h = p.height * o.scale.y; if (o.position.y - h / 2 > 1) continue;
+          T.push({ x: o.position.x, z: o.position.z, w: p.width * o.scale.x, d: p.depth * o.scale.z, top: h });
+        }
+        for (const t of ((RB && RB.towersList) || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
+        for (const t of (api.infill || [])) T.push({ x: t.x, z: t.z, w: t.cyl ? Math.min(t.w, t.d) : t.w, d: t.cyl ? Math.min(t.w, t.d) : t.d, top: t.top, y: t.y, cyl: t.cyl });
+        const tall = T.filter((t) => t.top > 34 && Math.abs(t.x) < 225 && Math.abs(t.z) < 225);
+        const views = (window.__cityShots || []).map((v) => [v.pos, v.look]).concat(REVIEW_CAMS);
+        const out = [];
+        const tryAdd = (cx, y, cz, lx, lz, key) => {
+          const W = 2.6 + 1.2 * hh(key, 3.3, 31), Ht = 2.0 + 0.8 * hh(key, 5.1, 32);
+          const sx = lx > 0 ? lx : W, sz = lz > 0 ? lz : W;
+          const x0 = cx - sx / 2, x1 = cx + sx / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
+          for (const t of T) { if (t.top < y - 2 || (t.y !== undefined && t.y > y + 3 && false)) continue;
+            if (x0 + 0.4 < t.x + t.w / 2 && x1 - 0.4 > t.x - t.w / 2 && z0 + 0.4 < t.z + t.d / 2 && z1 - 0.4 > t.z - t.d / 2) return false; }
+          if (y < 64) { const c = ceilingOver(x0 + 0.5, x1 - 0.5, z0 + 0.5, z1 - 0.5, y - 3); if (c < y + 4) return false; }
+          if (out.some((b) => Math.abs(b[0] - cx) < (b[3] + sx) / 2 + 3 && Math.abs(b[2] - cz) < (b[5] + sz) / 2 + 3 && Math.abs(b[1] - y) < 9)) return false;
+          if (views.some(([p]) => Math.abs(p[0] - cx) < sx / 2 + 8 && Math.abs(p[2] - cz) < sz / 2 + 8 && Math.abs(p[1] - y) < 14)) return false;
+          out.push([cx, y, cz, sx, Ht, sz, hh(key, 7.7, 33)]); return true;
+        };
+        for (let i = 0; i < tall.length && out.length < 90; i++) for (let j = i + 1; j < tall.length && out.length < 90; j++) {
+          const a = tall[i], c = tall[j];
+          const gx = Math.abs(a.x - c.x) - (a.w + c.w) / 2, gz = Math.abs(a.z - c.z) - (a.d + c.d) / 2;
+          if (gx > 40 || gz > 40) continue;
+          const ovZ = Math.min(a.z + a.d / 2, c.z + c.d / 2) - Math.max(a.z - a.d / 2, c.z - c.d / 2);
+          const ovX = Math.min(a.x + a.w / 2, c.x + c.w / 2) - Math.max(a.x - a.w / 2, c.x - c.w / 2);
+          const lo = 20, hi = Math.min(a.top, c.top) - 5; if (hi - lo < 6) continue;
+          const key = a.x * 0.7 + c.x * 1.3 + a.z * 0.37 + c.z * 0.91;
+          if (hh(key, 1.1, 34) > 0.6) continue;
+          const nB = hi - lo > 80 && hh(key, 2.2, 35) < 0.5 ? 2 : 1;
+          for (let k = 0; k < nB; k++) {
+            const y = lo + (hi - lo) * (k ? 0.55 + 0.4 * hh(key, 4.4, 36) : 0.08 + 0.5 * hh(key, 6.6, 37) * hh(key, 8.8, 38));
+            const cylPad = (a.cyl ? a.w * 0.2 : 0) + (c.cyl ? c.w * 0.2 : 0);
+            if (gx > 2.5 && gx < 40 && ovZ > 3.4) { const zc = Math.max(a.z - a.d / 2, c.z - c.d / 2) + ovZ / 2, xa = Math.min(a.x + a.w / 2, c.x + c.w / 2); tryAdd(xa + gx / 2, y, zc, gx + 0.3 + cylPad, 0, key + k); }
+            else if (gz > 2.5 && gz < 40 && ovX > 3.4) { const xc = Math.max(a.x - a.w / 2, c.x - c.w / 2) + ovX / 2, za = Math.min(a.z + a.d / 2, c.z + c.d / 2); tryAdd(xc, y, za + gz / 2, 0, gz + 0.3 + cylPad, key + k); }
+          }
+        }
+        if (!out.length) return;
+        const geo = new THREE.BoxGeometry(1, 1, 1);
+        const m = new THREE.InstancedMesh(geo, bridgeMat, out.length); m.name = 'blkSkybridges';
+        const sd = new Float32Array(out.length), M = new THREE.Matrix4(), P = [], C = [], PH = [];
+        const PAL = [[0.15, 1.0, 0.4], [1.0, 0.08, 0.12], [0.75, 0.9, 1.0], [1.0, 0.08, 0.12], [0.2, 0.6, 1.0]];
+        out.forEach((b, i) => {
+          M.makeScale(b[3], b[4], b[5]).setPosition(b[0], b[1], b[2]); m.setMatrixAt(i, M); sd[i] = Math.floor(b[6] * 63) / 64;
+          const alongX = b[3] > b[5], len = alongX ? b[3] : b[5], n = Math.max(2, Math.round(len / (4.5 + 4 * hh(i, 1, 39))));
+          for (let k = 0; k < n; k++) for (const s of [-1, 1]) {
+            if (hh(i * 7 + k, s, 40) < 0.38) continue;
+            const t = (k + 0.5) / n - 0.5, off = s * ((alongX ? b[5] : b[3]) / 2 + 0.05);
+            P.push(b[0] + (alongX ? t * len : off), b[1] + b[4] / 2 + 0.15, b[2] + (alongX ? off : t * len));
+            const c = PAL[Math.floor(hh(i * 3 + k, s, 41) * PAL.length) % PAL.length], g = 1.6 + 1.6 * hh(i + k, s, 42);
+            C.push(c[0] * g, c[1] * g, c[2] * g); PH.push(hh(i * 5 + k, s, 43));
+          }
+        });
+        geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1));
+        m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); root.add(m);
+        const pg = new THREE.BufferGeometry();
+        pg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); pg.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 3)); pg.setAttribute('aPh', new THREE.Float32BufferAttribute(PH, 1));
+        const pts = new THREE.Points(pg, pinMat); pts.name = 'blkBridgePins'; pts.frustumCulled = false; pts.renderOrder = 15; root.add(pts);
+        if (window.__cityLOD && window.__cityLOD.register) { window.__cityLOD.register(m, { cull: 2200 }); window.__cityLOD.register(pts, { cull: 1600 }); }
+        api.stats.bridges = out.length; api.stats.bridgePins = PH.length; api.bridges = out;
+      }
+      function clear() { for (const o of [...root.children]) { root.remove(o); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(o); if (o.geometry) o.geometry.dispose(); } }
+      function build() {
+        const t0 = performance.now();
+        clear(); scan(); buildInfill(); buildBridges();
+        api.stats.buildMs = Math.round(performance.now() - t0);
+      }
+      api.rebuild = () => { try { build(); } catch (e) { console.warn('[blocksB] build', e); } };
+      api.root = root;
+      // build once the reel towers exist and the scene has settled (other modules build lazily)
+      let seenGen = -1, seenT = 0, builtGen = -1;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        const RB = window.__cityReelB, g = RB && RB.towersGen ? RB.towersGen : 0;
+        uT.value = t;
+        if (!g) return;
+        if (g !== seenGen) { seenGen = g; seenT = t; return; }
+        if (builtGen !== g && Math.abs(t - seenT) > 1.2) { builtGen = g; api.rebuild(); }
+      });
+      return api;
+    })();
+    // ========== END S3R2/B BLOCKS MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
     // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
     // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
