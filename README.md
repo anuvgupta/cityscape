@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.77)
+## Current State (v0.78)
+
+Jellyfish and flying car detail pass:
+- Vehicle kit: five variants from one shared buffer (civil, taxi with roof sign and ochre checker belt, police with red/blue light bar and pale doors, cargo van with boxed ribbed rear and hazard stripe, low long-nose sports). New kit.GLSL_VS / kit.addVariants / kit.varOf; mirror pods, diffuser strakes, roof plinth; variant-only parts collapse in the vertex shader.
+- Vehicle shading: sliding neon reflections in the canopy and paint, warm dash glow, segmented red tail bar, dimmer flank accent line.
+- Entity orbit spinners, reel craft and sky-lane hulls all use the variants. Entity spinners get an additive thruster flame and headlight cone pass (entSpinnerFx, one draw), thinner trails, smaller under-glow and halo sprites.
+- Jellyfish hologram: taller dome, 96 lathe segments, longer and wider oral arms, tentacle lengths skewed to many short and a few long.
+
+## Previous State (v0.77)
 
 Model detail pass: street kit (new STREET-KIT block, window.__cityStreetKit: shared merged geometry for lamp, trunk, crown, lantern, bench):
 - Street lamps (about 1,000 instances): cast plinth, tapered post, swept tubular arm with tie strut and a lofted cobra-head housing over a lens tray, still 94 triangles each.
