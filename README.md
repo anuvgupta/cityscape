@@ -36,7 +36,18 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.78)
+## Current State (v0.79)
+
+Season 3 round 4 fixers merged (wides + close scenes):
+- Look-down fog and grade: rays plunging from height lose ambient, light-atlas and glow in-scatter; deeper toe when the camera looks down from above ~45 m (straight-down frame now near the reel's full-03 levels). Violet removed from main-city fog and mist aloft; look-down light bars, end-on searchlight shafts and beam cards damped; aerial depth of field keeps near roofs crisp.
+- Hero screens: 9 canyon screens plus up to 6 line-of-sight screens on the colossal reel towers, lower picture exposure; hero crimson signs 8 -> 6 and deeper, dimmer sign-pass reds, thinner aloft signs; tower edge strips blue only.
+- Jellyfish and flying cars: bell, arms and glow fade by view angle from above (merged with the v0.78 bell detail); craft 30% smaller with a soft accent line (merged with the v0.78 variant shapes); wider, fainter tail-light trails.
+- Terrace market relit low-key: one stocked hero stall with produce-crate display, shuttered or single-tube stalls, blue-silhouette people (kit.makePeopleMat optional uRowC), three walkers in the reel camera, re-framed reel/stall shots with per-shot focus.
+- Rain window shots 09/12 re-aimed to a dark train-line view; hair-fine streaks, fogged lower band, gasket frame.
+- Magenta pocket: ~300-block city floor, finer hero LED tower skin, restyled windows/podium/crown, re-aimed overShoulder and wideLedge.
+- Skyway deck: continuous wet sheen with long thin lamp streaks (caustic blotches gone).
+
+## Previous State (v0.78)
 
 Jellyfish and flying car detail pass:
 - Vehicle kit: five variants from one shared buffer (civil, taxi with roof sign and ochre checker belt, police with red/blue light bar and pale doors, cargo van with boxed ribbed rear and hazard stripe, low long-nose sports). New kit.GLSL_VS / kit.addVariants / kit.varOf; mirror pods, diffuser strakes, roof plinth; variant-only parts collapse in the vertex shader.
