@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.86</div>
+    <div class="title">Cityscape · v0.87</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -16503,6 +16503,7 @@ void main(){
   }
   vCol *= uRainK;
   gl_Position = projectionMatrix * mvPosition;
+  if (far <= 0.0 || uRainK <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // perf audit s3: adds exactly 0 (lamp beyond 70 m / no rain): no fragments
   #include <fog_vertex>
 }`,
         fragmentShader: `
@@ -16551,6 +16552,20 @@ void main(){
         g.instanceCount = n;
         const m = new THREE.Mesh(g, lampRainMat); m.name = 'reelLampRain'; m.frustumCulled = false; m.renderOrder = 7;
         root.add(m); rainMesh = m;
+        // perf audit s3: every streak / splash is multiplied by far = 1 - smoothstep(35, 70, |camera - lamp|) and uRainK, so
+        // the batch adds exactly nothing unless some lamp within 70 m has its rain volume in the frustum (11k tris, overdraw)
+        if (window.__cityLOD && window.__cityLOD.gate) {
+          const gs = new THREE.Sphere();
+          window.__cityLOD.gate(m, (fr, cp) => {
+            if (uRainK.value <= 0) return false;
+            for (const l of lamps) {
+              if (Math.hypot(cp.x - l[0], cp.y - l[1], cp.z - l[2]) >= 70) continue;
+              gs.center.set(l[0], (l[1] + 1.5) * 0.5, l[2]); gs.radius = Math.hypot(l[3] * 1.1 + 0.3, (l[1] + 1.5) * 0.5 + 0.6) + 0.5;
+              if (fr.intersectsSphere(gs)) return true;
+            }
+            return false;
+          });
+        }
         api.stats.lampRain = lamps.length;
       }
 
@@ -17506,6 +17521,19 @@ void main(){
         }
         return false;
       }
+      // lamp sprites + road light pools (no distance cut): pools reach 13.6 m ahead, sprites grow to ~3.2 px-widths
+      function gateLights(fr, cp) {
+        if (!heroSrc || !lightMesh) return true;
+        const { A, B, C } = heroSrc, t = uT.value;
+        for (let i = 0, N = lightMesh.count; i < N; i++) {
+          const ax = A[i * 3], ay = A[i * 3 + 1], az = A[i * 3 + 2], dx = B[i * 3] - ax, dz = B[i * 3 + 2] - az, L = Math.hypot(dx, B[i * 3 + 1] - ay, dz) || 1;
+          const u = C[i * 4 + 1] + t * C[i * 4] / L, f = u - Math.floor(u);
+          const px = ax + dx * f - dz / L * C[i * 4 + 2], py = ay + (B[i * 3 + 1] - ay) * f, pz = az + dz * f + dx / L * C[i * 4 + 2];
+          _gs.center.set(px, py + 0.8, pz); _gs.radius = 16 + Math.hypot(px - cp.x, py - cp.y, pz - cp.z) * uPx.value * 6;
+          if (fr.intersectsSphere(_gs)) return true;
+        }
+        return false;
+      }
       function gateHero(fr) {
         if (!heroMesh) return true;
         for (let k = 0, n = heroMesh.count; k < n; k++) { _gs.center.set(heroP[k * 3], heroP[k * 3 + 1] + 0.8, heroP[k * 3 + 2]); _gs.radius = 12; if (fr.intersectsSphere(_gs)) return true; }
@@ -17569,7 +17597,7 @@ void main(){
         for (const [k, w] of [['aA', 3], ['aB', 3], ['aC', 4]]) { const at = new THREE.InstancedBufferAttribute(new Float32Array(HERO_MAX * w), w); at.setUsage(THREE.DynamicDrawUsage); hg.setAttribute(k, at); }
         heroMesh = new THREE.InstancedMesh(hg, heroCarMat, HERO_MAX); heroMesh.count = 0; heroMesh.name = 'r5HeroCars';
         heroMesh.frustumCulled = false; root.add(heroMesh);
-        if (window.__cityLOD && window.__cityLOD.gate) { window.__cityLOD.gate(bodyMesh, gateBody); window.__cityLOD.gate(heroMesh, gateHero); }
+        if (window.__cityLOD && window.__cityLOD.gate) { window.__cityLOD.gate(bodyMesh, gateBody); window.__cityLOD.gate(heroMesh, gateHero); window.__cityLOD.gate(lightMesh, gateLights); }
         // haze: one card per run (cyan mostly, warm where the traffic is dense / near markets)
         const H0 = [], H1 = [];
         for (const [ri, r] of runs.entries()) {

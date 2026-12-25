@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.86)
+## Current State (v0.87)
+
+Season 3 performance / LOD audit, part 4 (overdraw):
+- Lamp-lit rain (`reelLampRain`, 5,720 additive streak / splash cards, 11k tris): every card is scaled by a 35-70 m lamp-distance fade and the rain amount, so cards of lamps beyond 70 m (or with no rain) are collapsed in the vertex shader (no fragments, exactly 0 added before), and the batch is gated off when no lamp within 70 m has its rain volume in the frustum. It was invisible but drawn at the aerial, skyline and market cameras.
+- Street-glow car lamps and road light pools (`r4bCarLights`) gated by a per-car frustum test (sphere grows with the sprites' pixel-size floor).
+- Medium, 960x540: wide aerial 1.50M tris (was 1.77M on v0.84 content before the audit), 367 calls; street 436 calls / 2.04M. Screenshots at the five cameras match the baseline (at most 2 pixels differ by more than 32/255 outside the cinema-mode caption).
+
+## Previous State (v0.86)
 
 Season 3 performance / LOD audit, part 3:
 - Steampunk gears (27 x ~3,560 tris) now chunk per gear-train cluster (10 chunks, was 3 city-wide ones), so far trains reach their existing sub-pixel decimated levels: gears 85k -> 37k triangles at the wide aerial camera, +3 to +7 draw calls.
