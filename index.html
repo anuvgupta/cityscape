@@ -5908,7 +5908,8 @@ void main() {
             }
             float px = aSize * uScale / max(-mvPosition.z, 0.1);
             vI = on * clamp(px / 2.5, 0.25, 1.0);             // sub-pixel points fade instead of popping
-            gl_PointSize = clamp(px, 2.5, 160.0);
+            vI *= mix(0.3, 1.0, smoothstep(3.0, 18.0, -mvPosition.z));   // S3R1/B gap 19: near lamps (bikes / cars a few metres from the lens) bloomed into blobs
+            gl_PointSize = clamp(px, 2.5, 56.0);
             vCol = aColor;
             gl_Position = projectionMatrix * mvPosition;
             #include <fog_vertex>
@@ -9921,9 +9922,9 @@ vec3 ldEnvRefl(vec3 wp, vec3 V, vec3 n, float wet){
   float a = dot(wp.xz, pd), b = dot(wp.xz, vd);
   float s1 = ldN(vec2(a * 0.23 + 3.1, b * 0.022)), s2 = ldN(vec2(a * 0.31 + 11.7, b * 0.03 + 5.0)), s3 = ldN(vec2(a * 0.15 + 40.0, b * 0.016));
   float brk = 0.25 + 0.75 * ldN(vec2(a * 1.3, b * 0.22)) * ldN(vec2(a * 0.11 + 7.0, b * 0.09));
-  vec3 neon = vec3(1.0, 0.25, 0.5) * smoothstep(0.63, 0.96, s1) + vec3(0.1, 0.75, 1.0) * smoothstep(0.66, 0.96, s2) + vec3(1.0, 0.6, 0.3) * smoothstep(0.66, 0.96, s3);
+  vec3 neon = vec3(1.0, 0.10, 0.16) * 0.8 * smoothstep(0.74, 0.97, s1) + vec3(0.1, 0.75, 1.0) * smoothstep(0.62, 0.96, s2) + vec3(0.16, 0.38, 1.0) * smoothstep(0.64, 0.96, s3);   // S3R1/B: reel sign colours
   vec3 R = reflect(-V, n);
-  vec3 sky = mix(vec3(0.20, 0.11, 0.27), vec3(0.05, 0.06, 0.14), clamp(R.y * 2.2, 0.0, 1.0));
+  vec3 sky = mix(vec3(0.07, 0.11, 0.24), vec3(0.03, 0.05, 0.12), clamp(R.y * 2.2, 0.0, 1.0));
   float pud = smoothstep(0.70, 0.82, wet);           // standing water: mirror; elsewhere damp + rough
   return (sky * (0.10 + 0.22 * pud) + neon * brk * (0.06 + 0.85 * pud)) * min(fres, 0.7) * wet;
 }
@@ -9992,12 +9993,13 @@ void main(){
   float w = vSeg.x, L = vSeg.y, type = vSeg.z;
   float near = 1.0 - smoothstep(60.0, 160.0, dist);
   float g1 = ldN(vW.xz * 2.3), g2 = ldN(vW.xz * 13.0), big = ldF(vW.xz * 0.21);
-  vec3 alb = vec3(0.040, 0.041, 0.052) * (0.72 + 0.56 * g1) * (0.85 + 0.3 * g2 * near);
+  vec3 alb = vec3(0.026, 0.027, 0.036) * (0.72 + 0.56 * g1) * (0.85 + 0.3 * g2 * near);   // S3R1/B: blacker tarmac
   float wet = smoothstep(0.53, 0.60, big + (g1 - 0.5) * 0.08) * 0.85 + 0.12;
   float alpha = 1.0;
   float paint = 0.0; vec3 paintCol = vec3(0.42, 0.42, 0.40);
   float ends = min(vUV.y, L - vUV.y);
   float tmic = 1.0 - smoothstep(9.0, 30.0, dist), tcrack = 0.0;
+  tmic *= 1.0 - smoothstep(0.25, 0.8, max(fwidth(vW.x), fwidth(vW.z)) * 31.0);   // S3R1/B gap 11: grain cells under a pixel at grazing angles = blocky rows
   if (type < 0.5) {
     float ax = abs(vUV.x), edge = w * 0.5 - ax;
     float aa = fwidth(vUV.x) * 1.2 + 0.004, ay = fwidth(vUV.y) * 1.2 + 0.004;
@@ -10174,7 +10176,7 @@ void main(){
       alb *= 0.8 + 0.4 * ldN(vW.xz * 1.9);
       // tex r1: lived-in paving (value-neutral): cast-concrete speckle, the odd cracked or replaced paver,
       // gum / stain spots, a dark damp band at the kerb and at the wall foot, service covers
-      { float smic = 1.0 - smoothstep(8.0, 28.0, dist);
+      { float smic = (1.0 - smoothstep(8.0, 28.0, dist)) * (1.0 - smoothstep(0.25, 0.8, max(fwidth(vW.x), fwidth(vW.z)) * 43.0));
         alb *= mix(1.0, 0.84 + 0.32 * ldH(floor(vW.xz * 43.0)), smic);
         float ph = ldH(ti + 31.0);
         float ck = smoothstep(0.035, 0.012, abs(tf.x - 0.5 + (tf.y - 0.5) * (fract(ph * 100.0) > 0.5 ? 0.7 : -0.7) + 0.08 * sin(tf.y * 17.0 + ph * 40.0))) * step(ph, 0.09);
@@ -13577,19 +13579,20 @@ void main(){
   vec4 mvPosition;
   if (aPart < 0.5 || aPart > 3.5) {           // tail streak / s2-r4/B forward headlight beam (billboarded ribbons)
     float fw = aPart > 3.5 ? 1.0 : -1.0;
-    vec3 p0 = p + dir * 1.75 * fw, p1 = p0 + dir * fw * (aPart > 3.5 ? 16.0 : aC.w * 0.6);
+    vec3 p0 = p + dir * 2.55 * fw, p1 = p0 + dir * fw * (aPart > 3.5 ? 16.0 : aC.w * 0.32);   // S3R1/B gap 18: hull is 1.5x longer; tail streak halved (read as ruler-straight red lines)
     vec3 sd = normalize(cross(dir, V) + 1e-5);
     float w = aPart > 3.5 ? mix(0.5, 4.5, uv.x) : max(0.12, pxw * 1.4);
     vec3 wp = mix(p0, p1, uv.x) + sd * (uv.y - 0.5) * w - (aPart > 3.5 ? vec3(0.0, uv.x * 2.0, 0.0) : vec3(0.0));
     float nearK = 1.0 - smoothstep(60.0, 160.0, dist);          // streaks / beams only read up close; far craft are lamp pairs
     vCol = aPart > 3.5 ? vec3(0.85, 0.9, 1.0) * 0.16 * fade * nearK * smoothstep(-0.6, 0.4, facing)
-                       : vec3(1.0, 0.12, 0.14) * 0.55 * fade * nearK * min(1.0, 0.2 / w + 0.35);
+                       : vec3(1.0, 0.12, 0.14) * 0.34 * fade * nearK * min(1.0, 0.2 / w + 0.35);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
-    vec3 c = aPart < 1.5 ? p + dir * 1.6 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 1.72 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
-    float sz = aPart < 1.5 ? 0.55 : aPart < 2.5 ? 0.45 : 0.22;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
-    float szp = max(sz, pxw * (aPart < 2.5 ? 2.6 : 2.0));
-    float k = sz * sz / (szp * szp) * 2.0 + 0.35;
+    vec3 c = aPart < 1.5 ? p + dir * 2.4 - vec3(0.0, 0.08, 0.0) : aPart < 2.5 ? p - dir * 2.58 : p + vec3(0.0, 0.72, 0.0) - dir * 0.3;
+    // S3R1/B gap 18: lamps are smaller than the hull (was a 1.1 m glow on a 1.5 m wide hull, x2.5 HDR = an orb with a tail)
+    float sz = aPart < 1.5 ? 0.34 : aPart < 2.5 ? 0.30 : 0.18;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
+    float szp = max(sz, pxw * (aPart < 2.5 ? 2.0 : 1.6));
+    float k = min(sz * sz / (szp * szp) * 2.0 + 0.35, 1.25) * mix(0.4, 1.0, smoothstep(8.0, 40.0, dist));
     float blink = step(0.8, fract(uTime * 1.1 + aC.y * 13.0));
     vCol = aPart < 1.5 ? vec3(0.85, 0.92, 1.0) * (0.25 + 1.9 * smoothstep(-0.2, 0.8, facing))
          : aPart < 2.5 ? vec3(1.0, 0.06, 0.08) * (0.30 + 1.6 * smoothstep(-0.2, 0.8, -facing))
@@ -13670,9 +13673,9 @@ void main(){
   vec3 sd = normalize(cross(dir, up0));
   vec3 up = normalize(up0 * cos(bank) + sd * sin(bank));
   sd = normalize(cross(dir, up));
-  vec3 lp = position * fade;
+  vec3 lp = position * fade; lp.x *= 1.5;   // S3R1/B gap 18: longer hull (4.65 m), so the craft reads as a vehicle between its lamps
   vec3 wp = p + dir * lp.x + up * lp.y + sd * lp.z;
-  vN = normalize(dir * normal.x + up * normal.y + sd * normal.z);
+  vN = normalize(dir * normal.x * 0.667 + up * normal.y + sd * normal.z);
   vW = wp; vLp = position; vBp = aBp;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   gl_Position = projectionMatrix * mvPosition;
@@ -14657,15 +14660,17 @@ void main(){
     vec3 a0 = p + dir * fw * 1.9 * sc;
     float wd = mix(1.3, aPart < 4.5 ? 3.4 : 1.8, uv.x);
     vec3 wp = a0 + dir * fw * uv.x * len + sd * (uv.y - 0.5) * wd + vec3(0.0, 0.06, 0.0);
-    vCol = (aPart < 4.5 ? vec3(1.0, 0.72, 0.42) * 0.36 : vec3(1.0, 0.06, 0.08) * 0.22) * fade;
+    vCol = (aPart < 4.5 ? vec3(1.0, 0.72, 0.42) * 0.36 : vec3(1.0, 0.06, 0.08) * 0.22) * fade * mix(0.45, 1.0, smoothstep(6.0, 30.0, dist));
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {
     float isHead = step(aPart, 1.5);
     float side = mod(aPart, 2.0) < 0.5 ? -1.0 : 1.0;
     vec3 c = p + dir * (isHead > 0.5 ? 1.86 : -1.86) * sc + sd * side * 0.55 + vec3(0.0, 0.62 * sc, 0.0);
     float sz = isHead > 0.5 ? 0.26 : 0.2;
-    float szp = max(sz, pxw * 3.2);
-    float k = min(2.0, sz * sz / (szp * szp) * 2.0 + 0.45);
+    // S3R1/B gap 19: near lamps were 40 px HDR discs that bloomed into white blobs: cap the screen size
+    // and fade the intensity inside ~20 m (the hero car's shaped lamp owns the close-up)
+    float szp = min(max(sz, pxw * 3.2), max(pxw * 7.0, 0.05));
+    float k = min(1.0, sz * sz / (szp * szp) * 2.0 + 0.45) * mix(0.22, 1.0, smoothstep(5.0, 26.0, dist));
     vCol = isHead > 0.5 ? vec3(1.0, 0.82, 0.56) * (0.35 + 1.8 * smoothstep(-0.3, 0.8, facing))
                         : vec3(1.0, 0.07, 0.08) * (0.30 + 1.4 * smoothstep(-0.3, 0.8, -facing));
     vCol *= fade * k;
@@ -15019,7 +15024,7 @@ void main(){
   float bank = cos(s * 0.021 + seed * 17.0) * 0.22;
   float fade = smoothstep(0.0, 0.06, s / L) * (1.0 - smoothstep(0.94, 1.0, s / L));
   float sc = (0.9 + 0.35 * fract(seed * 7.13)) * step(0.01, aLook.y) * step(aLook.z, 0.5) * fade;
-  vec3 lp = position * sc;
+  vec3 lp = position * sc; lp.z *= 1.3;   // S3R1/B gap 18: longer hull
   float cb = cos(bank), sb = sin(bank);
   lp.xy = vec2(cb * lp.x - sb * lp.y, sb * lp.x + cb * lp.y);
   vec3 up = vec3(0.0, 1.0, 0.0);
@@ -15081,7 +15086,7 @@ void main(){
           if (K[k + 2] < 0.5) {                        // air craft
             air++;
             if (hh(i, 3.1, 5.7) < 0.34) { K[k + 1] = 0; continue; }
-            K[k] *= 0.3; K[k + 1] *= 0.55; kept++;
+            K[k] *= 0.24; K[k + 1] *= 0.42; kept++;   // S3R1/B gap 18: lamp pair narrower than the hull
           } else if (slum) {                            // street streams: none through the slum (footpaths)
             const x0 = A[k], z0 = A[k + 2];
             const M = g.attributes.aMove.array, L = A[k + 3];
@@ -15532,7 +15537,7 @@ vec3 r6Skyline(vec3 W, vec3 R, float rough) {
       const spillMat = new THREE.ShaderMaterial({
         uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT }), fog: true,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+        polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -48,   // S3R1/B gap 11: was -2/-4, BEHIND the road's own -4/-16 offset = z-fight rows at street level
         vertexShader: `
 attribute vec4 aS;   // along (m), across 0 road edge .. 1 shop line, seed, kind (0 pavement, 1 gutter)
 varying vec4 vS; varying vec3 vW;
@@ -15564,8 +15569,12 @@ void main(){
   float fl = 1.0 - 0.6 * step(0.985, sh(floor(uTime * 9.0) + bi * 3.0)) * step(0.9, sh(bi + 5.0));  // the odd failing tube
   vec3 c = col * on * bay * prof * wet * fl * (0.42 + 0.3 * sh(bi + 2.0));
   float dc = distance(cameraPosition, vW);
-  c *= 0.55 + 0.45 * smoothstep(4.0, 25.0, dc);                    // no blown patch right under the lens
-  c *= 1.0 + 2.6 * smoothstep(12.0, 70.0, cameraPosition.y) * smoothstep(20.0, 110.0, dc);   // look-downs: a readable light river
+  // S3R1/B gap 11: at street level the spill is a thin wet sheen next to the shop line only (the ground stays
+  // black); bay edges are softened by the pixel footprint so grazing views do not band
+  float gz = abs(normalize(cameraPosition - vW).y);
+  c *= mix(0.16, 1.0, smoothstep(0.05, 0.45, gz)) * (0.35 + 0.65 * smoothstep(4.0, 25.0, dc));
+  c *= mix(1.0, 0.6, smoothstep(0.02, 0.2, fwidth(vS.x / bayL)));
+  c *= 0.16;   // the old -2/-4 offset hid most of this layer under the pavement; now that it draws, keep it a faint sheen (the hero avenues own the warm line)
   ${FOGF}
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -20837,36 +20846,41 @@ void main() {
       const TRAFFIC_RIVER_ON = true;          // master on/off switch for the whole module
       // ── tunables ─────────────────────────────────────────────────────────
       const TR = {
-        MAX_STREETS: 48,          // arterial runs that get a river
+        MAX_STREETS: 9,           // arterial runs that get a river
         MIN_RUN_LEN: 70,          // m: shorter street runs are skipped
-        MIN_SPACING: 26,          // m: minimum gap between two parallel rivers
+        MIN_SPACING: 70,          // m: minimum gap between two parallel rivers
         MAX_LIGHTS: 14000,        // hard cap on instances
         LANES_PER_DIR: 2,
-        CAR_SPACING: 4.5,         // m between lights in a lane (smaller = more continuous)
-        GAP_CHANCE: 0.16,         // fraction of slots left empty (natural platoons)
+        CAR_SPACING: 11,          // m between lights in a lane (smaller = more continuous)
+        GAP_CHANCE: 0.30,         // fraction of slots left empty (natural platoons)
         SPEED: [8, 14],           // m/s, constant per lane so the spacing holds
-        LIGHT_LEN: 4.6,           // m: streak length along the lane
-        LIGHT_WIDTH: 1.7,         // m: streak width
-        MIN_PX: 2.1,              // minimum half-width on screen, in pixels
-        HEAD_GAIN: 5.0,           // amber / warm-white lane brightness (HDR: the night grade runs at 0.5 exposure)
-        TAIL_GAIN: 3.4,          // red lane brightness
+        LIGHT_LEN: 3.0,           // m: streak length along the lane
+        LIGHT_WIDTH: 1.3,         // m: streak width
+        MIN_PX: 1.25, MAX_PX: 3.2,   // S3R1/B: screen-space cap so near lights from above stay pinpoints
+                      // minimum half-width on screen, in pixels
+        HEAD_GAIN: 1.6,           // amber / warm-white lane brightness (HDR: the night grade runs at 0.5 exposure)
+        TAIL_GAIN: 1.1,          // red lane brightness
         // emitted deeper / redder than the target amber on purpose: the composite night grade desaturates
         // non-blue, non-crimson hues by 42 % and tints x(0.66, 1.0, 0.92), which turns a true amber khaki
-        HEAD_AMBER: [1.0, 0.46, 0.10],
-        HEAD_WHITE: [1.0, 0.70, 0.36],
+        HEAD_AMBER: [1.0, 0.46, 0.03],   // S3R1/B: sodium yellow after the grade (was salmon)
+        LAMP_COL: [1.0, 0.36, 0.0], LAMP_GAIN: 3.0, LAMP_SPACING: 17, LAMP_Y: 7.5, LAMP_SIZE: 3.0,   // kerb sodium lamps (static pinpoints)
+        TAIL_SHARE: 0.35,         // share of tail-lamp slots kept (the reel avenue has no red line)
+        END_FADE: 26,             // m: lights and glow fade in/out over this length at run ends
+        HEAD_WHITE: [1.0, 0.58, 0.14],
         TAIL_RED: [1.0, 0.05, 0.03],
         WHITE_MIX: 0.35,          // share of warm-white among the amber heads
         NEAR_FADE: [14, 50],      // m: lights fade in over this camera distance (R4B cars own the close-up)
         FAR_CULL: 1500,           // m
-        GLOW_GAIN: 0.55,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
-        GLOW_REST: 0.55,
-        HERO_STREETS: 5,          // the longest avenues: full-strength glow + mist light
-        GLOW_WIDTH: 2.1,          // glow strip width = road width x this
+        GLOW_GAIN: 0.75,          // glow strip strength (additive, hero avenues; the rest get x GLOW_REST)
+        GLOW_REST: 0.0,
+        HERO_STREETS: 4, FOCUS: [[71, -150], [-110, -23]],   // [x, z] points a hero avenue must pass
+                 // the longest avenues: full-strength glow + mist light
+        GLOW_WIDTH: 1.5,          // glow strip width = road width x this
         GLOW_MIN_WIDTH: 9,        // m
-        GLOW_COLOR: [1.0, 0.44, 0.10],
+        GLOW_COLOR: [1.0, 0.40, 0.02],
         LIGHT_Y: 0.55, GLOW_Y: 0.16,   // above the road top; the glow clears the pavement (road + 0.07)
         WARM_MIST: true,          // repaint the volumetric-mist street light map warm along the rivers (it is cyan there otherwise)
-        WARM_MIST_GAIN: 0.95,     // 0..1 light-map strength on hero avenues (x GLOW_REST elsewhere)
+        WARM_MIST_GAIN: 0.32,     // 0..1 light-map strength on hero avenues (x GLOW_REST elsewhere)
         Q_LOW: 0.45, Q_MEDIUM: 0.72,   // light count factor per quality tier
       };
       const api = { enabled: TRAFFIC_RIVER_ON, stats: {}, runs: [], tunables: TR };
@@ -20926,9 +20940,23 @@ void main() {
           return Math.hypot(mx - slum.x, mz - slum.z) >= slum.r * 0.55;            // slum lanes are footpaths
         }).sort((p, q) => (q.b - q.a) * (1 + q.w * 0.25) - (p.b - p.a) * (1 + p.w * 0.25));
         const out = [];
+        // S3R1/B: one hero avenue is forced under each reel look-down camera (the megatower canyon), the rest
+        // of the heroes are the longest runs
+        for (const f of TR.FOCUS) {
+          let best = null, bs = 0;
+          for (const r of cand) {
+            const along = r.ax === 'x' ? f[0] : f[1], across = r.ax === 'x' ? f[1] : f[0];
+            if (Math.abs(across - r.c) > 26 || along < r.a - 10 || along > r.b + 10) continue;
+            const sc = (r.b - r.a) * (1 + r.w * 0.25); if (sc > bs) { bs = sc; best = r; }
+          }
+          if (best && !out.includes(best) && !out.some((o) => o.ax === best.ax && Math.abs(o.c - best.c) < TR.MIN_SPACING)) { best.hero = true; out.push(best); }
+        }
+        let nh = out.length;
         for (const r of cand) {
           if (out.length >= TR.MAX_STREETS) break;
+          if (out.includes(r)) continue;
           if (out.some((o) => o.ax === r.ax && Math.abs(o.c - r.c) < TR.MIN_SPACING && Math.min(o.b, r.b) - Math.max(o.a, r.a) > 8)) continue;
+          if (nh < TR.HERO_STREETS) { r.hero = true; nh++; }
           out.push(r);
         }
         return out;
@@ -20947,24 +20975,29 @@ void main(){
   float s = fract(aC.y + uTime * aC.x / L);
   vec3 sd = vec3(-dir.z, 0.0, dir.x);
   vec3 p = aA + D * s + sd * aC.z + vec3(0.0, ${TR.LIGHT_Y.toFixed(3)}, 0.0);
-  float fade = smoothstep(0.0, 0.035, s) * (1.0 - smoothstep(0.965, 1.0, s));
+  float lamp = step(aC.x, 0.001);                        // S3R1/B: speed 0 = a static kerb lamp
+  float ef = min(0.45, ${TR.END_FADE.toFixed(1)} / L);
+  float fade = smoothstep(0.0, ef, s) * (1.0 - smoothstep(1.0 - ef, 1.0, s));
+  p.y += lamp * ${(TR.LAMP_Y - TR.LIGHT_Y).toFixed(3)};
   float tail = step(1.0, aC.w), seed = fract(aC.w);
   float dist = length(cameraPosition - p);
-  fade *= smoothstep(${TR.NEAR_FADE[0].toFixed(1)}, ${TR.NEAR_FADE[1].toFixed(1)}, dist);
+  fade *= mix(smoothstep(${TR.NEAR_FADE[0].toFixed(1)}, ${TR.NEAR_FADE[1].toFixed(1)}, dist), smoothstep(30.0, 90.0, dist), lamp);
   vec4 mvPosition = viewMatrix * vec4(p, 1.0);
   // screen-facing streak, stretched along the lane's projected direction (end-on it becomes a round dot)
   vec2 d2 = (viewMatrix * vec4(dir, 0.0)).xy; float l2 = length(d2);
   vec2 u = l2 > 1e-4 ? d2 / l2 : vec2(1.0, 0.0);
-  float hw0 = ${(TR.LIGHT_WIDTH / 2).toFixed(3)};
-  float hw = max(hw0, dist * uPx * ${TR.MIN_PX.toFixed(2)});
-  float hl = max(${(TR.LIGHT_LEN / 2).toFixed(3)} * l2, hw);
+  float hw0 = mix(${(TR.LIGHT_WIDTH / 2).toFixed(3)}, ${(TR.LAMP_SIZE / 2).toFixed(3)}, lamp);
+  float px = dist * uPx;
+  float hw = clamp(hw0, px * mix(${TR.MIN_PX.toFixed(2)}, 2.2, lamp), px * mix(${TR.MAX_PX.toFixed(2)}, 5.5, lamp));
+  float hl = mix(clamp(${(TR.LIGHT_LEN / 2).toFixed(3)} * l2, hw, hw * 2.2), hw, lamp);
   vQ = uv * 2.0 - 1.0;
   mvPosition.xy += u * vQ.x * hl + vec2(-u.y, u.x) * vQ.y * hw;
-  float k = max(0.4, hw0 / hw);                         // widened far lights keep most of their energy
+  float k = clamp(hw0 / hw, mix(0.4, 0.75, lamp), 1.0);                         // widened far lights keep most of their energy
   vec3 head = mix(${v3(TR.HEAD_AMBER)}, ${v3(TR.HEAD_WHITE)}, step(${(1 - TR.WHITE_MIX).toFixed(3)}, fract(seed * 7.31))) * ${TR.HEAD_GAIN.toFixed(3)};
   vec3 red = ${v3(TR.TAIL_RED)} * ${TR.TAIL_GAIN.toFixed(3)};
   float tw = 0.82 + 0.18 * sin(uTime * (2.0 + seed * 5.0) + seed * 40.0);
   vCol = mix(head, red, tail) * fade * k * tw * (0.7 + 0.6 * fract(seed * 3.17));
+  if (lamp > 0.5) vCol = ${v3(TR.LAMP_COL)} * ${TR.LAMP_GAIN.toFixed(3)} * fade * k * (0.85 + 0.3 * fract(seed * 5.3)) * step(0.06, fract(seed * 9.7));
   gl_Position = projectionMatrix * mvPosition;
   if (dist > ${TR.FAR_CULL.toFixed(1)} || fade < 0.004) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
   #include <fog_vertex>
@@ -21000,7 +21033,7 @@ void main(){
   vUv = uv; vG = aG1; vL = aG0.w;
   vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
   // a camera standing in the street sees the strip at a grazing angle right under the lens: damp it there
-  vNear = smoothstep(3.0, 20.0, -mvPosition.z) * mix(0.5, 1.0, smoothstep(6.0, 40.0, cameraPosition.y - aG0.y));
+  vNear = smoothstep(3.0, 20.0, -mvPosition.z) * mix(0.16, 1.0, smoothstep(6.0, 45.0, cameraPosition.y - aG0.y));   // S3R1/B: at street level the strip read as tan paint
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
 }`,
@@ -21011,14 +21044,18 @@ varying vec2 vUv; varying vec4 vG; varying float vL; varying float vNear;
 void main(){
   float q = (vUv.y - 0.5) * 2.0;
   float across = exp(-q * q * 3.2) * (1.0 - smoothstep(0.75, 1.0, abs(q)));
-  float ends = smoothstep(0.0, 14.0 / vL, vUv.x) * smoothstep(0.0, 14.0 / vL, 1.0 - vUv.x);
+  float ends = smoothstep(0.0, ${TR.END_FADE.toFixed(1)} / vL, vUv.x) * smoothstep(0.0, ${TR.END_FADE.toFixed(1)} / vL, 1.0 - vUv.x);
   float along = vUv.x * vL;
   float side = smoothstep(-0.35, 0.35, q);                       // 0 = tail (red) lanes, 1 = head (amber) lanes
   float ph = along * 0.14 - uTime * 1.5 * (side * 2.0 - 1.0) + vG.z * 31.0;
   float pulse = 0.72 + 0.28 * sin(ph) + 0.14 * sin(ph * 2.7 + 1.3);
   vec3 warm = ${v3(TR.GLOW_COLOR)};
-  vec3 col = mix(vec3(1.0, 0.16, 0.07) * 0.75, warm, 0.45 + 0.55 * side);
-  vec3 c = col * across * ends * pulse * vG.w * vNear;
+  // S3R1/B: lit pavement = a soft pool under every kerb lamp (same spacing as the lamp pinpoints) over a faint even wash
+  float cell = along / ${TR.LAMP_SPACING.toFixed(1)}; float fc = fract(cell) - 0.5;
+  float kerb = exp(-pow((abs(q) - 0.62) * 3.4, 2.0));
+  float pool = exp(-fc * fc * 22.0) * kerb;
+  vec3 col = warm * (0.17 * across * (0.85 + 0.15 * pulse) + 1.5 * pool);
+  vec3 c = col * ends * vG.w * vNear;
   ${FOGF}
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -21046,6 +21083,7 @@ void main(){
               const n = Math.max(2, Math.round(L / TR.CAR_SPACING));
               for (let k = 0; k < n; k++) {
                 if (hh(ri * 7 + k, dirn * 5 + ln, 11) < TR.GAP_CHANCE) continue;
+                if (dirn < 0 && hh(ri * 5 + k, ln, 23) > TR.TAIL_SHARE) continue;
                 const seed = hh(ri * 3 + k, dirn + ln * 2, 7) * 0.98;
                 recs.push([hh(ri + k * 0.37, dirn + ln, 13), A[0], A[1], A[2], B[0], B[1], B[2], speed,
                   (k + (hh(ri, k + dirn * 9 + ln, 6) - 0.5) * 0.55) / n, lane + (hh(k, ri + ln, 17) - 0.5) * 0.3, (dirn > 0 ? 0 : 1) + seed]);
@@ -21054,7 +21092,12 @@ void main(){
           }
           const x = r.ax === 'z' ? r.c : (r.a + r.b) / 2, z = r.ax === 'z' ? (r.a + r.b) / 2 : r.c;
           G0.push(x, y, z, L);
-          r.hero = ri < TR.HERO_STREETS;                       // runs arrive sorted longest x widest first
+          if (r.hero) {                                        // S3R1/B: static sodium lamps on both kerbs (speed 0 = lamp in the shader)
+            const gw = Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), nl = Math.max(2, Math.round(L / TR.LAMP_SPACING));
+            for (let k = 0; k < nl; k++) for (const sd of [1, -1])
+              recs.push([hh(ri + k * 0.61, sd, 29) * 0.5, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0, ((k + 0.5) * TR.LAMP_SPACING - 1) / Math.max(1, L - 2), sd * gw * 0.31, hh(k, ri + sd, 31) * 0.98]);
+          }
+                      // runs arrive sorted longest x widest first
           G1.push(r.ax === 'z' ? 1 : 0, Math.max(TR.GLOW_MIN_WIDTH, r.w * TR.GLOW_WIDTH), hh(ri, 4, 9), TR.GLOW_GAIN * (r.hero ? 1 : TR.GLOW_REST) * (0.85 + 0.3 * hh(ri, 3, 9)));
         }
         if (!runs.length) { api.stats = { runs: 0, lights: 0 }; return; }
@@ -21089,7 +21132,11 @@ void main(){
         const B = window.__cityBloom, M = B && B.mist, lm = M && M.lightMap; if (!lm || !lm.image || !api.runs.length) return;
         const N = lm.image.width, d = lm.image.data, ext = (M.mat && M.mat.uniforms.uLMExt && M.mat.uniforms.uLMExt.value) || 330;
         const tex = (v) => (v + ext) / (2 * ext) * N - 0.5, R = 3;
+        // S3R1/B: the light map's own warm roads (about 13 % of them) read as orange bars from above; turn them
+        // into dim cyan so warm is reserved for the hero avenues painted below
+        for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 2] * 1.15 && d[i] > 8) { const v = d[i] * 0.45; d[i] = v * 0.12; d[i + 1] = v * 0.62; d[i + 2] = v; }
         for (const r of api.runs) {
+          if (!r.hero) continue;
           const k = TR.WARM_MIST_GAIN * (r.hero ? 1 : TR.GLOW_REST), cT = tex(r.c);
           const t0 = Math.max(0, Math.ceil(tex(r.a))), t1 = Math.min(N - 1, Math.floor(tex(r.b)));
           for (let t = t0; t <= t1; t++) {
@@ -21098,7 +21145,7 @@ void main(){
               const c = Math.round(cT) + o; if (c < 0 || c >= N) continue;
               const dd = (c - cT), g = Math.exp(-dd * dd / (2 * 1.1 * 1.1)) * k * e;
               const i = ((r.ax === 'z' ? t : c) * N + (r.ax === 'z' ? c : t)) * 4;       // row = z, column = x
-              const wr = 255 * g, wg = 125 * g, wb = 32 * g;
+              const wr = 255 * g, wg = 165 * g, wb = 60 * g;   // S3R1/B: sodium, not orange (the centre line read as a red-orange smear)
               if (wr < d[i] * 0.5 && o) continue;                                         // keep a crossing street's core
               d[i] = Math.max(wr, Math.min(d[i], wr)); d[i + 1] = wg; d[i + 2] = wb; d[i + 3] = r.ax === 'z' ? 255 : 0;
               if (!o && mistMark < 0 && t > t0 + 10) mistMark = i;
