@@ -5905,64 +5905,85 @@ void main() {
     window.__cityVehKit = (() => {
       const kit = {};
       const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+      // detailer p7 (hero cars, pass 2): the hull was a smooth-shaded loft over smoothstep profiles, which read as a
+      // soft rounded lump. It is now an angular wedge: straight-line profiles (raked flat screen, flat roof, straight
+      // fastback, linear nose taper and diffuser kick) and a cross-section with hard creases (chine, character line,
+      // shoulder, glass shelf, roof edge). Each panel between two creases keeps its own normals, so the city's rim
+      // light breaks on every edge. vkShape() in GLSL_VS mirrors the same straight-line profiles.
+      const lin = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
       const belt = (z) => 0.15 - 0.03 * z;
-      const halfW = (z) => 0.86 * (0.40 + 0.60 * sst(2.32, 1.2, z)) * (0.60 + 0.40 * sst(-2.32, -0.6, z));
-      const floorY = (z) => -0.30 + 0.27 * (1 - sst(2.3, 1.3, z)) + 0.20 * (1 - sst(-2.3, -1.5, z));
-      const roofY = (z) => belt(z) + 0.07 + 0.50 * sst(1.25, 0.3, z) * sst(-1.75, -0.45, z);
+      const halfW = (z) => 0.86 * (0.40 + 0.60 * Math.pow(lin(2.32, 1.1, z), 0.85)) * (0.66 + 0.34 * lin(-2.32, -1.0, z));
+      const floorY = (z) => -0.30 + 0.27 * (1 - lin(2.3, 1.15, z)) + 0.20 * (1 - lin(-2.3, -1.45, z));
+      const roofY = (z) => belt(z) + 0.07 + 0.50 * lin(1.25, 0.38, z) * lin(-1.75, -0.55, z);
       const ring = (z) => {
         const w = halfW(z), fl = floorY(z), b = belt(z), tp = roofY(z), h = tp - b, k = sst(0.1, 0.3, h);
-        return [[0, fl], [0.74 * w, fl], [0.96 * w, fl + 0.08], [w, (fl + b) / 2 + 0.02], [0.985 * w, b - 0.02], [0.93 * w, b + 0.03],
-          [(0.80 - 0.12 * k) * w, b + 0.07 + (h - 0.07) * 0.55], [(0.60 - 0.10 * k) * w, b + 0.07 + (h - 0.07) * 0.92], [0.25 * w, tp], [0, tp + 0.012]];
+        return [[0, fl], [0.72 * w, fl], [0.93 * w, fl + 0.085], [w, b - 0.075], [0.97 * w, b + 0.025], [0.90 * w, b + 0.07],
+          [(0.76 - 0.10 * k) * w, b + 0.07 + (h - 0.07) * 0.60], [(0.58 - 0.10 * k) * w, b + 0.07 + (h - 0.07) * 0.955], [0.24 * w, tp], [0, tp + 0.01]];
       };
+      const CREASE = [1, 2, 3, 4, 5, 7];   // ring points that are hard edges (and their mirrors)
+      const flatG = (g) => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals(); return g; };
       kit.spinner = (opts) => {
         opts = opts || {};
-        const NS = opts.lite ? 18 : 34, z0 = -2.3, z1 = 2.3;
-        const ST = [[z0 - 0.06, z0, 0.5], [z0 - 0.035, z0, 0.84]];
-        for (let s = 0; s <= NS; s++) { const z = z0 + (z1 - z0) * s / NS; ST.push([z, z, 1]); }
-        ST.push([z1 + 0.035, z1, 0.84], [z1 + 0.06, z1, 0.5]);
-        const pos = [], idx = []; let per = 0;
-        for (const [z, zs, k] of ST) {
-          const h = ring(zs), full = [...h, ...h.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
-          per = full.length;
-          let cy = 0; for (const f of full) cy += f[1]; cy /= per;
-          for (const [x, y] of full) pos.push(x * k, cy + (y - cy) * k, z);
+        const NS = opts.lite ? 12 : 30, z0 = -2.3, z1 = 2.3;
+        const zs = new Set(); for (let s = 0; s <= NS; s++) zs.add(+(z0 + (z1 - z0) * s / NS).toFixed(3));
+        for (const kz of [1.25, 1.1, 0.38, -0.55, -1.0, -1.45, -1.75]) zs.add(kz);   // stations on the profile kinks keep them sharp
+        const ST = [[z0 - 0.03, z0, 0.86]];
+        for (const z of [...zs].sort((p, q) => p - q)) ST.push([z, z, 1]);
+        ST.push([z1 + 0.03, z1, 0.86]);
+        const rings = ST.map(([z, zq, k]) => {
+          const h = ring(zq), full = [...h, ...h.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+          let cy = 0; for (const p of full) cy += p[1]; cy /= full.length;
+          return full.map(([x, y]) => [x * k, cy + (y - cy) * k, z]);
+        });
+        const per = rings[0].length, NSt = ST.length - 1;
+        const crease = new Set(); for (const c of CREASE) { crease.add(c); crease.add(per - c); }
+        const bodyParts = [];
+        // panels: runs of strips between creases, starting at ring point 1 so the floor run wraps through point 0
+        let run = [1];
+        const flush = () => {
+          const pos = [], idx = [], n = run.length;
+          for (let s = 0; s <= NSt; s++) for (const ri of run) pos.push(...rings[s][ri % per]);
+          for (let s = 0; s < NSt; s++) for (let i = 0; i < n - 1; i++) { const a = s * n + i, b2 = a + 1, c = a + n, d = b2 + n; idx.push(a, c, b2, b2, c, d); }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+          bodyParts.push(g);
+        };
+        for (let i = 2; i <= per + 1; i++) { run.push(i); if (crease.has(i % per)) { flush(); run = [i]; } }
+        for (const [s, sgn] of [[0, -1], [NSt, 1]]) {   // flat end caps
+          const R = rings[s], pos = [], zc = R[0][2] + sgn * 0.012; let cy = 0; for (const p of R) cy += p[1]; cy /= per;
+          for (let i = 0; i < per; i++) { const a = R[i], b2 = R[(i + 1) % per]; if (sgn > 0) pos.push(0, cy, zc, ...a, ...b2); else pos.push(0, cy, zc, ...b2, ...a); }
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); bodyParts.push(g);
         }
-        const NSt = ST.length - 1;
-        for (let s = 0; s < NSt; s++) for (let i = 0; i < per; i++) { const a = s * per + i, b = s * per + (i + 1) % per, c = a + per, d = b + per; idx.push(a, b, c, b, d, c); }
-        for (const [s, flip] of [[0, false], [NSt, true]]) {
-          let cy = 0; for (let i = 0; i < per; i++) cy += pos[(s * per + i) * 3 + 1]; cy /= per;
-          const ci = pos.length / 3; pos.push(0, cy, s ? z1 + 0.07 : z0 - 0.07);
-          for (let i = 0; i < per; i++) { const a = s * per + i, b = s * per + (i + 1) % per; flip ? idx.push(ci, a, b) : idx.push(ci, b, a); }
-        }
-        let body = new THREE.BufferGeometry();
-        body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        body.setIndex(idx); body.computeVertexNormals();
-        { const mi = (NSt >> 1) * per + 3; if (body.attributes.normal.getX(mi) < 0) { const I = body.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } body.computeVertexNormals(); } }
-        { // end caps: face outwards whatever the loft winding turned out to be
-          const I = body.index.array, Pp = body.attributes.position;
-          for (let i = I.length - per * 6; i < I.length; i += 3) {
-            const ax = Pp.getX(I[i]), ay = Pp.getY(I[i]), bx = Pp.getX(I[i + 1]) - ax, by = Pp.getY(I[i + 1]) - ay, cx = Pp.getX(I[i + 2]) - ax, cy = Pp.getY(I[i + 2]) - ay;
-            if ((bx * cy - by * cx) * Pp.getZ(I[i]) < 0) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
-          }
-          body.computeVertexNormals();
+        // winding: every panel must face away from the hull axis
+        for (const g of bodyParts) {
+          const P = g.attributes.position, N = g.attributes.normal; let dsum = 0;
+          for (let i = 0; i < P.count; i++) dsum += N.getX(i) * P.getX(i) + N.getY(i) * (P.getY(i) - 0.1) + N.getZ(i) * P.getZ(i) * 0.05;
+          if (dsum < 0) { if (g.index) { const I = g.index.array; for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } } else { const A = P.array; for (let i = 0; i < A.length; i += 9) for (let k = 0; k < 3; k++) { const t = A[i + 3 + k]; A[i + 3 + k] = A[i + 6 + k]; A[i + 6 + k] = t; } }
+            g.computeVertexNormals(); }
         }
         const parts = [];
         const add = (g, code) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); parts.push([g, code]); };
-        add(body, 0);
-        const seg = opts.lite ? 9 : 12;
+        for (const g of bodyParts) add(g, 0);
+        // detailer p7: faceted hardware (was round pods, cone spikes and ellipsoid fairings = the "lump" look)
+        const seg = 8;
+        const taper = (g, f, r, dy) => { const P = g.attributes.position; g.computeBoundingBox(); const a0 = g.boundingBox.min.z, a1 = g.boundingBox.max.z;
+          for (let i = 0; i < P.count; i++) { const t = (P.getZ(i) - a0) / (a1 - a0), k = r + (f - r) * t; P.setX(i, P.getX(i) * k); P.setY(i, P.getY(i) * k + (dy || 0) * t); } return flatG(g); };
         for (const sx of [-1, 1]) {
-          add(new THREE.CylinderGeometry(0.17, 0.235, 1.46, seg, 1, true).rotateX(Math.PI / 2).translate(sx * 0.72, -0.05, -0.93), 7);   // engine pod
-          add(new THREE.ConeGeometry(0.17, 0.5, seg, 1, true).rotateX(Math.PI / 2).translate(sx * 0.72, -0.05, 0.05), 7);                // intake spike
-          add(new THREE.RingGeometry(0.185, 0.235, seg, 1).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.66), 7);                      // nozzle lip
-          add(new THREE.CircleGeometry(0.19, seg).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.60), 1);                               // recessed burner
-          add(new THREE.SphereGeometry(1, opts.lite ? 7 : 10, opts.lite ? 4 : 6).scale(0.20, 0.22, 0.62).translate(sx * 0.86, -0.13, 1.18), 7);   // front lift-fan fairing
+          add(flatG(new THREE.CylinderGeometry(0.165, 0.235, 1.46, seg, 1, true).rotateX(Math.PI / 2).rotateZ(Math.PI / 8)).translate(sx * 0.72, -0.05, -0.93), 7);   // octagonal engine nacelle
+          add(new THREE.RingGeometry(0.105, 0.168, seg, 1).rotateZ(Math.PI / 8).translate(sx * 0.72, -0.05, -0.2), 7);                   // intake lip
+          add(new THREE.CircleGeometry(0.11, seg).rotateZ(Math.PI / 8).translate(sx * 0.72, -0.05, -0.34), 11);                          // intake throat (dark, faint fan glow)
+          add(new THREE.RingGeometry(0.185, 0.235, seg, 1).rotateZ(Math.PI / 8).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.66), 7); // nozzle lip
+          add(new THREE.CircleGeometry(0.19, seg).rotateZ(Math.PI / 8).rotateY(Math.PI).translate(sx * 0.72, -0.05, -1.60), 1);          // recessed burner
+          add(taper(new THREE.BoxGeometry(0.2, 0.2, 0.95), 0.4, 1.0, 0.05).rotateY(-sx * 0.36).translate(sx * 0.72, -0.14, 1.0), 7);                        // front lift-fan sponson: a wedge blade
+          add(new THREE.BoxGeometry(0.045, 0.03, 1.7).translate(sx * 0.80, -0.255, -0.05), 7);                                           // sill skirt blade
+          add(new THREE.BoxGeometry(0.05, 0.12, 0.42).rotateY(sx * 0.1).translate(sx * 0.845, 0.0, -0.36), 11);                          // flank intake scoop
           const fin = new THREE.BoxGeometry(0.035, 0.32, 0.5);                                                                           // canted, swept fin
           { const P = fin.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setZ(i, P.getZ(i) * 0.6 - 0.22); P.setX(i, P.getX(i) + sx * 0.07); } fin.computeVertexNormals(); }
           add(fin.translate(sx * 0.40, 0.37, -1.86), 7);
           add(new THREE.BoxGeometry(0.05, 0.035, 0.05).translate(sx * 0.47, 0.545, -2.1), 6);                                            // fin-tip beacon
-          add(new THREE.BoxGeometry(0.21, 0.032, 0.07).rotateZ(sx * 0.16).translate(sx * 0.19, 0.075, 2.345), 2);                        // slit head lamp
+          add(new THREE.BoxGeometry(0.2, 0.03, 0.07).rotateZ(sx * 0.16).translate(sx * 0.2, 0.078, 2.33), 2);                            // slit head lamp
           add(new THREE.BoxGeometry(0.035, 0.11, 0.06).translate(sx * 0.44, 0.14, -2.335), 5);                                           // tail end tick
         }
+        add(new THREE.BoxGeometry(0.62, 0.018, 0.26).translate(0, -0.035, 2.2), 7);        // front splitter
         add(new THREE.BoxGeometry(1.0, 0.028, 0.22).translate(0, 0.53, -2.1), 7);          // spoiler
         add(new THREE.BoxGeometry(0.86, 0.034, 0.06).translate(0, 0.18, -2.335), 5);       // full-width tail bar
         add(new THREE.BoxGeometry(0.5, 0.012, 0.05).translate(0, 0.125, 2.35), 2);         // thin running-light strip
@@ -5994,21 +6015,22 @@ void main() {
       kit.varOf = (h) => (h < 0.4 ? 0 : h < 0.6 ? 1 : h < 0.7 ? 2 : h < 0.86 ? 3 : 4);
       kit.GLSL_VS = `
 float vkVarOf(float seed){ float h = fract(seed * 91.37 + 0.123); return h < 0.4 ? 0.0 : h < 0.6 ? 1.0 : h < 0.7 ? 2.0 : h < 0.86 ? 3.0 : 4.0; }
+float vkLin(float a, float b, float x){ return clamp((x - a) / (b - a), 0.0, 1.0); }
 vec3 vkShape(vec3 p, float g, float var){
-  if (g > 7.5) {
+  if (g > 7.5 && g < 10.5) {
     float keep = g < 8.5 ? step(1.5, var) * step(var, 2.5) : g < 9.5 ? step(0.5, var) * step(var, 1.5) : step(2.5, var) * step(var, 3.5);
     if (keep < 0.5) return vec3(0.0, 0.3, 0.0);
   }
   float b = 0.15 - 0.03 * p.z;
   if (var > 3.5) {                                   // sports: chopped roof, long nose, wide and low
     if (p.y > b + 0.04) p.y = b + 0.04 + (p.y - b - 0.04) * 0.76;
-    p.z *= 1.0 + 0.09 * smoothstep(0.6, 2.3, p.z); p.x *= 1.05; p.y *= 0.94;
+    p.z *= 1.0 + 0.09 * vkLin(0.6, 2.3, p.z); p.x *= 1.05; p.y *= 0.94;
   } else if (var > 2.5) {                            // cargo van: roof carried to a boxed tail, 18 % bigger
     float rear = smoothstep(0.1, -0.5, p.z);
     if (g < 0.5) {
-      if (p.y > b + 0.05) { float h = 0.07 + 0.5 * smoothstep(-1.75, -0.45, p.z); p.y = b + (p.y - b) * mix(1.0, 0.62 / h, rear); }
-      p.x *= mix(1.0, 0.97 / (0.60 + 0.40 * smoothstep(-2.32, -0.6, p.z)), smoothstep(-0.5, -1.0, p.z));
-      if (p.y < 0.0) p.y = mix(p.y, max(p.y, -0.3) - 0.2 * (1.0 - smoothstep(-2.3, -1.5, p.z)) * smoothstep(-0.05, -0.2, p.y), smoothstep(-1.2, -1.6, p.z));
+      if (p.y > b + 0.05) { float h = 0.07 + 0.5 * vkLin(-1.75, -0.55, p.z); p.y = b + (p.y - b) * mix(1.0, 0.62 / h, rear); }
+      p.x *= mix(1.0, 0.97 / (0.66 + 0.34 * vkLin(-2.32, -1.0, p.z)), smoothstep(-0.5, -1.0, p.z));
+      if (p.y < 0.0) p.y = mix(p.y, max(p.y, -0.3) - 0.2 * (1.0 - vkLin(-2.3, -1.45, p.z)) * smoothstep(-0.05, -0.2, p.y), smoothstep(-1.2, -1.6, p.z));
     } else if (g > 4.5 && p.z < -1.5 && p.y > 0.25) p.y += 0.27;   // fins, spoiler and beacons ride on the box roof
     else if (g > 4.5 && g < 5.5) p.x *= 1.25;                      // tail lamps out to the box corners
     p *= 1.18;
@@ -6061,11 +6083,19 @@ vec4 vkZones(vec3 p, vec3 nL, float g){
   seam += side * vkLine(p.y + 0.17, 0.006) * step(-1.3, p.z) * step(p.z, 1.5);
   seam += topF * vkLine(p.z - 1.34, 0.008) + topF * vkLine(abs(p.x) - 0.36, 0.006) * step(1.34, p.z) * step(p.z, 2.2);
   seam += topF * step(p.z, -1.78) * step(-2.22, p.z) * step(abs(p.x), 0.3) * step(0.55, fract(p.z * 13.0)) * 0.8;
+  // detailer p7: more panel breaks and intakes. Bonnet vents, a slatted nose intake between the lamps, raked gills
+  // behind the front sponsons, a service hatch on the rear quarter, a shut line across the roof, chine panel joints
+  seam += topF * step(1.5, p.z) * step(p.z, 1.95) * step(0.1, abs(p.x)) * step(abs(p.x), 0.27) * step(0.5, fract(p.z * 11.0));
+  seam += step(0.55, nL.z) * step(abs(p.x), 0.3) * step(p.y, 0.05) * step(0.45, fract(p.y * 26.0));
+  seam += side * step(0.78, p.z) * step(p.z, 1.3) * step(b - 0.27, p.y) * step(p.y, b - 0.12) * step(0.55, fract((p.z + p.y * 0.7) * 9.0));
+  seam += side * (max(vkLine(abs(p.z + 1.25) - 0.2, 0.006) * step(abs(p.y - (b - 0.19)), 0.075), vkLine(abs(p.y - (b - 0.19)) - 0.075, 0.006) * step(abs(p.z + 1.25), 0.2)));
+  seam += topF * vkLine(p.z + 0.62, 0.007) * step(0.6, p.y) + step(nL.y, -0.2) * step(-0.29, p.y) * vkLine(fract(p.z * 1.1 + 0.3) - 0.5, 0.012) * (1.0 - side);
   seam = min(seam, 1.0) * body * (1.0 - glass);
-  float line = body * side * vkLine(p.y - (b - 0.045), 0.011) * step(-1.55, p.z) * step(p.z, 1.7);
+  // detailer p7: the reel's craft are near-silhouettes; the flank tube is now a faint broken marker strip
+  float line = 0.2 * body * side * vkLine(p.y - (b - 0.075), 0.007) * step(-1.4, p.z) * step(p.z, 0.7) * step(0.12, fract(p.z * 2.6));
   // under-glow: two bright rails with a dim louvred emitter between them (not a glowing slab)
   float uz = 1.0 - smoothstep(1.25, 1.5, abs(p.z + 0.1));
-  float under = body * step(nL.y, -0.7) * uz * (vkLine(abs(p.x) - 0.44, 0.022) + 0.16 * (1.0 - smoothstep(0.34, 0.42, abs(p.x))) * step(0.4, fract(p.z * 7.0)));
+  float under = 0.22 * body * step(nL.y, -0.7) * uz * (vkLine(abs(p.x) - 0.44, 0.014) * step(0.3, fract(p.z * 3.0)) + 0.1 * (1.0 - smoothstep(0.34, 0.42, abs(p.x))) * step(0.4, fract(p.z * 7.0)));
   return vec4(glass, seam, line, under);
 }
 vec3 vkLamps(float g, vec3 p){
@@ -6073,7 +6103,8 @@ vec3 vkLamps(float g, vec3 p){
   vec2 q = vec2(abs(p.x) - 0.72, p.y + 0.05) / 0.19; float r = length(q);
   float vane = 0.65 + 0.35 * step(0.5, fract(atan(q.y, q.x) * 1.9099));
   vec3 burn = vec3(3.0, 0.42, 0.14) * (0.22 + 0.5 * smoothstep(0.45, 0.95, r) * vane) + vec3(2.6, 1.6, 1.0) * exp(-r * r * 9.0);
-  vec3 c = burn * step(0.5, g) * step(g, 1.5) + vec3(2.6, 2.4, 2.0) * step(1.5, g) * step(g, 2.5) + vec3(3.0, 0.1, 0.12) * step(4.5, g) * step(g, 5.5) * (0.12 + 0.88 * step(0.28, fract(p.x * 8.0 + 0.14)));   // detailer p6: segmented tail bar (the reel's craft carry rows of red dashes)
+  vec3 c = burn * step(0.5, g) * step(g, 1.5) + vec3(1.5, 1.6, 1.8) * step(1.5, g) * step(g, 2.5) + mix(vec3(3.0, 0.1, 0.12) * (0.12 + 0.88 * step(0.28, fract(p.x * 8.0 + 0.14))), vec3(0.15, 0.7, 3.0), step(0.415, abs(p.x))) * step(4.5, g) * step(g, 5.5);   // detailer p6: segmented tail bar (the reel's craft carry rows of red dashes)
+  if (g > 10.5) return vec3(0.012, 0.03, 0.05) * (0.4 + 0.6 * step(0.5, fract(atan(p.y + 0.05, abs(p.x) - 0.72) * 2.5 + vkTime * 3.0)));   // intake throat: a faint turning fan
   if (g > 7.5) {
     if (g < 8.5) { float ph = fract(vkTime * 1.7), L = step(p.x, 0.0);                        // police bar: red / blue double flash, alternating sides
       float fl = L > 0.5 ? step(ph, 0.5) * step(0.4, fract(ph * 6.0)) : step(0.5, ph) * step(0.4, fract(ph * 6.0));
@@ -6085,7 +6116,15 @@ vec3 vkLamps(float g, vec3 p){
 }
 // what a wet clear-coat sees of the city: blue haze band at the horizon, cold sky sheen, street glow below
 vec3 vkEnv(vec3 R){
-  return vec3(0.07, 0.17, 0.32) * exp(-abs(R.y - 0.05) * 6.0) + vec3(0.02, 0.06, 0.11) * smoothstep(0.2, 1.0, R.y) + vec3(0.10, 0.07, 0.035) * smoothstep(-0.2, -1.0, R.y);
+  return vec3(0.07, 0.17, 0.32) * exp(-abs(R.y - 0.05) * 6.0) + vec3(0.02, 0.06, 0.11) * smoothstep(0.2, 1.0, R.y) + vec3(0.10, 0.07, 0.035) * smoothstep(-0.2, -1.0, R.y)
+    + vec3(0.05, 0.13, 0.22) * exp(-abs(R.y - 0.03) * 34.0);   // detailer p7: the bright haze line itself, a crisp glint that snaps from panel to panel
+}
+// detailer p7: rim light from the city (world-space normal n, view dir V): a cold edge where a panel turns away,
+// cyan canyon glow on the faces that look down at the street, a wet sheen on the faces that look up
+vec3 vkRim(vec3 n, vec3 V){
+  float f = 1.0 - clamp(dot(n, V), 0.0, 1.0);
+  return vec3(0.10, 0.30, 0.56) * pow(f, 4.0) * 0.45 * (0.55 + 0.45 * smoothstep(-0.6, 0.3, n.y))
+       + vec3(0.006, 0.026, 0.04) * smoothstep(0.25, 1.0, -n.y) + vec3(0.004, 0.008, 0.014) * smoothstep(0.5, 1.0, n.y);
 }`;
       // per-instance variant attribute for InstancedMesh users (instance i -> variant), 64 slots
       kit.addVariants = (geo, salt) => {
@@ -6108,18 +6147,19 @@ vec3 vkEnv(vec3 R){
 vkVariant = floor(vVv + 0.5); vkTime = uVkTime;
 vec3 vkAcc = vkAccent(vVc);
 vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
-{ vec3 vkPaint = vkLivery(mix(vec3(0.030, 0.033, 0.042), vVc * 0.07, 0.35), vVp, normalize(vVn), vVg);
-  if (vVg > 6.5) vkPaint = vec3(0.022, 0.024, 0.03);
+{ vec3 vkPaint = vkLivery(mix(vec3(0.018, 0.020, 0.026), vVc * 0.05, 0.25), vVp, normalize(vVn), vVg);
+  if (vVg > 6.5) vkPaint = vec3(0.014, 0.015, 0.019);
   diffuseColor.rgb = mix(vkPaint * (1.0 - 0.85 * vkZ.y), vec3(0.05, 0.085, 0.13), vkZ.x); }`)
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + 0.3 * vkZ.y, 0.05, vkZ.x);')
             .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 1.0, vkZ.x);')
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { vec3 vkV = normalize(vViewPosition); float vkF = pow(1.0 - clamp(dot(normal, vkV), 0.0, 1.0), 3.0);
   vec3 vkR = inverseTransformDirection(reflect(-vkV, normal), viewMatrix);
-  float vkLit = step(vVg, 0.5) + step(6.5, vVg);
-  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.15 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
+  float vkLit = step(vVg, 0.5) + step(6.5, vVg) * step(vVg, 10.5);
+  totalEmissiveRadiance += vkEnv(vkR) * vkLit * (1.0 - 0.8 * vkZ.y) * mix(0.07 + 0.6 * vkF, 0.45 + 1.2 * vkF, vkZ.x);
   totalEmissiveRadiance += vkNeon(vkR, vVw) * vkLit * (1.0 - vkZ.y) * mix(0.04 + 0.2 * vkF, 0.16 + 0.4 * vkF, vkZ.x);
-  totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.35;
+  totalEmissiveRadiance += vec3(0.03, 0.07, 0.12) * vkZ.y * 0.2;
+  totalEmissiveRadiance += vkRim(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(vkV, viewMatrix)) * vkLit * (1.0 - 0.6 * vkZ.y);
   totalEmissiveRadiance += vkLamps(vVg, vVp) + vec3(1.2, 0.06, 0.06) * step(5.5, vVg) * step(vVg, 6.5);
   { float vkB = 0.15 - 0.03 * vVp.z;   // cabin seen through the glass: warm instrument glow under the windscreen, a cold screen between the seats
     totalEmissiveRadiance += vkZ.x * (vec3(0.9, 0.42, 0.12) * 0.10 * exp(-(pow(vVp.z - 0.85, 2.0) * 9.0 + pow(vVp.y - vkB - 0.14, 2.0) * 90.0))
@@ -6128,7 +6168,7 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
           if (opts.nearFade) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 { float nd = length(vViewPosition); float th = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nd < ${opts.nearFade.toFixed(1)} + ${opts.nearFade.toFixed(1)} * th) discard; }`);
         };
-        mat.customProgramCacheKey = () => 'vehKit5' + (opts.nearFade || '');
+        mat.customProgramCacheKey = () => 'vehKit6' + (opts.nearFade || '');
         return mat;
       };
       return kit;
@@ -6224,13 +6264,33 @@ vec4 vkZ = vkZones(vVp, normalize(vVn), vVg);
             gl_FragColor = vec4(c, 1.0);
           }`,
       };
-      function makePoints(n, name) {
+      // detailer p7: car lamps get the reel's four-point star flare. The sprite is 3x the lamp so the rays have room;
+      // the lamp itself fills the middle third. Rays only appear once the sprite is big enough to resolve them.
+      const starPointsMatOpts = {
+        vertexShader: pointsMatOpts.vertexShader.replace('varying float vI;', 'varying float vI; varying float vPx;')
+          .replace('gl_PointSize = clamp(px, 2.5, 56.0);', 'vPx = clamp(px * 3.0, 9.0, 150.0); gl_PointSize = vPx; vI *= mix(0.45, 1.0, smoothstep(8.0, 40.0, -mvPosition.z)) * (1.0 + 0.7 * smoothstep(70.0, 220.0, -mvPosition.z));'),
+        fragmentShader: `
+          varying vec3 vCol; varying float vI; varying float vPx;
+          ${GLSL_FOG}
+          void main(){
+            vec2 q = (gl_PointCoord - 0.5) * 2.0;
+            float d = length(q) * 3.0;
+            float core = smoothstep(0.32, 0.0, d);
+            float halo = exp(-d * d * 7.0) * 0.75;
+            float kx = vPx * 0.42, m = max(abs(q.x), abs(q.y));
+            float star = (exp(-abs(q.y) * kx) * exp(-abs(q.x) * 4.5) + exp(-abs(q.x) * kx) * exp(-abs(q.y) * 4.5)) * (1.0 - smoothstep(0.55, 1.0, m)) * 0.6 * smoothstep(9.0, 26.0, vPx);
+            vec3 c = vCol * (halo + core * 1.3 + star) + vec3(core * core * 0.6 + star * 0.3);
+            c *= vI * mix(1.0, 0.22, entFog());
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      };
+      function makePoints(n, name, matOpts) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
         g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
         g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(n), 1));
         g.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-        const p = new THREE.Points(g, shaderMat(pointsMatOpts));
+        const p = new THREE.Points(g, shaderMat(matOpts || pointsMatOpts));
         p.frustumCulled = false;
         p.name = name;
         p.renderOrder = 6;
@@ -6645,25 +6705,50 @@ float adLED(vec2 uv, float asp, float n){
             gl_FragColor = vec4(c, 1.0);
           }`,
       });
-      const underGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      // detailer p7 (hero cars, pass 2): the under-glow pad (a coloured disc under every hull, the "glowing ring" that
+      // made the cars toys) is gone. Its draw call now carries the rain wake: 6 soft camera-facing puffs strung out
+      // behind each car (shares the spinners' instance matrices), ragged with drifting noise, lit red by the tail
+      // lamps where it leaves the hull and thinning to cold mist. aS: xy corner, z 0..1 along the wake.
+      const underGeo = (() => {
+        const pos = [], as = [], idx = [], NP = 6;
+        for (let k = 0; k < NP; k++) { const t = k / (NP - 1), z = -2.9 - 13.0 * Math.pow(t, 1.25);
+          for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { pos.push(0, 0.05, z); as.push(cx, cy, t); }
+          const o = k * 4; idx.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aS', new THREE.Float32BufferAttribute(as, 3)); g.setIndex(idx);
+        return g;
+      })();
       const underMat = shaderMat({
-        side: THREE.DoubleSide,
         vertexShader: `
-          varying vec2 vUv; varying vec3 vCol;
+          uniform float uTime;
+          attribute vec3 aS;
+          varying vec3 vS; varying float vD; varying float vSeed;
           #include <fog_pars_vertex>
-          void main(){ vUv = uv; vCol = instanceColor;
+          void main(){ vS = aS; vSeed = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.11;
             vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            vD = -mvPosition.z;
+            float sz = mix(0.9, 3.4, aS.z);
+            mvPosition.xy += aS.xy * sz;
+            mvPosition.y -= aS.z * aS.z * 1.4;                       // the spray sinks as it slows
             gl_Position = projectionMatrix * mvPosition;
+            if (vD > 240.0) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
             #include <fog_vertex>
           }`,
         fragmentShader: `
-          varying vec2 vUv; varying vec3 vCol;
+          uniform float uTime;
+          varying vec3 vS; varying float vD; varying float vSeed;
+          ${GLSL_HASH}
           ${GLSL_FOG}
+          float spN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(eh21(i), eh21(i + vec2(1.0, 0.0)), f.x), mix(eh21(i + vec2(0.0, 1.0)), eh21(i + vec2(1.0, 1.0)), f.x), f.y); }
           void main(){
-            vec2 d = (vUv - 0.5) * 2.0;
-            float r = length(d * vec2(1.0, 1.0));
-            float a = exp(-r * r * 3.5) * 0.32;   // detailer p6: was 1.1; the pad read as a glowing slab under the hull
-            gl_FragColor = vec4(vCol * a * mix(1.0, 0.3, entFog()), 1.0);
+            float r2 = dot(vS.xy, vS.xy), t = vS.z;
+            vec2 q = vS.xy * (1.6 + t) + vec2(vSeed + t * 5.0, uTime * 0.9 + t * 2.0);
+            float n = spN(q) * 0.6 + spN(q * 2.3 + 7.0) * 0.4;
+            float a = exp(-r2 * 3.2) * smoothstep(0.25, 0.75, n + 0.25 * (1.0 - r2)) * pow(1.0 - t, 1.3) * smoothstep(-0.05, 0.12, t + 0.02);
+            vec3 c = mix(vec3(0.75, 0.10, 0.09), vec3(0.20, 0.32, 0.46), smoothstep(0.0, 0.4, t)) * a * 0.3;
+            c *= (1.0 - smoothstep(140.0, 235.0, vD)) * smoothstep(3.0, 9.0, vD) * mix(1.0, 0.3, entFog());
+            gl_FragColor = vec4(c, 1.0);
           }`,
       });
       // r2/B: a real light-cycle instead of a glowing cube: dark gloss fairing, two hub-less
@@ -6745,7 +6830,7 @@ float adLED(vec2 uv, float asp, float n){
       let cars = [], bikes = [];
       let fxMesh = null;
       let bikeLights, carMesh, underMesh, carLights, ribbon, bikeMesh, wallMesh, spillMesh, bbMesh, mastMesh, beacons;
-      const TRAIL_N = 46, TRAIL_DT = 0.02;   // s2-r3/B: short light streaks, not 3 s neon tubes that curl
+      const TRAIL_N = 46, TRAIL_DT = 0.022;   // s2-r3/B: short light streaks, not 3 s neon tubes that curl
       let seedState = 1;
       const rnd = () => { seedState = (seedState * 16807) % 2147483647; return (seedState - 1) / 2147483646; };
       const rr = (a, b) => a + (b - a) * rnd();
@@ -6819,7 +6904,7 @@ float adLED(vec2 uv, float asp, float n){
 
         // ── (a) spinner cars ──
         cars = [];
-        const N_CARS = 13;
+        const N_CARS = 17;   // detailer p7: 13 -> 17, more moving lights at depth in the wides (no extra draw calls)
         const carCols = [PAL.cool, PAL.warm, PAL.cool, PAL.violet, PAL.warm, PAL.amber, PAL.cool];
         for (let k = 0; k < N_CARS; k++) {
           let car = null;
@@ -6848,14 +6933,14 @@ float adLED(vec2 uv, float asp, float n){
         }
         carMesh = new THREE.InstancedMesh(carGeo, carMat, cars.length); carMesh.name = 'entSpinners';
         cars.forEach((c, i) => carMesh.setColorAt(i, c.col));   // detailer p4: flank line + under-glow panel take the car's colour
-        underMesh = new THREE.InstancedMesh(underGeo, underMat, cars.length);
+        underMesh = new THREE.InstancedMesh(underGeo, underMat, cars.length); underMesh.name = 'entSpinnerSpray'; underMesh.instanceMatrix = carMesh.instanceMatrix;
         carMesh.frustumCulled = false; underMesh.frustumCulled = false;   // detailer p6: the bounds were those of the first frame, so a car on the far side of its loop vanished (lamps and trails flew on without a hull)
         fxMesh = new THREE.InstancedMesh(fxGeo, fxMat, cars.length); fxMesh.name = 'entSpinnerFx'; fxMesh.instanceMatrix = carMesh.instanceMatrix; fxMesh.frustumCulled = false; fxMesh.renderOrder = 6;
         { const V = carGeo.attributes.aVar.array, AC = [null, PAL.amber, PAL.cool, PAL.amber, null];   // under-glow pad matches the variant's accent
           cars.forEach((c, i) => { const a = AC[V[i % 64]]; if (a) c.col = a.clone(); carMesh.setColorAt(i, c.col); }); }
         cars.forEach((c, i) => underMesh.setColorAt(i, c.col));
         underMesh.renderOrder = 5;
-        carLights = makePoints(cars.length * 7, 'entCarLights');
+        carLights = makePoints(cars.length * 7, 'entCarLights', starPointsMatOpts);
         cars.forEach((c, i) => {
           c.navPhase = rnd();
         });
@@ -7068,17 +7153,17 @@ float adLED(vec2 uv, float asp, float n){
           _q.setFromEuler(_e.set(-_f.y * 0.5, yaw, THREE.MathUtils.clamp(-dy * 2.5, -0.45, 0.45), 'YXZ'));
           _m.compose(_p, _q, _s.set(1, 1, 1));
           carMesh.setMatrixAt(i, _m);
-          _m.compose(_sd.copy(_p).setY(_p.y - 0.42), _q, _s.set(4.4, 1, 7.5));
-          underMesh.setMatrixAt(i, _m);
           // lights: 2 head, 2 tail, under-halo, nav blink, roof strobe
           let v;
-          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.head, 0.85, null);   // detailer p4: lamps sit on the new nose / tail bar
-          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.head, 0.85, null);
-          v = loc(0.4, 0.17, -2.4); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 1.1, null);
-          v = loc(-0.4, 0.17, -2.4); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 1.1, null);
-          v = loc(0, -0.6, 0); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, c.col, 3.0, null);   // detailer p6: was 7.0, the halo turned a distant car into a ball
-          v = loc(0.47, 0.56, -2.1); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.9, blk(0.9, c.navPhase, 0.25));
-          v = loc(-0.47, 0.56, -2.1); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, i % 3 ? PAL.red : PAL.cool, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
+          // detailer p7: white head lamps and red tail lamps as small star-flared points (the shaped lamp bars on the hull
+          // carry the close-up); the coloured under-halo is gone (its slot is a dim red belly anti-collision lamp)
+          v = loc(0.2, 0.08, 2.42); setPt(carLights, i * 7 + 0, v.x, v.y, v.z, PAL.white, 0.62, null);   // detailer p4: lamps sit on the new nose / tail bar
+          v = loc(-0.2, 0.08, 2.42); setPt(carLights, i * 7 + 1, v.x, v.y, v.z, PAL.white, 0.62, null);
+          v = loc(0.4, 0.17, -2.4); setPt(carLights, i * 7 + 2, v.x, v.y, v.z, PAL.red, 0.8, null);
+          v = loc(-0.4, 0.17, -2.4); setPt(carLights, i * 7 + 3, v.x, v.y, v.z, PAL.red, 0.8, null);
+          v = loc(0, -0.34, -0.6); setPt(carLights, i * 7 + 4, v.x, v.y, v.z, PAL.red, 0.5, blk(1.6, c.navPhase + 0.3, 0.08));
+          v = loc(0.47, 0.56, -2.1); setPt(carLights, i * 7 + 5, v.x, v.y, v.z, i % 2 ? PAL.cool : PAL.accent, 0.6, blk(0.9, c.navPhase, 0.25));
+          v = loc(-0.47, 0.56, -2.1); setPt(carLights, i * 7 + 6, v.x, v.y, v.z, PAL.red, 1.0, blk(1.2, c.navPhase + 0.5, 0.12));
           // twin trail ribbons from the tail lights, sampled back along the analytic path
           // (perf: both ribbons share the same path samples, so the path is evaluated once per point)
           for (let k = 0; k < TRAIL_N; k++) {
@@ -7086,25 +7171,31 @@ float adLED(vec2 uv, float asp, float n){
             carPos(c, tk, _p); carPos(c, tk + 0.04, _p2);
             _f.subVectors(_p2, _p).normalize();
             const rx = _f.z, rz = -_f.x;                         // horizontal right vector
-            const fade = 1 - k / (TRAIL_N - 1);
-            const wdt = 0.03 + 0.07 * (1 - fade);                // detailer p6: thinner at the lamp, quicker fall-off (they read as laser beams)
-            const a = Math.pow(fade, 2.4) * 0.85 * Math.min(1, k / 2);
-            const mix = (1 - fade) * 0.25;                      // s2-r3/B: stays tail-light red
+            const fade = 1 - k / (TRAIL_N - 1), age = 1 - fade;
+            // detailer p7: tapering ribbons that face the camera (were flat strips of constant brightness that widened
+            // away from the lamp = straight laser lines): widest at the lamp, pinching to nothing, wavering as they age
+            const wdt = 0.036 * Math.pow(fade, 0.8);
+            const a = Math.pow(fade, 3.0) * 0.2 * Math.min(1, k / 2);
+            const mix = age * 0.25;                             // s2-r3/B: stays tail-light red
             const cr = PAL.red.r * (1 - mix) + c.col.r * mix, cg = PAL.red.g * (1 - mix) + c.col.g * mix, cb = PAL.red.b * (1 - mix) + c.col.b * mix;
             for (let side = 0; side < 2; side++) {
               const r = i * 2 + side;
               const sx = side ? 0.4 : -0.4;
-              const bx = _p.x + rx * sx - _f.x * 2.3, by = _p.y + 0.17, bz = _p.z + rz * sx - _f.z * 2.3;
+              const wob = age * age * 0.22;
+              const bx = _p.x + rx * sx - _f.x * 2.3 + rx * Math.sin(k * 0.41 + t * 2.1 + r * 1.9) * wob, by = _p.y + 0.17 + Math.sin(k * 0.33 + t * 1.7 + r * 2.7) * wob - age * age * 0.35, bz = _p.z + rz * sx - _f.z * 2.3 + rz * Math.sin(k * 0.41 + t * 2.1 + r * 1.9) * wob;
+              // side = f x view
+              const vx = camera.position.x - bx, vy = camera.position.y - by, vz = camera.position.z - bz;
+              let ox = _f.y * vz - _f.z * vy, oy = _f.z * vx - _f.x * vz, oz = _f.x * vy - _f.y * vx;
+              const ol = wdt / (Math.hypot(ox, oy, oz) || 1); ox *= ol; oy *= ol; oz *= ol;
               const o = (r * TRAIL_N + k) * 2;
-              rp[o * 3] = bx - rx * wdt; rp[o * 3 + 1] = by; rp[o * 3 + 2] = bz - rz * wdt;
-              rp[o * 3 + 3] = bx + rx * wdt; rp[o * 3 + 4] = by; rp[o * 3 + 5] = bz + rz * wdt;
+              rp[o * 3] = bx - ox; rp[o * 3 + 1] = by - oy; rp[o * 3 + 2] = bz - oz;
+              rp[o * 3 + 3] = bx + ox; rp[o * 3 + 4] = by + oy; rp[o * 3 + 5] = bz + oz;
               const o4 = o * 4;
               rc[o4] = cr; rc[o4 + 1] = cg; rc[o4 + 2] = cb; rc[o4 + 3] = a; rc[o4 + 4] = cr; rc[o4 + 5] = cg; rc[o4 + 6] = cb; rc[o4 + 7] = a;
             }
           }
         });
         carMesh.instanceMatrix.needsUpdate = true;
-        underMesh.instanceMatrix.needsUpdate = true;
         ribbon.geometry.attributes.position.needsUpdate = true;
         ribbon.geometry.attributes.aCol.needsUpdate = true;
         for (const k of ['position', 'aColor', 'aSize', 'aBlink']) carLights.geometry.attributes[k].needsUpdate = true;
@@ -15393,7 +15484,7 @@ void main(){
     float fw = aPart > 3.5 ? 1.0 : -1.0;
     vec3 p0 = p + dir * 2.55 * fw, p1 = p0 + dir * fw * (aPart > 3.5 ? 16.0 : aC.w * 0.32);   // S3R1/B gap 18: hull is 1.5x longer; tail streak halved (read as ruler-straight red lines)
     vec3 sd = normalize(cross(dir, V) + 1e-5);
-    float w = aPart > 3.5 ? mix(0.5, 4.5, uv.x) : max(0.12, pxw * 1.4);
+    float w = aPart > 3.5 ? mix(0.5, 4.5, uv.x) : max(0.12, pxw * 1.4) * (1.0 - 0.85 * uv.x);   // detailer p7: tail streak tapers to a point
     vec3 wp = mix(p0, p1, uv.x) + sd * (uv.y - 0.5) * w - (aPart > 3.5 ? vec3(0.0, uv.x * 2.0, 0.0) : vec3(0.0));
     float nearK = 1.0 - smoothstep(60.0, 160.0, dist);          // streaks / beams only read up close; far craft are lamp pairs
     vCol = aPart > 3.5 ? vec3(0.85, 0.9, 1.0) * 0.16 * fade * nearK * smoothstep(-0.6, 0.4, facing)
@@ -15404,14 +15495,14 @@ void main(){
     // S3R1/B gap 18: lamps are smaller than the hull (was a 1.1 m glow on a 1.5 m wide hull, x2.5 HDR = an orb with a tail)
     float sz = aPart < 1.5 ? 0.34 : aPart < 2.5 ? 0.30 : 0.18;   // realism r3: lamp-sized up close (was a 3 m glowing ball); the pixel floor keeps far craft visible
     float szp = max(sz, pxw * (aPart < 2.5 ? 2.0 : 1.6));
-    float k = min(sz * sz / (szp * szp) * 2.0 + 0.35, 1.25) * mix(0.4, 1.0, smoothstep(8.0, 40.0, dist));
+    float k = min(sz * sz / (szp * szp) * 2.0 + 0.7, 1.25) * mix(0.4, 1.0, smoothstep(8.0, 40.0, dist));   // detailer p7: far floor 0.35 -> 0.7, distant craft are a crisp lamp pair
     float blink = step(0.8, fract(uTime * 1.1 + aC.y * 13.0));
     vCol = aPart < 1.5 ? vec3(0.85, 0.92, 1.0) * (0.25 + 1.9 * smoothstep(-0.2, 0.8, facing))
          : aPart < 2.5 ? vec3(1.0, 0.06, 0.08) * (0.30 + 1.6 * smoothstep(-0.2, 0.8, -facing))
          : mix(vec3(0.2, 0.6, 1.0), vec3(1.0, 0.1, 0.1), step(0.5, fract(aC.y * 5.0))) * blink * 1.5;
     vCol *= fade * min(k, 2.5);
     mvPosition = viewMatrix * vec4(c, 1.0);
-    mvPosition.xy += (uv - 0.5) * szp * 2.0;
+    mvPosition.xy += (uv - 0.5) * szp * 5.0;   // detailer p7: 2.5x quad, room for the four-point star flare
   }
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -15423,7 +15514,9 @@ void main(){
   float a;
   float qy = (vUv.y - 0.5) * 3.2;   // (x*x, not pow(x, 2.0): pow of a negative base is undefined -> NaN pixels)
   if (vPart < 0.5 || vPart > 3.5) a = pow(max(1.0 - vUv.x, 0.0), 1.6) * exp(-qy * qy) * smoothstep(0.0, 0.08, vUv.x);
-  else { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 10.0) + 0.18 * exp(-d * 2.5); }
+  else { vec2 q = (vUv * 2.0 - 1.0) * 2.5; float d = dot(q, q); a = exp(-d * 10.0) + 0.18 * exp(-d * 2.5);
+    vec2 aq = abs(q); float px = 5.0 / max(fwidth(q.x), 1e-4);   // sprite width in pixels: rays only when they resolve
+    a += (exp(-aq.y * 16.0) * exp(-aq.x * 1.7) + exp(-aq.x * 16.0) * exp(-aq.y * 1.7)) * 0.4 * (1.0 - smoothstep(1.5, 2.5, max(aq.x, aq.y))) * smoothstep(10.0, 28.0, px); }
   vec3 c = vCol * a;
 #ifdef USE_FOG
   #ifdef FOG_EXP2
@@ -15489,9 +15582,10 @@ void main(){
   if (vkVariant > 0.5 && vkVariant < 3.5 && vBp < 0.5) paint *= 0.55;
   if (vBp > 6.5) paint = vec3(0.009, 0.01, 0.013);
   vec3 env = vkEnv(reflect(-V, n)) + vkNeon(reflect(-V, n), vW) * (Z.x > 0.5 ? 0.3 : 0.1);
-  vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.22 + 0.75 * F) * (1.0 - 0.7 * Z.y);
+  vec3 col = paint * (0.4 + 0.6 * up) * (1.0 - 0.8 * Z.y) + env * (0.07 + 0.75 * F) * (1.0 - 0.7 * Z.y);   // detailer p7: was 0.22 + ...; the reel's craft are near-silhouettes
   if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.15, 0.06) * 0.05 * (1.0 - F);   // glass: haze reflection, faint warm dash glow
   float fl = 0.85 + 0.15 * sin(uTime * 37.0 + vW.x);
+  if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
   col += vkLamps(vBp, kp) * (vBp < 1.5 ? fl : 1.0) * (1.0 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));   // lamps hold their punch with distance
   col += acc * (0.9 * Z.z + 1.0 * Z.w);
   col += vec3(1.0, 0.08, 0.06) * 5.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
@@ -15532,10 +15626,10 @@ void main(){
               if (chosen.some((o) => Math.abs(o.c - k.c) < 22)) continue; chosen.push(k); }
             chosen.forEach((cr, ci) => {
               nCorr++;
-              const n = 1 + Math.floor(hh(ci, ai, 32) * 2);
+              const n = 2 + Math.floor(hh(ci, ai, 32) * 2);   // detailer p7: 1-2 -> 2-3 craft per corridor (wides showed almost no moving lights at depth)
               for (let k = 0; k < n; k++) {
                 const dirn = (k + ci + ai) % 2 ? 1 : -1, off = (dirn > 0 ? 1.4 : -1.4) + (hh(ci, k, 33) - 0.5) * 0.6;
-                const y = alt + (hh(ci, k, 34) - 0.5) * 8;
+                const y = alt + (hh(ci, k, 34) - 0.5) * 8 + (k > 1 ? 7 : 0);   // the third craft flies its own level (it shares a lane side with the first)
                 const p0 = cr.axis === 'x' ? [cr.a, y, cr.c + off] : [cr.c + off, y, cr.a];
                 const p1 = cr.axis === 'x' ? [cr.b, y, cr.c + off] : [cr.c + off, y, cr.b];
                 if (dirn < 0) { A.push(...p1); B.push(...p0); } else { A.push(...p0); B.push(...p1); }
@@ -16826,9 +16920,10 @@ void main(){
   if (vBp > 6.5) paint = vec3(0.008, 0.009, 0.012);
   vec3 R = reflect(-V, n);
   vec3 env = vkEnv(R) + vkNeon(R, vW) * (Z.x > 0.5 ? 0.3 : 0.1);
-  vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.25 + 0.75 * F) * (1.0 - 0.7 * Z.y);
-  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.3;
+  vec3 col = paint * (0.5 + 0.5 * up) * (1.0 - 0.8 * Z.y) + env * (0.07 + 0.75 * F) * (1.0 - 0.7 * Z.y);   // detailer p7: was 0.25 + ...
+  if (Z.x > 0.5) col = vec3(0.004, 0.008, 0.013) + env * (0.5 + 1.4 * F) + vec3(0.25, 0.4, 0.6) * pow(max(R.y, 0.0), 20.0) * 0.06;   // detailer p7: was 0.3; on the flat screen panel the lobe lit the whole pane
   // lamps hold their punch with distance (a 3 cm lamp bar is sub-pixel at 100 m; the reel's craft read by their lamps)
+  if (vBp < 0.5 || (vBp > 6.5 && vBp < 7.5)) col += vkRim(n, V) * (1.0 - 0.6 * Z.y);
   vec3 em = vkLamps(vBp, kp) * (1.4 + 2.4 * smoothstep(25.0, 140.0, length(cameraPosition - vW)));
   em += acc * (0.9 * Z.z + 1.0 * Z.w);
   em += vec3(1.0, 0.08, 0.06) * 6.0 * step(5.5, vBp) * step(vBp, 6.5) * step(0.86, fract(uTime * 0.9 + vSeed * 5.0));   // blinking fin-tip beacons
@@ -21719,7 +21814,7 @@ void main() {
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         vertexShader: `
 uniform float uTime, uFogDen, uPR; attribute float aPhase; attribute float aSize; attribute vec3 aCol;
-varying vec3 vCol; varying float vA;
+varying vec3 vCol; varying float vA; varying float vPx;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float d = -mv.z;
@@ -21728,14 +21823,17 @@ void main() {
   on = mix(on, 1.0, step(0.75, fract(aPhase * 13.0)) * 0.7);   // some burn steadily
   float fd = uFogDen * d; vA = on * exp(-fd * fd * 0.55);
   vCol = aCol;
-  gl_PointSize = clamp(aSize * 900.0 / max(d, 1.0), 1.5, 26.0) * uPR;
+  vPx = clamp(aSize * 900.0 / max(d, 1.0), 1.5, 26.0) * uPR * 2.6; gl_PointSize = vPx;   // detailer p7: 2.6x sprite, the lamp fills the middle, the rest carries the star flare
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
-varying vec3 vCol; varying float vA;
+varying vec3 vCol; varying float vA; varying float vPx;
 void main() {
-  vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0;
+  vec2 q = (gl_PointCoord - 0.5) * 2.6; float r = length(q) * 2.0;
   float a = exp(-r * r * 18.0) * 2.4 + exp(-r * r * 3.0) * 0.35;
+  // detailer p7: four-point star flare on the red beacons (reel full-04), only once the sprite can resolve the rays
+  { vec2 aq = abs(q) / 1.3; float kx = vPx * 0.5;
+    a += (exp(-aq.y * kx) * exp(-aq.x * 4.0) + exp(-aq.x * kx) * exp(-aq.y * 4.0)) * (1.0 - smoothstep(0.55, 1.0, max(aq.x, aq.y))) * 1.1 * smoothstep(16.0, 44.0, vPx); }
   if (a * vA < 0.003) discard;
   gl_FragColor = vec4(vCol * a * vA, 1.0);
 }`,
@@ -21858,11 +21956,15 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
             }
           }
         };
-        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, ang, 2.7 + 0.7 * (k % 2), 0.34, 56, 3, k * 2.37, 0.45); }   // detailer p6: 56 segments (the vertex shader twists them into helical frills)
+        for (let k = 0; k < 4; k++) { const ang = k / 4 * Math.PI * 2 + 0.4; ribbon(Math.cos(ang) * 0.16, Math.sin(ang) * 0.16, ang, 1.75 + 0.45 * (k % 2), 0.34, 56, 3, k * 2.37, 0.45); }   // detailer p7: 2.7-3.4 -> 1.75-2.2 (the reel's column hangs about 1.5 bell heights)   // detailer p6: 56 segments (the vertex shader twists them into helical frills)
         for (let k = 0; k < 44; k++) {
-          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 0.93 + 0.03 * Math.sin(k * 3.1), len = 1.0 + 3.2 * Math.pow(((k * 37) % 11) / 11, 1.6);   // detailer p6: a few long trailers, many short ones
+          const ang = k / 44 * Math.PI * 2 + 0.05 * Math.sin(k * 7.3), rr = 0.93 + 0.03 * Math.sin(k * 3.1), len = 0.95 + 0.72 * (((k * 37) % 11) / 11) + (k % 9 === 4 ? 1.0 : 0);   // detailer p7: 1-1.5 bell heights for most, every ninth a long trailer (was up to 4.2)   // detailer p6: a few long trailers, many short ones
           ribbon(Math.cos(ang) * rr, Math.sin(ang) * rr, ang, len, 0.009 + 0.005 * ((k * 13) % 3), 24, 1, k * 1.731, 0);
         }
+        // detailer p7: the reel's medusa has a faint pink-red core under the bell (the manubrium). Part 4: two crossed
+        // soft quads on the axis (aJ.x = 4 + side * 0.2, y along).
+        for (let pl = 0; pl < 2; pl++) { const ox = pl ? 0 : 1, oz = pl ? 1 : 0, w = 0.26, y0 = 0.2, y1 = -0.85;
+          for (const [o, y, t, sd] of [[-w, y0, 0, -1], [w, y0, 0, 1], [w, y1, 1, 1], [-w, y0, 0, -1], [w, y1, 1, 1], [-w, y1, 1, -1]]) { pos.push(ox * o, y, oz * o); nor.push(oz, 0, ox); aj.push(4 + sd * 0.2, t, pl * 1.7, 0); } }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
         g.setAttribute('aJ', new THREE.Float32BufferAttribute(aj, 4));
@@ -21873,7 +21975,7 @@ float rH(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
         uniforms: { uTime, uFogDen }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `
 uniform float uTime, uFogDen; attribute vec4 aJ;
-varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP;
+varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP; varying float vDist;
 void main() {
   vJ = aJ; vCol = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
@@ -21890,20 +21992,26 @@ void main() {
     p.y += 0.04 * rim * sin(aJ.w * 5.0 + uTime * 2.1);
   } else {                                        // tentacles / oral arms: trailing sway, slower deeper
     float t = aJ.y, k = t * t;
-    float arm = step(2.5, aJ.x);
+    float arm = step(2.5, aJ.x), core = step(3.5, aJ.x);
     // detailer p6: the sway phase comes from the rim angle (the two crossed planes of a tentacle used different
     // phases and drifted apart into 88 parallel lines); a slow drift + a faster travelling wiggle, noise-like
     float sp = mix(aJ.w * 7.0, aJ.z, arm);
-    if (arm > 0.5) {                               // oral arms: helical frill, splaying apart as they trail
+    if (arm > 0.5 && core < 0.5) {                 // oral arms: helical frill, splaying apart as they trail
       vec2 c0 = vec2(cos(aJ.w), sin(aJ.w)) * 0.16, o = p.xz - c0;
       float th = t * 5.5 + aJ.z * 2.0 + 0.7 * sin(uTime * 0.45 + t * 3.0 + aJ.z);
       float cs = cos(th), sn = sin(th);
       p.xz = c0 * (1.0 + 1.3 * t) + vec2(cs * o.x - sn * o.y, sn * o.x + cs * o.y);
     }
-    p.x += sin(uTime * 0.9 - t * 4.0 + sp) * (0.5 - 0.22 * arm) * k + sin(uTime * 0.31 + sp * 1.7) * 0.3 * t * (1.0 - arm) + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
-    p.z += cos(uTime * 0.75 - t * 3.3 + sp * 1.3) * (0.5 - 0.22 * arm) * k + cos(uTime * 0.27 + sp * 2.3) * 0.3 * t * (1.0 - arm) + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
-    p.xz += vec2(sin(t * 13.0 - uTime * 1.7 + sp * 3.1), cos(t * 11.0 - uTime * 1.4 + sp * 4.3)) * 0.05 * t * (1.0 - arm);
-    p.y += 0.22 * pulse * t;
+    // detailer p7: shorter strands sway less (was 0.5 / 0.3 of a bell radius at the tip), drift inward under the bell
+    // as they trail, and never leave the bell's own footprint: with towers 2 m from the margin a 9 m sway put
+    // tentacles through the facades
+    float swA = (0.3 - 0.06 * arm) * (1.0 - 0.75 * core);
+    p.x += sin(uTime * 0.9 - t * 4.0 + sp) * swA * k + sin(uTime * 0.31 + sp * 1.7) * 0.17 * t * (1.0 - arm) + cos(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.z += cos(uTime * 0.75 - t * 3.3 + sp * 1.3) * swA * k + cos(uTime * 0.27 + sp * 2.3) * 0.17 * t * (1.0 - arm) + sin(aJ.w) * 0.12 * lag * (1.0 - t) * (1.0 - arm);
+    p.xz += vec2(sin(t * 13.0 - uTime * 1.7 + sp * 3.1), cos(t * 11.0 - uTime * 1.4 + sp * 4.3)) * 0.04 * t * (1.0 - arm);
+    p.xz -= vec2(cos(aJ.w), sin(aJ.w)) * 0.2 * t * (1.0 - arm);
+    { float pr = length(p.xz); p.xz *= min(1.0, 0.99 / max(pr, 1e-4)); }
+    p.y += 0.22 * pulse * t * (1.0 - core);
     float sdv = (aJ.x - floor(aJ.x + 0.5)) * 5.0;
     p.xz += vec2(-sin(aJ.w), cos(aJ.w)) * sdv * arm * 0.07 * sin(t * 24.0 - uTime * 1.6 + aJ.z * 3.0) * smoothstep(0.0, 0.2, t);
   }
@@ -21912,11 +22020,11 @@ void main() {
   wp.y += sin(uTime * 0.35 + ph) * 1.8;
   vec4 mv = viewMatrix * wp;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); vY = p.y;
-  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45) * smoothstep(10.0, 70.0, -mv.z);
+  float fd = uFogDen * -mv.z; vFog = exp(-fd * fd * 0.45) * smoothstep(10.0, 70.0, -mv.z); vDist = -mv.z;
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
-uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP;
+uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec4 vJ; varying float vFog; varying vec3 vCol; varying float vY; varying vec3 vP; varying float vDist;
 float jh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float jn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(jh(i), jh(i + vec2(1.0, 0.0)), f.x), mix(jh(i + vec2(0.0, 1.0)), jh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -21951,7 +22059,7 @@ void main() {
     float wave = 0.8 + 0.2 * sin(uTime * 1.25 - d * 5.0);          // contraction light wave apex -> margin
     float rim = smoothstep(0.25, 0.95, fr);
     float topK = smoothstep(0.45, 0.95, vV.y);                      // seen from above: a softly lit crown, no hard margin ring
-    margin *= 1.0 - 0.65 * topK;
+    margin *= 1.0 - 0.85 * topK;
     // detailer p6 (hero jellyfish): a living bell. Ribs get a soft glow skirt and are dimmer than the margin (they
     // read as a wire cage); four horseshoe gonads glow through the membrane; the margin carries 16 bright lappet
     // beads; a second, wider fresnel term gathers light at the silhouette (thickness cue).
@@ -21967,12 +22075,19 @@ void main() {
     tint = mix(vCol, vec3(0.22, 0.66, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
     a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
-    a *= 1.0 - 0.4 * topK;                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
+    a *= (1.0 - 0.72 * topK) * (1.0 - 0.45 * margin * smoothstep(40.0, 110.0, vDist));                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
     float fib = 0.45 + 0.55 * jn(vec2(vJ.z * 7.0 + vJ.w * 3.0, vJ.y * 18.0 - uTime * 1.6));
     float run = 0.5 + 0.7 * smoothstep(0.75, 1.0, sin(vJ.y * 12.0 - uTime * 2.6 + vJ.z));   // light pulses running down
     float knot = 0.7 + 0.6 * pow(max(sin(vJ.y * 70.0 + vJ.w * 11.0), 0.0), 8.0);                  // nematocyst beads
     a = pow(1.0 - vJ.y, 1.3) * 0.62 * fib * run * knot * smoothstep(0.0, 0.04, vJ.y);
+    a *= 1.0 - 0.8 * smoothstep(0.5, 0.95, vV.y);                  // detailer p7: from above the strands stack under the bell into a bright disc
+  } else if (part > 3.5) {
+    // detailer p7: pink-red core glow (reel full-05): a soft spindle on the axis, breathing with the bell
+    float u = abs(side), t = vJ.y;
+    a = exp(-u * u * 9.0) * smoothstep(0.1, 0.42, t) * pow(1.0 - t, 0.8) * (0.55 + 0.45 * jn(vec2(t * 7.0 - uTime * 0.6, vJ.z + side * 2.0))) * (0.75 + 0.25 * sin(uTime * 1.25 - 0.6)) * 0.75 * (1.0 + 0.8 * smoothstep(40.0, 110.0, vDist));
+    a *= 1.0 - 0.7 * smoothstep(0.5, 0.95, abs(vV.y));
+    tint = vec3(1.6, 0.07, 0.22);
   } else {
     float t = vJ.y, u = abs(side);
     float edgeN = jn(vec2(t * 26.0 - uTime * 0.5, vJ.z * 3.0 + sign(side) * 5.0));
@@ -21987,9 +22102,14 @@ void main() {
     a = 1.5 * mix(1.0, 0.4, max(smoothstep(0.002, 0.008, fwidth(t)), smoothstep(0.5, 0.95, abs(vV.y)))) * pow(1.0 - t, 0.9) * smoothstep(0.0, 0.04, t) * (body * (0.06 + 0.11 * folds) * thin + frill * 0.36 * (0.55 + 0.45 * edgeN) + vein * 0.1 * smoothstep(0.0, 0.25, t));
     tint = mix(vCol, vec3(0.2, 0.62, 1.5), frill * 0.6 + vein * 0.3);
     tint = mix(tint, vec3(0.85, 0.45, 1.3), clamp(vein * 0.5 + frill * 0.12, 0.0, 1.0) * (1.0 - t));
+    // detailer p7: at 60-90 m the four arms overlap into a white column: thin them with distance and keep them the
+    // hologram's own blue there; from above they stack end-on under the bell
+    float farK = smoothstep(40.0, 110.0, vDist);
+    a *= mix(1.0, 0.5 - 0.25 * (1.0 - smoothstep(0.0, 0.3, t)), farK) * (1.0 - 0.8 * smoothstep(0.5, 0.95, vV.y));
+    tint = mix(tint, vCol, 0.6 * farK);
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
-  vec3 jc = tint * a * flick * vFog * 0.95;   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
+  vec3 jc = tint * a * flick * vFog * 0.95 * mix(1.0, 0.6, smoothstep(40.0, 110.0, vDist));   // detailer p7: far away every layer lands on the same pixels: less gain keeps it electric blue, not white   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
   gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 1.15), 1.0);   // detailer p6: knee 0.8 -> 1.15, stacked layers stay electric blue instead of bleaching to cyan-white   // soft knee: overlapping layers saturate, never clip
 }`,
       });
@@ -22010,6 +22130,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(b, 1.0);
   float d = length(mv.xyz);
   vF = smoothstep(sz * 0.9, sz * 2.2, d) * exp(-pow(uFogDen * d * 0.6, 2.0));
+  vF *= 1.0 - 0.65 * smoothstep(0.5, 0.95, normalize(cameraPosition - b).y);   // detailer p7: no bright disc when looking down on the bell
   mv.xy += position.xy * sz;
   gl_Position = projectionMatrix * mv;
 }`,
@@ -22021,6 +22142,38 @@ void main() {
   g *= 1.0 - smoothstep(0.6, 1.0, r);
   gl_FragColor = vec4(vCol * g * vF, 1.0);
 }`,
+      });
+      // detailer p7: the low-rise infill (blocksB) is built after the medusas are placed and grew a tower up through
+      // the middle of one of them. Once the infill list exists, any medusa with a tower inside its bell / strands
+      // moves to the nearest clear air (bell radius + 2 m from every tower that reaches its tentacles).
+      let jfLive = null;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(() => {
+        const BB = window.__cityBlocksB, RB = window.__cityReelB, tw = (RB && RB.towersList) || [], inf = (BB && BB.infill) || [], n = inf.length + tw.length * 1000;
+        if (!jfLive || !n || jfLive.checked === n) return;
+        jfLive.checked = n;
+        const obs = [];
+        for (const b of jfLive.B) obs.push([b.x, b.z, b.w / 2, b.d / 2, b.top]);
+        for (const t of inf) obs.push([t.x, t.z, t.w / 2, t.d / 2, t.top]);
+        for (const t of tw) obs.push([t.x, t.z, t.w / 2, t.d / 2, t.top]);   // the reel towers stand on top of the base blocks
+        const hit = (x, y, z, rad, drop) => obs.some((o) => o[4] > y - drop && Math.abs(x - o[0]) < o[2] + rad && Math.abs(z - o[1]) < o[3] + rad);
+        let moved = false;
+        jfLive.spots.forEach((s, i) => {
+          const k = 14 + 4 * i;
+          if (!hit(s[0], s[1], s[2], k * 0.8, k * 1.2)) return;
+          let best = null;
+          for (let r = 4; r <= 72 && !best; r += 4) for (let a = 0; a < 20 && !best; a++) for (const dy of [0, 8, 16]) {
+            const x = s[0] + Math.cos(a / 20 * 6.283 + i) * r, z = s[2] + Math.sin(a / 20 * 6.283 + i) * r, y = s[1] + dy;
+            if (!hit(x, y, z, k * 1.08 + 2, k * 2.3) && !jfLive.spots.some((o, j) => j !== i && Math.hypot(o[0] - x, o[2] - z) < 80)) { best = [x, y, z]; break; }
+          }
+          if (!best) return;
+          s[0] = best[0]; s[1] = best[1]; s[2] = best[2]; moved = true;
+          _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); jfLive.im.setMatrixAt(i, _m);
+          if (jfLive.gm) {
+            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); jfLive.gm.setMatrixAt(i * 2, _m);
+            _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); jfLive.gm.setMatrixAt(i * 2 + 1, _m);
+          }
+        });
+        if (moved) { jfLive.im.instanceMatrix.needsUpdate = true; if (jfLive.gm) jfLive.gm.instanceMatrix.needsUpdate = true; }
       });
       function buildReel(B, mono, ccx, ccz) {
         const awayM = (x, z, r) => !mono || Math.hypot(x - mono.x, z - mono.z) > r;
@@ -22132,15 +22285,17 @@ void main() {
           spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
           add(im, 2200);
           window.__cityReelJelly = spots;
+          jfLive = { im, gm: null, spots, B, checked: -1 };
           // r4/A: a soft cyan glow volume around each medusa, so it lights the mist it floats in
           const gm = new THREE.InstancedMesh(haloGeo.clone(), jellyGlowMat, spots.length * 2); gm.name = 'reelJellyGlow'; gm.renderOrder = 15; gm.userData.reelKeep = true;
           const gb = new Float32Array(spots.length * 2);
           spots.forEach((s, i) => { const k = 14 + 4 * i;
-            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.05, 0.35, 0.75));
+            _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.04, 0.24, 0.8));
             _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); gm.setMatrixAt(i * 2 + 1, _m); gm.setColorAt(i * 2 + 1, col.setRGB(0.02, 0.16, 0.4));
             gb[i * 2] = 0; gb[i * 2 + 1] = 0; });
           gm.geometry.setAttribute('aBob', new THREE.InstancedBufferAttribute(gb, 1));
           add(gm, 2200);
+          jfLive.gm = gm;
         }
       }
       (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(() => { if (scene.fog && scene.fog.density !== undefined) uFogDen.value = scene.fog.density; });
