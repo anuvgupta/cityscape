@@ -19467,6 +19467,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     // r4/A: colossal tower crowns dissolve upward into the haze deck (above ~150 m the air thickens)
     float fTop = smoothstep( 120.0, 330.0, fyP ) * ( 1.0 - exp( - fDist * 0.0045 ) );
     fogFactor = 1.0 - ( 1.0 - fogFactor ) * ( 1.0 - 0.85 * fTop );
+    // S3R3/A (gap 2): the air around the camera is clear. Near surfaces keep their blacks and their edges
+    // (reel: black crisp foreground); the haze only builds past ~150 m.
+    fogFactor *= mix( 0.3, 1.0, smoothstep( 20.0, 150.0, fDist ) );
     // r4/A: canyon-floor glow. Optical depth through a thin luminous street layer (scale height 7):
     // a ray that reaches the street floor between towers crosses far more of it than one that stops
     // on a roof, so canyons glow cyan at the bottom while roofs and upper facades stay near black.
@@ -19495,6 +19498,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       fCol += ( vec3( 0.11, 0.035, 0.045 ) * pow( fs, 3.0 ) + vec3( 0.03, 0.025, 0.05 ) * 0.3 )   /* r6/A: warm rose dusk toward the sun, violet opposite */ * fogSunset * ( 0.4 + 0.6 * fogFactor ) * exp( - fyP / 160.0 );
     }
     fCol += fNeon * fNight * ( 0.3 + 0.7 * exp( - fyP / 60.0 ) ) * ( 0.35 + 0.9 * fH );
+    fCol += vec3( 0.0, 0.02, 0.03 ) * smoothstep( 200.0, 520.0, fDist ) * fNight * ( 0.35 + 0.65 * fCity ) * exp( - fyP / 170.0 );   // S3R3/A: luminous teal mid-distance
     fCol *= 1.0 - 0.55 * smoothstep( 40.0, 150.0, fyC ) * smoothstep( 25.0, 2.0, fyP ) * fNight;   // r5/A: seen from high above, the canyon floors sink into darkness (the glow pools carry the light)
     fCol *= 1.0 + 0.3 * smoothstep( 80.0, 420.0, fDist ) * exp( - fyP / 140.0 ) * fNight;   // r5/A: mid-distance haze brighter than the near air (reel)
     fCol += ( fTint * 0.6 * fCity + vec3( 0.006, 0.03, 0.05 ) + fNeon * 0.8 ) * fMist * fNight;   // mist banks glow cyan where the city lights them
@@ -19573,8 +19577,16 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         }`, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1.22 } });   // r6/A: was 1.05   // r5/A: wider halos (was 0.85)
       const compMat = mk(`
         uniform sampler2D tScene, tBloom, tMist; uniform float uStrength, uTime, uVig, uSunset, uExpo, uMistOn, uGlass; varying vec2 vUv;
+        // S3R3/A (gap 10) depth of field: uDof = (far blur radius, near blur radius [fractions of frame height; 0 = off], taps, fixed focus m or 0 = autofocus)
+        uniform sampler2D tDepth, tFocus; uniform vec4 uDof; uniform vec2 uNF;
+        // S3R3/A (gap 16) the one grade: uGr = (toe, gain, shadow desaturation, shadow floor scale)
+        uniform vec4 uGr;
         float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+        float linZ(vec2 uv) { float d = texture2D(tDepth, uv).x; return uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)); }
+        // blur radius of a point at distance z when the lens is focused at F: far side capped at uDof.x, near side at uDof.y
+        // (thin lens: blur ~ |1/z - 1/F|. The sqrt(F) factor keeps a hint of it at city distances, where a real lens has none.)
+        float cocR(float z, float F) { float k = uDof.y * 1.85 * sqrt(F * 0.25), q = 1.0 / max(z, 0.05) - 1.0 / F; return q < 0.0 ? min(-q * k, uDof.x) : min(q * k, uDof.y); }
         void main() {
           // r6/A rain on glass (reel window shots): two layers of procedural drops on the lens / window,
           // each a tiny lens refracting (and blurring) the city behind it; some slide down with a wet trail
@@ -19611,6 +19623,30 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               vec3 t = texture2D(tScene, vUv + o * px).rgb; if (!(any(isnan(t)) || any(isinf(t)))) { c0 += t; k += 1.0; } }
             c0 /= max(k, 1.0);
           }
+          if (uDof.x > 0.0) {   // S3R3/A depth of field: scatter-as-gather disc blur on the scene depth (filled soft discs, no rings)
+            vec2 rs = vec2(textureSize(tScene, 0)); float ar = rs.x / rs.y; vec2 uv0 = vUv + gOff;
+            float fe = max(texture2D(tFocus, vec2(0.5)).x, 0.03); float F = uDof.w > 0.0 ? uDof.w : 1.0 / (fe * fe);
+            float z0 = linZ(uv0), r0 = cocR(z0, F), rn = 0.0;
+            for (int i = 0; i < 4; i++) {   // a defocused foreground object spreads over the sharp pixels beside it
+              float a = float(i) * 1.5708 + 0.7; vec2 o = vec2(cos(a) / ar, sin(a)) * uDof.y * 0.55;
+              float zt = linZ(uv0 + o); if (zt < F) rn = max(rn, cocR(zt, F));
+            }
+            float R = max(r0, rn * 0.85);
+            if (R * rs.y > 0.7) {
+              float rot = h12(gl_FragCoord.xy) * 6.2832, pxr = 1.5 / rs.y;
+              vec3 acc = c0; float ws = 1.0;
+              for (int i = 0; i < 24; i++) {
+                if (float(i) >= uDof.z) break;
+                float rr = sqrt((float(i) + 0.5) / uDof.z) * R, a = float(i) * 2.39996 + rot;
+                vec2 uv2 = uv0 + vec2(cos(a) / ar, sin(a)) * rr;
+                float zt = linZ(uv2), rt = cocR(zt, F);
+                // a tap lands here if its own blur disc reaches this far, or it lies behind a pixel that is itself defocused
+                float w = clamp((max(rt, zt > z0 * 0.97 ? r0 : 0.0) - rr) / pxr + 1.0, 0.0, 1.0);
+                acc += max(texture2D(tScene, uv2).rgb, 0.0) * w; ws += w;
+              }
+              c0 = acc / ws;
+            }
+          }
           {   // r5/A filmic: lens softness toward the frame edges (outer ~15%), no hard CG edges there
             vec2 eq = (vUv - 0.5) * vec2(1.0, 0.8); float eb = smoothstep(0.3, 0.58, length(eq));
             if (eb > 0.01) {
@@ -19624,38 +19660,42 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           vec4 mv = vec4(0.0, 0.0, 0.0, 1.0);
           if (uMistOn > 0.5) {
             vec2 mt = 1.0 / vec2(textureSize(tMist, 0));
-            mv = texture2D(tMist, vUv) * 0.4 + (texture2D(tMist, vUv + vec2(mt.x, mt.y) * 0.9) + texture2D(tMist, vUv + vec2(-mt.x, mt.y) * 0.9)
-               + texture2D(tMist, vUv + vec2(mt.x, -mt.y) * 0.9) + texture2D(tMist, vUv + vec2(-mt.x, -mt.y) * 0.9)) * 0.15;
+            // S3R3/A: 9 taps over +-1.5 texels (the light atlas makes the in-scatter contrasty; the 5-tap tent left a cross-hatch of the march jitter)
+            mv = texture2D(tMist, vUv) * 0.2 + (texture2D(tMist, vUv + vec2(mt.x, mt.y) * 0.75) + texture2D(tMist, vUv + vec2(-mt.x, mt.y) * 0.75)
+               + texture2D(tMist, vUv + vec2(mt.x, -mt.y) * 0.75) + texture2D(tMist, vUv + vec2(-mt.x, -mt.y) * 0.75)) * 0.12
+               + (texture2D(tMist, vUv + vec2(mt.x * 1.5, 0.0)) + texture2D(tMist, vUv + vec2(-mt.x * 1.5, 0.0)) + texture2D(tMist, vUv + vec2(0.0, mt.y * 1.5)) + texture2D(tMist, vUv + vec2(0.0, -mt.y * 1.5))) * 0.08;
           }
           vec3 bl = texture2D(tBloom, vUv + gOff * 0.6).rgb * uStrength * (1.0 + 0.6 * gM);
           vec3 c = max(c0, 0.0) * mv.a + mv.rgb + bl * (0.55 + 0.45 * mv.a);
-          // r3/A reel grade (night; eased at sunset): exposure down, red pulled, blue pushed, non-blue,
-          // non-crimson hues desaturated, blacks crushed toward deep blue. Light becomes scarce.
+          // S3R3/A (gap 16) THE grade, one stage (was: r3/A reel grade -> r2 split-tone -> r4/A toe -> blue floor, stacked).
+          //   exposure -> hue-aware desaturation (blue, crimson AND warm sodium / amber keep their chroma) ->
+          //   teal tint (warm hues exempt) -> one contrast curve with a deep toe (blacks to ~(2,6,12), light pockets
+          //   gain range) -> the shadows lose most of their cobalt cast (reel blacks are near neutral).
           {
-            c *= uExpo * mix(1.0, 1.12, uSunset);   // r6/A: sunset is a distinct dusk look again (was graded down to a night copy)
+            c *= uExpo * mix(1.0, 1.12, uSunset);
             float mx = max(c.r, max(c.g, c.b)) + 1e-5;
             float crimson = smoothstep(0.45, 0.8, (c.r - max(c.g, c.b)) / mx);          // red accents survive
+            float warm = smoothstep(0.06, 0.3, (c.r - c.b) / mx) * smoothstep(-0.3, 0.0, (c.g - c.b) / mx) * (1.0 - crimson);   // r >= g > b: sodium, amber, stall light
             float bluish = smoothstep(0.0, 0.25, (c.b - max(c.r, c.g * 0.85)) / mx);
             float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            vec3 dsat = mix(c, vec3(l0), 0.42 * (1.0 - bluish) * (1.0 - crimson));
+            vec3 dsat = mix(c, vec3(l0), 0.42 * (1.0 - bluish) * (1.0 - crimson) * (1.0 - warm));
             c = mix(dsat, c, uSunset * 0.85);
-            vec3 tint = mix(vec3(0.66, 1.0, 0.92), vec3(1.0, 0.84, 0.9), uSunset);   // r6/A: dusk keeps its rose / amber   // r5/A: a touch more cyan, less blue (reel ratio)
+            vec3 tint = mix(vec3(0.64, 1.0, 0.86), vec3(1.0, 0.84, 0.9), uSunset);        // teal rather than cobalt
+            tint = mix(tint, vec3(1.04, 1.0, 0.74), warm * (1.0 - uSunset));             // warm stays warm (was pulled 34% toward cyan)
             c *= mix(tint, vec3(1.08, 0.82, 0.82), crimson * (1.0 - uSunset));
-            c = pow(max(c, 0.0), vec3(1.26, 1.17, 1.1)) * 1.35;   // contrast: haze sinks toward black, light pockets keep their punch
-            c = max(c - vec3(0.0016, 0.0012, 0.0006), 0.0) + vec3(0.0, 0.0007, 0.0016);   // crush, then a blue floor (#04101c-ish)
+            if (uSunset > 0.001) {   // dusk keeps its split-tone (cool shadows, orange highlights) and soft mid haze
+              float hiW = smoothstep(0.02, 0.35, l0);
+              c *= mix(vec3(1.0), mix(vec3(0.86, 0.96, 1.12), vec3(1.10, 0.98, 0.88), hiW), uSunset);
+              c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), smoothstep(0.004, 0.03, l0) * (1.0 - smoothstep(0.08, 0.3, l0)) * 0.32 * uSunset);
+            }
+            c = pow(max(c, 0.0), mix(vec3(1.35, 1.25, 1.18), vec3(1.41, 1.31, 1.23), uSunset)) * mix(1.46, 1.54, uSunset);   // the old gammas, multiplied through
+            float toe = mix(uGr.x, 0.003, uSunset);
+            c = c * c / (c + toe) * mix(uGr.y, 1.04, uSunset);
+            float l1 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float sh = (1.0 - smoothstep(0.0, 0.035, l1)) * (1.0 - uSunset);              // deep shadows only
+            c = mix(c, l1 * vec3(0.62, 1.0, 1.5), sh * uGr.z);                            // near-neutral navy instead of saturated cobalt
+            c += vec3(0.0, 0.00035, 0.0008) * uGr.w;                                      // half the old blue floor
           }
-          // r2 grade: split-tone (shadows teal / blue-green, highlights magenta-warm; at sunset the
-          // highlights go orange and the shadows stay cool), mid-tone haze desaturated, a touch of contrast
-          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          float hiW = smoothstep(0.02, 0.35, lum);
-          vec3 shT = mix(vec3(0.84, 1.02, 1.10), vec3(0.86, 0.96, 1.12), uSunset);
-          vec3 hiT = mix(vec3(0.98, 1.0, 1.04), vec3(1.10, 0.98, 0.88), uSunset);
-          c *= mix(shT, hiT, hiW);
-          float mid = smoothstep(0.004, 0.03, lum) * (1.0 - smoothstep(0.08, 0.3, lum));
-          c = mix(c, vec3(lum), mid * mix(0.22, 0.32, uSunset));
-          c = pow(max(c, 0.0), vec3(mix(1.07, 1.12, uSunset))) * mix(1.06, 1.1, uSunset);
-          // r4/A filmic toe: crush the haze floor toward black (reel p5 luma 1-5) while light pockets keep their value
-          c = c * c / (c + mix(0.0065, 0.003, uSunset)) * mix(1.12, 1.04, uSunset);
           // soft highlight shoulder: mid-tones untouched, HDR neon rolls off to a white-hot core
           vec3 hi = 0.74 + 0.26 * (1.0 - exp(-(c - 0.74) / 0.26));
           c = mix(c, hi, step(0.74, c));
@@ -19667,7 +19707,36 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           c += (h12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
           c += (h12(gl_FragCoord.xy * 0.5 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.022 * (0.25 + sqrt(max(c.g, 0.0)));   // r5/A film grain
           gl_FragColor = vec4(c, 1.0);
-        }`, { tScene: { value: null }, tBloom: { value: null }, tMist: { value: null }, uMistOn: { value: 0 }, uGlass: { value: 0 }, uStrength: { value: 0.55 }, uTime: { value: 0 }, uVig: { value: 0.75 }, uSunset: { value: 0 }, uExpo: { value: 0.5 } });
+        }`, { tScene: { value: null }, tBloom: { value: null }, tMist: { value: null }, uMistOn: { value: 0 }, uGlass: { value: 0 }, uStrength: { value: 0.55 }, uTime: { value: 0 }, uVig: { value: 0.75 }, uSunset: { value: 0 }, uExpo: { value: 0.5 },
+          tDepth: { value: null }, tFocus: { value: null }, uDof: { value: new THREE.Vector4(0, 0, 12, 0) }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uGr: { value: new THREE.Vector4(0.025, 1.32, 0.6, 1.0) } });
+
+      // S3R3/A (gap 10) autofocus: a 1x1 ping-pong target holds 1 / focus distance. Each frame it eases toward the
+      // (near-weighted) depth in the middle of the frame, so the focus pulls smoothly as the camera moves; no readback.
+      const focusMat = mk(`
+        uniform sampler2D tDepth, tPrev; uniform vec2 uNF; uniform float uK; varying vec2 vUv;
+        void main() {
+          float acc = 0.0;
+          for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+            float d = texture2D(tDepth, vec2(0.44 + 0.06 * float(i), 0.42 + 0.06 * float(j))).x;
+            acc += (uNF.y - d * (uNF.y - uNF.x)) / (uNF.x * uNF.y);   // 1 / z: the mean favours the nearer subject
+          }
+          float inv = sqrt(clamp(acc / 9.0, 1.0 / 900.0, 1.0 / 1.5)), prev = texture2D(tPrev, vec2(0.5)).x;   // sqrt: survives an 8-bit target
+          gl_FragColor = vec4(prev > 0.0 ? mix(prev, inv, uK) : inv, 0.0, 0.0, 1.0);
+        }`, { tDepth: { value: null }, tPrev: { value: null }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uK: { value: 0.1 } });
+      const focusRT = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: TYPE, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }));
+      // far / near = largest blur radius behind / in front of the focus plane, as a fraction of the frame height;
+      // taps: 12 on high, 20 on ultra (set by setQuality), 0 below; focus: metres, or null = autofocus.
+      // A shot may carry { focus, aperture } (aperture scales far / near); it applies while the camera sits on that shot.
+      const dof = { on: true, tierOn: true, far: 0.0052, near: 0.011, taps: 12, focus: null, aperture: 1, _i: 0, _shot: null, _shotAt: -1 };
+      { const g = new URLSearchParams(location.search).get('dof'); if (g !== null) { dof.on = g !== '0'; if (+g > 0) dof.aperture = +g; dof.force = g !== '0'; } }
+      const _dofV = new THREE.Vector3();
+      function dofShot() {   // per-shot focus: the Shots entry the camera currently sits on (checked a few times a second)
+        const t = performance.now();
+        if (t - dof._shotAt < 300) return dof._shot; dof._shotAt = t; dof._shot = null;
+        const S = window.__cityShots; if (!S) return null;
+        for (const sh of S) { if (!sh || !sh.pos || (sh.focus == null && sh.aperture == null)) continue; if (_dofV.set(sh.pos[0], sh.pos[1], sh.pos[2]).distanceToSquared(camera.position) < 1.0) { dof._shot = sh; break; } }
+        return dof._shot;
+      }
 
       // ── 2b. r6/A MOVING VOLUMETRIC MIST (owner: "moving volumetric fog") ──
       // One half-res full-screen pass after the scene: the view ray to the depth buffer is marched in
@@ -19767,10 +19836,86 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       }
       const slSrc = [];
       try { buildLightMap(); } catch (e) { console.warn('[mist] light map', e); }
+      // S3R3/A (gap 2) WORLD-SPACE LIGHT ATLAS: what lets a sign, a screen or a ring light the fog beside it.
+      // 4 horizontal slices (y = 10, 60, 130, 220 m) of 128^2 texels over +-330 m, packed 2 x 2 in one 256^2 RGBA8
+      // texture (sqrt-encoded). Every bright emissive instance (signs, neon, screens, LEDs, ring lights, lamps) is
+      // splatted as a soft blob into the two slices around its height; the march samples it trilinearly.
+      const AT_N = 128, AT_Y = [10, 60, 130, 220];
+      const lightAtlas = new THREE.DataTexture(new Uint8Array(AT_N * AT_N * 16), AT_N * 2, AT_N * 2, THREE.RGBAFormat);
+      lightAtlas.magFilter = lightAtlas.minFilter = THREE.LinearFilter; lightAtlas.wrapS = lightAtlas.wrapT = THREE.ClampToEdgeWrapping;
+      const atlasStats = { sources: 0, builds: 0 };
+      function buildLightAtlas() {
+        const acc = new Float32Array(AT_N * AT_N * 4 * 3), src = [];
+        const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), cc = new THREE.Color(), bb = new THREE.Box3();
+        // [name pattern, gain, min size, default colour]
+        const KIND = [[/reelJellyfish/, 5.0, 0, [0.15, 0.5, 1.0]], [/(Screen|Billboard|skyHolograms)/i, 2.2, 1.5, null], [/(bldSignBlades|bldNeon$|spNeon|Sign)/, 1.0, 1.2, null],
+          [/(reelRingLights|bldNeonRims)/, 1.3, 0, [0.1, 0.6, 1.0]], [/reelLeds/, 0.5, 0, [0.1, 0.45, 1.0]]];
+        const push = (x, y, z, size, r, g, b, gain) => {
+          const mx = Math.max(r, g, b); if (mx < 0.04 || y < 1 || y > 300 || Math.abs(x) > 330 || Math.abs(z) > 330) return;
+          const k = gain * Math.min(1.6, 0.35 + size * 0.11) / mx;
+          src.push(x, y, z, Math.min(34, 9 + size * 1.6), r * k, g * k, b * k);
+        };
+        scene.traverse((o) => {
+          if (!o.visible || src.length > 7 * 6000) return;
+          const nm = o.name || ''; let K = null;
+          for (const k of KIND) if (k[0].test(nm)) { K = k; break; }
+          if (o.isInstancedMesh && K) {
+            if (/Halo|Glow|Pool/.test(nm)) return;
+            o.updateWorldMatrix(true, false);
+            for (let i = 0; i < o.count; i++) {
+              o.getMatrixAt(i, m4); m4.premultiply(o.matrixWorld); m4.decompose(v, q, sc);
+              const d = [Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)].sort((a, b) => b - a), size = Math.sqrt(d[0] * Math.max(d[1], 0.3));
+              if (size < K[2]) continue;
+              if (o.instanceColor && !K[3]) o.getColorAt(i, cc); else if (K[3]) cc.setRGB(K[3][0], K[3][1], K[3][2]); else cc.setRGB(0.3, 0.7, 1.0);
+              push(v.x, v.y, v.z, size, cc.r, cc.g, cc.b, K[1]);
+            }
+          }
+        });
+        const H = window.__cityHeroLights;   // S3R1 hero screens / tube signs: plain meshes under one root
+        if (H && H.root && H.root.visible !== false) H.root.traverse((o) => {
+          if (!o.isMesh || o.isInstancedMesh || !o.geometry || !o.visible) return;
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          o.updateWorldMatrix(true, false); bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); bb.getCenter(v); bb.getSize(sc);
+          const d = [sc.x, sc.y, sc.z].sort((a, b) => b - a), size = Math.sqrt(d[0] * Math.max(d[1], 0.3)); if (size < 3 || size > 60) return;
+          const u = o.material && o.material.uniforms, c = (u && (u.uCol || u.uColor || u.uTint)) ? (u.uCol || u.uColor || u.uTint).value : (o.material && o.material.color);
+          const red = /sign|tube|kana/i.test(o.name || '') && c && c.r > c.b;
+          if (c && c.isColor) push(v.x, v.y, v.z, size, c.r, c.g, c.b, 2.0); else push(v.x, v.y, v.z, size, red ? 1.0 : 0.25, red ? 0.1 : 0.75, red ? 0.2 : 1.0, 2.0);
+        });
+        const LA = window.__cityLights && window.__cityLights.a;   // street lamps / stall lights: warm pinpoints pooling at the canyon floor
+        if (LA) for (let i = 0; i + 6 < LA.length; i += 7) push(LA[i], Math.max(LA[i + 1], 2), LA[i + 2], 2.5, LA[i + 3], LA[i + 4], LA[i + 5], 0.05);
+        const ext = 2 * LM_EXT, tex = ext / AT_N;
+        for (let i = 0; i < src.length; i += 7) {
+          const x = src[i], y = src[i + 1], z = src[i + 2], sg = src[i + 3];
+          let f = y <= AT_Y[0] ? 0 : y >= AT_Y[3] ? 3 : 0;
+          for (let k = 0; k < 3; k++) if (y > AT_Y[k] && y < AT_Y[k + 1]) f = k + (y - AT_Y[k]) / (AT_Y[k + 1] - AT_Y[k]);
+          const cx = (x + LM_EXT) / tex, cz = (z + LM_EXT) / tex, rt = Math.ceil(sg * 2.2 / tex), i0 = Math.floor(f), fr = f - i0;
+          for (let sl = i0; sl <= Math.min(3, i0 + 1); sl++) {
+            const wS = sl === i0 ? 1 - fr : fr; if (wS < 0.02) continue;
+            for (let ty = Math.max(0, Math.floor(cz - rt)); ty <= Math.min(AT_N - 1, Math.ceil(cz + rt)); ty++) for (let tx = Math.max(0, Math.floor(cx - rt)); tx <= Math.min(AT_N - 1, Math.ceil(cx + rt)); tx++) {
+              const dx = (tx + 0.5 - cx) * tex, dz = (ty + 0.5 - cz) * tex, w = Math.exp(-(dx * dx + dz * dz) / (2 * sg * sg)) * wS, o = ((sl * AT_N + ty) * AT_N + tx) * 3;
+              acc[o] += src[i + 4] * w; acc[o + 1] += src[i + 5] * w; acc[o + 2] += src[i + 6] * w;
+            }
+          }
+        }
+        const d = lightAtlas.image.data; d.fill(0);
+        for (let sl = 0; sl < 4; sl++) for (let ty = 0; ty < AT_N; ty++) for (let tx = 0; tx < AT_N; tx++) {
+          const o = ((sl * AT_N + ty) * AT_N + tx) * 3;
+          let r = acc[o] * 0.5, g = acc[o + 1] * 0.5, b = acc[o + 2] * 0.5; const m = Math.max(r, g, b);
+          if (m > 0.5) { const k = (0.5 + 0.4 * Math.log(1 + (m - 0.5) * 2.5)) / m; r *= k; g *= k; b *= k; }   // soft knee: clusters of signs don't burn the bank to a flat wall
+          if (sl === 0) { r *= 0.55; g *= 0.55; b *= 0.55; }   // street level: the fog is thickest there, eye-level views must keep their blacks
+          const px = (sl & 1) * AT_N + tx, py = (sl >> 1) * AT_N + ty, p = (py * AT_N * 2 + px) * 4;
+          d[p] = Math.min(255, Math.sqrt(r / 2.6) * 255); d[p + 1] = Math.min(255, Math.sqrt(g / 2.6) * 255); d[p + 2] = Math.min(255, Math.sqrt(b / 2.6) * 255); d[p + 3] = 255;
+        }
+        lightAtlas.needsUpdate = true; atlasStats.sources = src.length / 7; atlasStats.builds++;
+      }
+      // the emissive kits are built by later modules (and some lazily): gather after they have settled, and after Generate
+      for (const ms of [2500, 9000, 22000]) setTimeout(() => { try { buildLightAtlas(); } catch (e) { console.warn('[mist] light atlas', e); } }, ms);
       const _mistGb = document.getElementById('generate-btn');
-      if (_mistGb) _mistGb.addEventListener('click', () => setTimeout(() => { try { buildLightMap(); } catch (e) {} }, 300));
+      if (_mistGb) _mistGb.addEventListener('click', () => { setTimeout(() => { try { buildLightMap(); } catch (e) {} }, 300); for (const ms of [3000, 12000]) setTimeout(() => { try { buildLightAtlas(); } catch (e) {} }, ms); });
       const mistMat = mk(`
-        uniform sampler2D tDepth, tGlow, tN, tLM; uniform mat4 uInvProj, uCamWorld; uniform vec3 uCamPos, uMoonDir, uMoonCol;
+        uniform sampler2D tDepth, tGlow, tN, tLM, tAtlas; uniform mat4 uInvProj, uCamWorld; uniform vec3 uCamPos, uMoonDir, uMoonCol;
+        uniform vec4 uFg;        // S3R3/A: (ambient scale, atlas gain, near clear distance m, jellyfish glow)
+        uniform vec4 uJl[2];     // jellyfish holograms: xyz + radius
         uniform float uTime, uDens, uSteps, uSunset, uGlowK, uFloorK, uLMExt; uniform vec2 uWind; varying vec2 vUv;
         uniform vec4 uSLp[3]; uniform vec4 uSLd[3];   // searchlights: pos + on, dir + tan(half angle)
         float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -19784,8 +19929,19 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           float n2 = texture2D(tN, q2).g;
           float n = n1 * 0.6 + n2 * 0.4;
           float banks = smoothstep(0.36, 0.78, n);
-          float hf = exp(-h / 46.0) + 0.16 * exp(-h / 240.0);
-          return hf * (0.1 + 1.55 * banks * banks);
+          // S3R3/A: the fog pools in the canyons (most of it below ~40 m) and big slow banks billow through it
+          float n3 = texture2D(tN, (p.xz + w * 0.55) * 0.00105 + vec2(h * 0.0006, uTime * 0.0021)).g;
+          float hf = 1.5 * exp(-h / 26.0) + 0.34 * exp(-h / 95.0) + 0.07 * exp(-h / 300.0);
+          return hf * (0.1 + 1.55 * banks * banks) * (0.4 + 1.3 * smoothstep(0.3, 0.72, n3));
+        }
+        vec3 atTile(vec2 u, float sl) { vec2 o = vec2(mod(sl, 2.0), floor(sl * 0.5)); return texture2D(tAtlas, (clamp(u, 0.004, 0.996) + o) * 0.5).rgb; }
+        vec3 atlasAt(vec3 p) {   // light hanging in the air at p, from the emissives around it
+          vec2 u = (p.xz + uLMExt) / (2.0 * uLMExt);
+          if (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) return vec3(0.0);
+          float h = p.y, f = h < 60.0 ? clamp((h - 10.0) / 50.0, 0.0, 1.0) : h < 130.0 ? 1.0 + (h - 60.0) / 70.0 : 2.0 + clamp((h - 130.0) / 90.0, 0.0, 1.0);
+          float i0 = min(floor(f), 2.0);
+          vec3 a = mix(atTile(u, i0), atTile(u, i0 + 1.0), f - i0);
+          return a * a * 2.6 * exp(-max(h - 220.0, 0.0) / 60.0);
         }
         vec4 lmAt(vec2 xz) { vec2 u = (xz + uLMExt) / (2.0 * uLMExt); return (u.x < 0.0 || u.y < 0.0 || u.x > 1.0 || u.y > 1.0) ? vec4(0.0) : texture2D(tLM, u); }
         vec3 lmGlow(vec3 p) {
@@ -19814,10 +19970,12 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float t = tEnd * mix(b0, b1, jit), dt = tEnd * (b1 - b0);
             vec3 p = uCamPos + wdir * t;
             float h = max(p.y, 0.0);
-            float sg = dens(p) * uDens;
+            float sg = dens(p) * uDens * smoothstep(uFg.z * 0.15, uFg.z * 1.4, t);           // S3R3/A: the air around the camera is clear (dark crisp foreground)
             float city = exp(-length(p.xz - cq) / 280.0);
-            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0));
-            L += vec3(0.008, 0.004, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2;                    // a little violet aloft
+            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x;   // S3R3/A: ambient cut, the lights carry the fog
+            L += vec3(0.008, 0.004, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x;            // a little violet aloft
+            L += atlasAt(p) * uFg.y;                                                          // S3R3/A: signs / screens / rings light the fog beside them
+            for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; L += vec3(0.06, 0.34, 1.0) * uFg.w * jr * jr / (dot(jd, jd) + jr * jr); }
             L += lmGlow(p) * exp(-h / 14.0) * 0.55;                                           // canyon light hanging in the banks
             L += vec3(0.05, 0.025, 0.02) * uSunset * (0.4 + 0.6 * exp(-h / 200.0));            // dusk: warm low haze
             float tr = exp(-sg * dt);
@@ -19862,7 +20020,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         tDepth: { value: null }, tGlow: { value: null }, tN: { value: mistNoise }, tLM: { value: lightMap },
         uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
         uMoonDir: { value: new THREE.Vector3(-0.6, 0.3, -0.75) }, uMoonCol: { value: new THREE.Color(0.6, 0.7, 0.9) },
-        uTime: { value: 0 }, uDens: { value: 0.004 }, uSteps: { value: 10 }, uSunset: { value: 0 }, uGlowK: { value: 0.55 }, uFloorK: { value: 1.1 },
+        uTime: { value: 0 }, uDens: { value: 0.004 }, uSteps: { value: 10 }, uSunset: { value: 0 }, uGlowK: { value: 0.9 }, uFloorK: { value: 1.1 },   // S3R3/A: uGlowK was 0.55
+        tAtlas: { value: lightAtlas }, uFg: { value: new THREE.Vector4(0.6, 1.5, 80, 0.8) }, uJl: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uLMExt: { value: LM_EXT }, uWind: { value: new THREE.Vector2(4.2, 1.6) },
         uSLp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uSLd: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       });
@@ -19946,9 +20105,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               u.tDepth.value = sceneRT.depthTexture; u.tGlow.value = src.texture;
               u.uInvProj.value.copy(camera.projectionMatrixInverse); u.uCamWorld.value.copy(camera.matrixWorld); u.uCamPos.value.copy(camera.position);
               u.uTime.value = (window.__cityProd && window.__cityProd.time ? window.__cityProd.time() : performance.now() * 0.001) % 3600;
-              u.uDens.value = 0.0027 * Math.pow(mist / 0.5, 1.1) * (0.85 + 0.3 * rain);
+              u.uDens.value = 0.0043 * api.mist.densK   /* S3R3/A: was 0.0027; the near air is now clear and the ambient is cut, so the banks can be thicker */ * Math.pow(mist / 0.5, 1.1) * (0.85 + 0.3 * rain);
               u.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
               if (sky) { u.uMoonDir.value.copy(sky.moonDir); u.uMoonCol.value.copy(sky.dome.material.uniforms.uMoonCol.value); }
+              { const J = window.__cityReelJelly; for (let k = 0; k < 2; k++) { const j = J && J[k]; if (j) u.uJl.value[k].set(j[0], j[1], j[2], 20); else u.uJl.value[k].w = 0; } }
               for (let k = 0; k < 3; k++) {   // slow sweeping searchlights
                 const q = slSrc[k], t = u.uTime.value;
                 if (!q) { u.uSLp.value[k].w = 0; continue; }
@@ -19961,6 +20121,21 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             }
             { const P = window.__cityProd, rain = P && P.state ? P.state.rain : 0.5;
               compMat.uniforms.uGlass.value = glassK != null ? glassK : THREE.MathUtils.smoothstep(rain, 0.8, 1.0) * 0.55; }   // r6/A: lens wetness in heavy rain
+            {   // S3R3/A depth of field (needs the scene depth: on when the mist target exists, tier high / ultra)
+              const cu = compMat.uniforms, onD = (dof.on && (dof.tierOn || dof.force)) && !!sceneRT.depthTexture && !(cu.uMagK && cu.uMagK.value > 0 && !dof.magenta);   // the magenta pocket scene keeps its own look
+              if (onD) {
+                const sh = dofShot(), ap = dof.aperture * (sh && sh.aperture != null ? sh.aperture : 1), fx = dof.focus != null ? dof.focus : (sh && sh.focus != null ? sh.focus : 0);
+                cu.uNF.value.set(camera.near, camera.far); focusMat.uniforms.uNF.value.copy(cu.uNF.value);
+                if (!(fx > 0)) {
+                  const a = focusRT[dof._i], b = focusRT[dof._i ^= 1];
+                  focusMat.uniforms.tDepth.value = sceneRT.depthTexture; focusMat.uniforms.tPrev.value = a.texture;
+                  pass(focusMat, b); cu.tFocus.value = b.texture;
+                } else cu.tFocus.value = focusRT[dof._i].texture;
+                cu.tDepth.value = sceneRT.depthTexture;
+                const tele = Math.min(1.6, Math.max(0.75, 50 / camera.fov));   // a longer lens has the shallower field
+                cu.uDof.value.set(dof.far * ap * tele, dof.near * ap * tele, dof.taps, fx > 0 ? fx : 0);
+              } else cu.uDof.value.x = 0;
+            }
             compMat.uniforms.tScene.value = sceneRT.texture; compMat.uniforms.tBloom.value = src.texture;
             compMat.uniforms.uTime.value = window.__cityProd ? window.__cityProd.time() : performance.now() * 0.001;
             compMat.uniforms.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
@@ -19980,9 +20155,11 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           else { api.enabled = api.available; startDiv = id === 'medium' ? 4 : 2; built = ''; }
           // r6/A volumetric mist: high/ultra 10 steps at half-res, medium 6 steps at quarter-res
           mistDiv = id === 'medium' ? 4 : 2; mistMat.uniforms.uSteps.value = id === 'medium' ? 6 : 10;
+          dof.tierOn = id === 'high' || id === 'ultra'; dof.taps = id === 'ultra' ? 20 : 12;   // S3R3/A: depth of field on high / ultra only (iPad medium keeps the cheap path)
         },
+        dof,   // S3R3/A: { on, far, near, taps, focus (m | null = auto), aperture }; capture scripts may set taps = 24
         setGlass(v) { glassK = v == null ? null : Math.max(0, Math.min(1, +v)); },   // r6/A rain on glass: null = auto (heavy rain), 0..1 forced
-        mist: { mat: mistMat, comp: compMat, lightMap, get on() { return mistOn; }, set on(v) { mistOn = !!v; built = ''; }, rebuildLightMap: () => buildLightMap() },
+        mist: { mat: mistMat, comp: compMat, densK: 1.0, lightMap, lightAtlas, atlasStats, rebuildLightAtlas: () => buildLightAtlas(), get on() { return mistOn; }, set on(v) { mistOn = !!v; built = ''; }, rebuildLightMap: () => buildLightMap() },
       };
       window.__cityBloom = api;
       const L = window.__cityLOD;
