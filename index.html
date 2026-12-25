@@ -20500,7 +20500,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float od = min(dist, 1500.0) * (abs(dy) > 0.05 ? (e0 - e1) * 16.0 / dy : e0);
             vec3 lg = lmGlow(pEnd);
             float floorHit = smoothstep(3.5, 0.5, h1) * smoothstep(1500.0, 300.0, dist);
-            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T) * (1.0 + 1.2 * down);   // S3R4/A: local pools, not a sheet
+            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T) * (1.0 - 0.6 * down);   // S3R4/A: from above a lit street segment in the light map drew a hard cyan bar; the hot pools (surface term) carry the look-down
           }
           gl_FragColor = vec4(S, T);
         }`, {
@@ -21696,7 +21696,7 @@ void main() {
     float rim = smoothstep(0.25, 0.95, fr);
     float topK = smoothstep(0.45, 0.95, vV.y);                      // seen from above: a softly lit crown, no hard margin ring
     margin *= 1.0 - 0.65 * topK;
-    float topV = smoothstep(0.3, 0.75, vV.y);                       // S3R4/A: from above the bell is a faint soft crown: no lat / long mesh, ~25% light
+    float topV = smoothstep(0.18, 0.6, vV.y);                       // S3R4/A: from above the bell is a faint soft crown: no lat / long mesh, ~25% light
     a = (0.02 + rim * 0.2 + margin * 0.5 + (1.0 - apex) * 0.04 + topK * 0.09 * (1.0 - d * 0.6)) * mott
       + (rib * (0.55 + 0.45 * d) * (1.0 - 0.85 * topV) + fine * 0.36 * mott * (1.0 - topV) + lat * 0.3 * (1.0 - topV)) * apex * wave;
     a *= 1.0 - 0.85 * topV;
@@ -21717,7 +21717,7 @@ void main() {
     tint = mix(vCol, vec3(0.14, 0.5, 1.5), frill * 0.5 + vein * 0.2);
   }
   float flick = 0.94 + 0.06 * sin(uTime * 17.0 + vJ.z) - 0.25 * step(0.995, jh(vec2(floor(uTime * 6.0), 3.0)));
-  vec3 jc = tint * a * flick * vFog * 0.95 * (1.0 - 0.55 * smoothstep(0.3, 0.75, vV.y));   // S3R4/A: arms / tentacles dim from above too   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
+  vec3 jc = tint * a * flick * vFog * 0.95 * (1.0 - 0.55 * smoothstep(0.18, 0.6, vV.y));   // S3R4/A: arms / tentacles dim from above too   // S3R1/A-light: line work is sparse now, so more gain (soft knee below still prevents a white core)
   gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 0.8), 1.0);   // soft knee: overlapping layers saturate, never clip
 }`,
       });
@@ -21738,7 +21738,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(b, 1.0);
   float d = length(mv.xyz);
   vF = smoothstep(sz * 0.9, sz * 2.2, d) * exp(-pow(uFogDen * d * 0.6, 2.0));
-  vF *= 1.0 - 0.6 * smoothstep(0.3, 0.75, normalize(cameraPosition - b).y);   // S3R4/A: seen from above the glow volume was a flat bright disc
+  vF *= 1.0 - 0.6 * smoothstep(0.18, 0.6, normalize(cameraPosition - b).y);   // S3R4/A: seen from above the glow volume was a flat bright disc
   mv.xy += position.xy * sz;
   gl_Position = projectionMatrix * mv;
 }`,
@@ -21801,12 +21801,12 @@ void main() {
             const zc = Math.max(a.z - a.d / 2, c.z - c.d / 2) + ovZ / 2, x0 = Math.min(a.x + a.w / 2, c.x + c.w / 2), len = gx;
             bridges.push([x0 + len / 2, y, zc, len, 2.4, 3.2]);
             leds.push([x0 + len / 2, y - 1.25, zc, len, 0.1, 0.5, BLUE[1]]);
-            leds.push([x0 + len / 2, y + 0.1, zc - 1.62, len, 0.35, 0.04, [0.5, 0.75, 1.0]], [x0 + len / 2, y + 0.1, zc + 1.62, len, 0.35, 0.04, [0.5, 0.75, 1.0]]);
+            leds.push([x0 + len / 2, y + 0.1, zc - 1.62, len, 0.35, 0.04, [0.14, 0.22, 0.32]], [x0 + len / 2, y + 0.1, zc + 1.62, len, 0.35, 0.04, [0.14, 0.22, 0.32]]);   // S3R4/A: dim glazing strips (they blurred into hard light bars from above)
           } else if (gz > 3 && gz < 34 && ovX > 4) {
             const xc = Math.max(a.x - a.w / 2, c.x - c.w / 2) + ovX / 2, z0 = Math.min(a.z + a.d / 2, c.z + c.d / 2), len = gz;
             bridges.push([xc, y, z0 + len / 2, 3.2, 2.4, len]);
             leds.push([xc, y - 1.25, z0 + len / 2, 0.5, 0.1, len, BLUE[1]]);
-            leds.push([xc - 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.5, 0.75, 1.0]], [xc + 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.5, 0.75, 1.0]]);
+            leds.push([xc - 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.14, 0.22, 0.32]], [xc + 1.62, y + 0.1, z0 + len / 2, 0.04, 0.35, len, [0.14, 0.22, 0.32]]);
           }
           void ex;
         }
@@ -22803,7 +22803,7 @@ void main(){
   vec2 d2 = (viewMatrix * vec4(dir, 0.0)).xy; float l2 = length(d2);
   vec2 u = l2 > 1e-4 ? d2 / l2 : vec2(1.0, 0.0);
   float hw0 = mix(${(TR.LIGHT_WIDTH / 2).toFixed(3)}, ${(TR.LAMP_SIZE / 2).toFixed(3)}, lamp);
-  hw0 *= mix(1.0, mix(0.55 + 0.75 * fract(seed * 4.1), 0.8, step(0.985, seed)), lamp);   // S3R4/A: lamp sizes vary
+  hw0 *= mix(1.0, mix(0.55 + 0.75 * fract(seed * 4.1), 0.42, step(0.985, seed)), lamp);   // S3R4/A: lamp sizes vary
   float px = dist * uPx;
   float hw = clamp(hw0, px * mix(${TR.MIN_PX.toFixed(2)}, 2.2, lamp), px * mix(${TR.MAX_PX.toFixed(2)}, 5.5, lamp));
   float hl = mix(clamp(${(TR.LIGHT_LEN / 2).toFixed(3)} * l2, hw, hw * 2.2), hw, lamp);
@@ -22818,7 +22818,7 @@ void main(){
     float cs = fract(seed * 13.7), bar = step(0.985, seed);
     vec3 lc = cs < 0.5 ? vec3(1.0, 0.6, 0.05) : (cs < 0.72 ? vec3(0.9, 0.8, 0.56) : ${v3(TR.LAMP_COL)});
     float lg = (0.45 + 1.5 * pow(fract(seed * 5.3), 1.5)) * step(0.12, fract(seed * 9.7));
-    vCol = mix(lc * lg, vec3(1.0, 0.14, 0.015) * 1.5, bar) * ${TR.LAMP_GAIN.toFixed(3)} * fade * k;
+    vCol = mix(lc * lg, vec3(1.0, 0.14, 0.015) * 1.1, bar) * ${TR.LAMP_GAIN.toFixed(3)} * fade * k;
   }
   gl_Position = projectionMatrix * mvPosition;
   if (dist > ${TR.FAR_CULL.toFixed(1)} || fade < 0.004) gl_Position = vec4(0.0, 0.0, 2.0, 0.0);
@@ -23537,7 +23537,7 @@ void main() {
   float per = 7.0 + 4.0 * h1(sd * 3.1), ph = t / per + sd * 5.0;
   float m = mod(mode + floor(ph), 3.0);
   vec2 p = (q - 0.5) * vec2(asp, 1.0);
-  if (asp < 1.0) p = p * (0.78 / asp) + vec2(0.07, -0.02);   // portrait wall: keep the subject inside the frame
+  if (asp < 1.0) p = m < 1.5 ? p * (0.78 / asp) + vec2(0.07, -0.02) : vec2(p.x * 1.7 + 0.2, p.y * 0.8 - 0.05);   // portrait wall: keep the subject inside the frame (S3R4/A: the waves spot too, it was a blank teal slab)
   vec3 col = m < 0.5 ? portrait(p, t, sd) : (m < 1.5 ? eyeShot(p, t, sd) : waves(p, t, sd));
   float cut = smoothstep(0.03, 0.0, fract(ph)) ;
   col = mix(col, vec3(0.8, 1.0, 1.0), cut * 0.8);
