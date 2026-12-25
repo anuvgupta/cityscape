@@ -1,0 +1,523 @@
+{
+ "note": "Season 3 clip plan, priority order (best first). Sampler: sample.mjs (u=f/(N-1), N=dur*fps, t=t0+f/fps). Per clip before frame 0: __cityCapture.begin({t:t0-1,tod,rain,mist,quality,fps}); magentaBalcony enter()/exit() per scene; __cityCamKit.set(kit||null); __cityCamKit.dim(dim||null); __cityCamKit.handheld(handheld); __cityBloom.dof.focus=focus??null; .aperture=aperture??1; 30 pre-roll frames at the first pose (t0-1..t0). Then C.frame(t,pos,look,fov) + C.grab() per frame, in increasing time order.",
+ "clips": [
+  {
+   "id": "s3c01",
+   "title": "Jellyfish over the fog city",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 40,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -215,
+      146,
+      -185
+     ],
+     "look": [
+      -5,
+      25,
+      -10
+     ],
+     "fov": 50
+    },
+    {
+     "pos": [
+      -185,
+      132,
+      -215
+     ],
+     "look": [
+      0,
+      18,
+      5
+     ],
+     "fov": 50
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3v01",
+   "title": "Rain on the round window",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 52,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "kit": "round",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -100,
+      38,
+      -23
+     ],
+     "look": [
+      0,
+      22,
+      7
+     ],
+     "fov": 42
+    },
+    {
+     "pos": [
+      -100,
+      38,
+      -9
+     ],
+     "look": [
+      0,
+      22,
+      21
+     ],
+     "fov": 42
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3v03",
+   "title": "Cabin, jellyfish hologram",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 88,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "kit": "cabin",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3,
+    "jelly": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      66,
+      100,
+      -310
+     ],
+     "look": [
+      -25.9,
+      100,
+      -158.1
+     ],
+     "fov": 52
+    },
+    {
+     "pos": [
+      52,
+      100,
+      -286
+     ],
+     "look": [
+      -25.9,
+      100,
+      -158.1
+     ],
+     "fov": 52
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3c03",
+   "title": "Terrace market, eye-level walk",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 100,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "focus": 9,
+   "aperture": 0.45,
+   "handheld": 1.5,
+   "keys": [
+    {
+     "pos": [
+      -41.6,
+      22.84,
+      -21.4
+     ],
+     "look": [
+      -42.2,
+      22.92,
+      -31.3
+     ],
+     "fov": 55
+    },
+    {
+     "pos": [
+      -41.85,
+      22.84,
+      -25.0
+     ],
+     "look": [
+      -42.45,
+      22.92,
+      -34.9
+     ],
+     "fov": 55
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3v02",
+   "title": "Megatower canyon look-down",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 64,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      126,
+      190,
+      -209
+     ],
+     "look": [
+      60,
+      0,
+      -120
+     ],
+     "fov": 50
+    },
+    {
+     "pos": [
+      108,
+      164,
+      -185
+     ],
+     "look": [
+      56,
+      0,
+      -113
+     ],
+     "fov": 50
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3c04",
+   "title": "Apartment window over the warm avenue",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 124,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -100,
+      150,
+      110
+     ],
+     "look": [
+      60,
+      0,
+      112
+     ],
+     "fov": 46
+    },
+    {
+     "pos": [
+      -100,
+      150,
+      118
+     ],
+     "look": [
+      60,
+      0,
+      116
+     ],
+     "fov": 46
+    }
+   ],
+   "kit": "apartment",
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3v04",
+   "title": "Magenta balcony (reel 2)",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 112,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "sine",
+   "scene": "magentaBalcony",
+   "handheld": 1.5,
+   "keys": [
+    {
+     "pos": [
+      2599.3,
+      1060.17,
+      -2598.7
+     ],
+     "look": [
+      2598.3,
+      1060,
+      -2600.5
+     ],
+     "fov": 62
+    },
+    {
+     "pos": [
+      2599.1,
+      1061.5,
+      -2598.8
+     ],
+     "look": [
+      2590.5,
+      1058.5,
+      -2657
+     ],
+     "fov": 64
+    },
+    {
+     "pos": [
+      2598.3,
+      1061.5,
+      -2601
+     ],
+     "look": [
+      2582.3,
+      1055,
+      -2656.8
+     ],
+     "fov": 58
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3c02",
+   "title": "Sign canyon, hero screen",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 76,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      95,
+      149,
+      -197
+     ],
+     "look": [
+      -40,
+      60,
+      60
+     ],
+     "fov": 45
+    },
+    {
+     "pos": [
+      70,
+      155,
+      -210
+     ],
+     "look": [
+      -42,
+      62,
+      60
+     ],
+     "fov": 45
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3c05",
+   "title": "Rainy skyway deck",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 136,
+   "tod": "night",
+   "rain": 0.6,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "focus": 22,
+   "aperture": 1.2,
+   "handheld": 1.5,
+   "keys": [
+    {
+     "pos": [
+      -61.2,
+      15.4,
+      5.8
+     ],
+     "look": [
+      -79.5,
+      19,
+      -36
+     ],
+     "fov": 58
+    },
+    {
+     "pos": [
+      -62.8,
+      15.5,
+      2.2
+     ],
+     "look": [
+      -80.5,
+      19.3,
+      -38
+     ],
+     "fov": 58
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  },
+  {
+   "id": "s3c06",
+   "title": "West telephoto on the megatowers",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 148,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 0.6,
+   "keys": [
+    {
+     "pos": [
+      -300,
+      120,
+      -75
+     ],
+     "look": [
+      100,
+      90,
+      -4
+     ],
+     "fov": 35
+    },
+    {
+     "pos": [
+      -300,
+      116,
+      -45
+     ],
+     "look": [
+      100,
+      88,
+      4
+     ],
+     "fov": 35
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high"
+  }
+ ]
+}
