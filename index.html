@@ -23234,7 +23234,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             if (uPool[k].w < 0.01) continue;
             vec2 q = p.xz - uPool[k].xy; float r2 = dot(q, q), rr = uPool[k].z;
             if (r2 > rr * rr * 5.0) continue;
-            float w = 0.5 * exp(-r2 / (rr * rr * 0.45)) * uPool[k].w, wc = 2.2 * exp(-r2 / (rr * rr * 0.16)) * uPool[k].w;   // wide low skirt + hot core
+            float w = 0.75 * exp(-r2 / (rr * rr * 0.45)) * uPool[k].w, wc = 3.6 * exp(-r2 / (rr * rr * 0.16)) * uPool[k].w;   // wide low skirt + hot core   (S4R4/dome: denser, see the flatter height falloff below)
             wsum += w; wcor += wc; if (w > wb) { wb = w; dq = q; R = rr; }
           }
           if (wsum + wcor < 0.004) return 0.0;
@@ -23246,7 +23246,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           // two logarithmic spiral arms turning slowly round the core (the bright arc of reel full-03 / 04), torn by the noise
           float arm = 0.5 + 0.5 * sin(atan(dq.y, dq.x) * 2.0 + log(rl * 0.12 + 1.0) * 4.2 - uTime * 0.21 + n * 3.0);
           sw *= 0.55 + 1.1 * arm * arm * smoothstep(R * 2.2, R * 0.25, rl);
-          return sw * (wsum * exp(-h / (R * 0.6)) + wcor * exp(-h / (R * 1.05))) * (1.0 - uSunset * 0.5);   // the core is a plume that climbs the tower sides
+          return sw * (wsum * exp(-h / (R * 0.38)) + wcor * exp(-h / (R * 0.5))) * (1.0 - uSunset * 0.5);   // S4R4/dome: a low dense pool hugging the street (the old R*1.05 plume read as a glow shaft side-on)
         }
         vec3 atTile(vec2 u, float sl) { vec2 o = vec2(mod(sl, 2.0), floor(sl * 0.5)); return texture2D(tAtlas, (clamp(u, 0.004, 0.996) + o) * 0.5).rgb; }
         vec3 atlasAt(vec3 p) {   // light hanging in the air at p, from the emissives around it
@@ -28965,7 +28965,7 @@ void main(){
         [150, 58, 14, 14, 230, 0, 25], [190, 165, 14, 13, 210, 0, 25], [102, 172, 13, 14, 240, 0, 12], [140, 190, 13, 13, 150, 1, 25],
         [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16], [198, -88, 12, 12, 64, 1, 14],
         [-100, -115, 13, 13, 230, 0, 8], [-5, -100, 11, 11, 170, 1, 6], [-75, -150, 12, 12, 200, 0, 8], [35, -215, 12, 13, 170, 0, 12], [-45, -215, 13, 12, 190, 1, 12]];   // S4R3/A-wides: the right 45 % of preset 02 was an empty floor (wide-7 vs full-04)
-      const POOLS0 = [[201, -152, 27, 1.0]];   // x, z, radius, strength (canyon floor of the hero set)
+      const POOLS0 = [[201, -152, 27, 1.0], [100, -64, 20, 0.9], [62, -120, 22, 0.95], [158, -50, 18, 0.8]];   // S4R4/dome: 3 more pools at the intersections the look-down cams see   // x, z, radius, strength (canyon floor of the hero set)
       const HERO = /Megatower canyon look-down|Balcony rail, canyon look-down/;
       const ZONES = [[118, -130, 8], [99, 47, 8], [-93, -62, 8], [172.7, -72.7, 12], [35.5, 61, 8], [-65.2, -1, 12], [-45.2, -1, 12],
         [-58.2, -70.5, 24], [-42.3, -34, 22], [-71, -16, 24], [18, -151, 18]];
@@ -29118,7 +29118,7 @@ void main(){
       // size reads as a window grid. Here the wall is near-black with piers and plant floors, and the light is
       // tiny: sparse cyan-white pinpoints in loose clusters, dotted vertical columns, a few dotted rows (full-03 / 04).
       const megaMat = new THREE.ShaderMaterial({
-        uniforms: fogUni({ uPl: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] } }), fog: true,
+        uniforms: fogUni({ uPl: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] } }), fog: true,
         vertexShader: `
 attribute vec4 aT;            // kind (0 slab, 1 drum), seed, edge LEDs (0 / 1), unused
 varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec4 vT; varying vec3 vS;
@@ -29133,7 +29133,7 @@ void main(){
   #include <fog_vertex>
 }`,
         fragmentShader: `
-uniform float uTime; uniform vec4 uPl[2];   // turquoise fog pools near the set: x, z, radius, gain
+uniform float uTime; uniform vec4 uPl[4];   // turquoise fog pools near the set: x, z, radius, gain
 varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec4 vT; varying vec3 vS;
 #include <fog_pars_fragment>
 ${RH}
@@ -29168,9 +29168,9 @@ void main(){
   col += vec3(0.002, 0.022, 0.034) * exp(-hy / 38.0) + vec3(0.006, 0.02, 0.038) * F;
   col += vec3(0.0075, 0.02, 0.039) * smoothstep(-0.2, 1.0, dot(n, vec3(-0.55, 0.0, 0.83))) * (0.45 + 0.55 * pv);
   // the pool lights the walls that face it (teal, strongest low down, falling off up the shaft)
-  for (int k = 0; k < 2; k++) { vec2 dq = uPl[k].xy - vW.xz; float dl = length(dq) + 0.001;
+  for (int k = 0; k < 4; k++) { vec2 dq = uPl[k].xy - vW.xz; float dl = length(dq) + 0.001;
     float fc = max(dot(n.xz, dq / dl), 0.0) * (1.0 - roof);
-    col += vec3(0.004, 0.075, 0.095) * uPl[k].w * fc * exp(-dl * dl / (uPl[k].z * uPl[k].z * 7.0)) * exp(-hy / 55.0) * (0.55 + 0.45 * pv); }
+    col += vec3(0.004, 0.075, 0.095) * uPl[k].w * fc * exp(-dl * dl / (uPl[k].z * uPl[k].z * 7.0)) * exp(-hy / 24.0) * (0.55 + 0.45 * pv); }
   // weather streaks from the crown and from every plant floor
   float below = min(H - hy, mfi * FH + (1.0 - f.y) * FH);
   col *= 1.0 - 0.45 * smoothstep(0.55, 0.95, rh(vec2(floor(u * 1.3), seed * 9.0 + fid))) * exp(-below / (6.0 + 16.0 * rh(vec2(floor(u * 1.3), seed)))) * (0.4 + 0.6 * mid);
@@ -29229,6 +29229,39 @@ void main(){
       col *= 0.8 + 0.5 * (1.0 - rr * rr);
       col *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.02 + ra * 0.08, abs(fract(rr * 4.0) - 0.5) - 0.46));
       col = mix(col, vec3(0.0012, 0.0016, 0.0024), (1.0 - smoothstep(0.0, 0.02, abs(rr - 0.46) - 0.05)) * 0.7);
+      // S4R4/dome: seen from a balcony 30 m above, the cap was a featureless black disc filling a third of the frame.
+      // Now: radial + concentric panel seams, vent louvres round the plant ring, a broken cyan LED hoop near the rim
+      // that spills onto the wet deck, and a wet sheen (puddle-masked) that mirrors the cyan haze and a crimson beacon.
+      { float R = 0.5 * vS.x, ang = atan(rp.y, rp.x), sg = ang / 6.28318 * 28.0;
+        float rk = 1.0 - smoothstep(0.5, 2.5, ra);   // fade the fine work out when the cap is small on screen
+        float sm = 1.0 - smoothstep(0.0, 0.012 + fwidth(sg) * 0.9, abs(fract(sg) - 0.5) - 0.47);
+        float cm = 1.0 - smoothstep(0.0, 0.01 + fwidth(rr * 9.0) * 0.9, abs(fract(rr * 9.0) - 0.5) - 0.47);
+        float pid = rh(vec2(floor(sg), floor(rr * 9.0)) + seed * 7.0);
+        col *= (0.75 + 0.5 * pid) * (1.0 - 0.55 * max(sm, cm) * step(0.1, rr) * rk);
+        col += vec3(0.004, 0.011, 0.02) * max(sm, cm) * step(0.1, rr) * step(rr, 0.88) * rk * 0.6;   // seam bead catching the haze
+        // vents: louvred boxes between rr 0.52 and 0.7 on every 4th segment
+        float vs = step(0.52, rr) * step(rr, 0.7) * step(mod(floor(sg) + floor(seed * 5.0), 4.0), 0.5);
+        float lv = 0.5 + 0.5 * sin(rr * R * 9.0);
+        col = mix(col, vec3(0.0018, 0.0024, 0.0034) + vec3(0.006, 0.016, 0.026) * lv * rk, vs * 0.9);
+        // dome-ish normal for the wet sheen
+        col += vec3(0.006, 0.014, 0.024) * (0.6 + 0.8 * pid) * (1.0 - vs) * (1.0 - 0.6 * max(sm, cm) * rk) * step(rr, 0.97);   // haze-lit wet membrane (panels read by tone)
+        vec3 dn = normalize(vec3(rp.x / R * 0.35, 1.0, rp.y / R * 0.35));
+        vec3 rf = reflect(-V, dn);
+        float wet = smoothstep(0.35, 0.7, vnz(rp * 0.22 + seed * 11.0)) * (1.0 - vs) * step(rr, 0.88);
+        float fr = 0.04 + 0.96 * pow(1.0 - max(dot(dn, V), 0.0), 5.0);
+        vec3 sky = mix(vec3(0.006, 0.03, 0.06), vec3(0.02, 0.11, 0.17), smoothstep(-0.1, 0.6, rf.y));
+        vec3 bdir = normalize(vec3(-0.6, 0.35, 0.72));
+        vec3 redS = vec3(0.6, 0.02, 0.03) * pow(max(dot(rf, bdir), 0.0), 60.0);
+        col += (sky * (0.35 + 0.65 * wet) + redS * wet) * min(1.0, fr * 3.0) * (0.6 + 1.4 * wet);
+        // LED hoop just inside the parapet (broken into runs, a slow breathing pulse), spilling cyan on the deck
+        float hr = 0.9, hw = max(0.14, ra * 1.2) / R;
+        float hd = abs(rr - hr), on = step(0.18, rh(vec2(floor(sg * 0.5), seed * 3.0)));
+        float hoop = (1.0 - smoothstep(hw * 0.5, hw, hd)) * on * min(1.0, 0.25 / (hw * R) + 0.3);
+        col += vec3(0.08, 0.55, 1.0) * hoop * (0.9 + 0.1 * sin(uTime * 0.7 + seed * 6.0)) * 0.85;
+        col += vec3(0.01, 0.07, 0.14) * exp(-hd * hd * R * R / 9.0) * (0.5 + wet) * step(rr, 0.98);
+        // red aircraft lamp on the central hatch and a pale hatch outline
+        col += vec3(1.0, 0.06, 0.08) * (1.0 - smoothstep(0.015, 0.03 + ra / R, rr)) * (0.55 + 0.45 * step(0.5, fract(uTime * 0.6 + seed)));
+        col += vec3(0.006, 0.02, 0.035) * (1.0 - smoothstep(0.0, 0.006 + ra / R, abs(rr - 0.1))) * rk; }
     } else {
       vec2 rq = rp / 3.4 + seed * 3.0, rc = floor(rq), rf = fract(rq) - 0.5;
       vec2 hb = abs(rf) - vec2(0.2 + 0.2 * rh(rc + 3.0), 0.18 + 0.2 * rh(rc + 9.0));
@@ -29552,8 +29585,8 @@ void main(){
     float arm = 0.5 + 0.5 * sin(atan(q.y, q.x) * 2.0 + log(rl * 0.12 + 1.0) * 4.2 - uTime * 0.23 + n * 3.0 + vK * 9.0);
     float core = exp(-rl * rl / (R * R * 0.085)), skirt = exp(-rl * rl / (R * R * 0.34));
     float sw = (0.25 + 1.3 * smoothstep(0.25, 0.8, n)) * (0.55 + 0.9 * arm * arm);
-    float hk = exp(-y / 42.0);
-    a = clamp((core * 1.5 + skirt * 0.55) * sw * (0.35 + 0.65 * hk), 0.0, 1.0) * (1.0 - smoothstep(0.42, 0.5, length(vC))) * ang * near * uGain;
+    float hk = exp(-y / 13.0);   // S4R4/dome: dense at the street, fading fast upward
+    a = clamp((core * 1.5 + skirt * 0.55) * sw * (0.1 + 0.9 * hk), 0.0, 1.0) * (1.0 - smoothstep(0.42, 0.5, length(vC))) * ang * near * uGain;
     L = mix(vec3(0.008, 0.12, 0.5), vec3(0.03, 0.72, 0.82), clamp(core * sw * 1.1, 0.0, 1.0)) * (0.5 + 1.5 * core * sw);
     if (a < 0.004) discard;
     gl_FragColor = vec4(L * a * 0.55, a * 0.24);
@@ -29826,7 +29859,7 @@ void main(){
         for (const t of T) { const g = groups.find((q) => Math.hypot(q.x / q.n - t.x, q.z / q.n - t.z) < 130); if (g) { g.x += t.x; g.z += t.z; g.n++; } else groups.push({ x: t.x, z: t.z, n: 1 }); }
         const decks = [];
         for (const g of groups) { if (g.n < 2) continue; const x = g.x / g.n, z = g.z / g.n; for (const [y, s] of [[34, 320], [66, 300], [104, 260]]) decks.push([x + hh(x, y, 90) * 20 - 10, y, z + hh(z, y, 91) * 20 - 10, s, 1]); }
-        for (const p of POOLS) for (const [y, k] of [[6, 3.6], [14, 3.4], [24, 3.1], [36, 2.7], [50, 2.3], [66, 1.9]]) decks.push([p[0], y, p[1], p[2] * k, 2]);
+        for (const p of POOLS) for (const [y, k] of [[2.5, 3.5], [6, 3.3], [10.5, 3.0], [16, 2.6], [23, 2.1], [31, 1.7]]) decks.push   /* S4R4/dome: the stack was 6-66 m tall and read as a glow shaft side-on; now a low dense pool */([p[0], y, p[1], p[2] * k, 2]);
         const LS = [], mist = window.__cityBloom && window.__cityBloom.mist;
         for (const p of POOLS) LS.push([p[0], p[1], p[2] * 1.5, 1.0, [0.05, 0.6, 0.7]]);
         for (const t of spines) LS.push([t.x, t.z, 46, 0.7, [0.02, 0.1, 0.42]]);
@@ -29859,6 +29892,113 @@ void main(){
       return api;
     })();
     // ========== END S4R2/A LOOK-DOWN SET MODULE ==========
+    // ========== BEGIN S4R4/DOME LED SPIRE MODULE ==========
+    // Reel full-04: one tall distant spire lined with bright blue LEDs is the vertical accent far back in the look-downs.
+    // A tapering octagonal shaft stands on the roof at (10, 11), the city centre, which sits on the axis of both the
+    // default wide and the wide-7 look-down (so it is the far vertical accent in each). Near-black skin with sparse windows, continuous blue LED edges on every
+    // corner, LED rings every ~24 m that thicken toward the crown, a needle with a red blink. The LEDs only half fade in
+    // the fog so the spire stays a readable line through the haze. 1 draw, ~100 tris.
+    // API: window.__citySpire = { mesh, stats, rebuild() }
+    window.__citySpire = (() => {
+      const api = { stats: {} };
+      const uT = { value: 0 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uH: { value: 1 } }), fog: true,
+        vertexShader: `
+attribute float aNeedle;
+varying vec2 vUv; varying float vY; varying float vNd; varying vec3 vW;
+#include <fog_pars_vertex>
+void main(){
+  vUv = uv; vNd = aNeedle; vY = position.y;
+  vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; uniform float uH;
+varying vec2 vUv; varying float vY; varying float vNd; varying vec3 vW;
+#include <fog_pars_fragment>
+float rh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main(){
+  float hk = clamp(vY / uH, 0.0, 1.0);
+  vec3 col = vec3(0.004, 0.006, 0.011), led = vec3(0.0);
+  if (vNd < 0.5) {
+    float u = vUv.x * 8.0, fu = fract(u);
+    float ew = max(0.06, fwidth(u) * 1.2);
+    float edge = 1.0 - smoothstep(ew * 0.5, ew, min(fu, 1.0 - fu));
+    led += vec3(0.12, 0.45, 1.0) * edge * (2.2 + 1.5 * hk);
+    float ry = vY / mix(24.0, 9.0, step(0.72, hk)), fr = fract(ry), rw = max(0.04 + 0.08 * hk, fwidth(ry) * 1.2);   // rings bunch up round the crown
+    float ring = (1.0 - smoothstep(rw * 0.5, rw, min(fr, 1.0 - fr))) * step(0.3, rh(vec2(floor(ry + 0.5), 3.0)));
+    led += vec3(0.1, 0.5, 1.0) * ring * (1.6 + 2.6 * hk);
+    vec2 g = vec2(u * 3.0, vY / 1.3), c = floor(g), f = fract(g);
+    float win = step(rh(c), 0.05) * step(0.3, f.x) * step(f.x, 0.7) * step(0.35, f.y) * step(f.y, 0.7);
+    col += vec3(0.45, 0.65, 1.0) * win * 0.5 * (1.0 - smoothstep(0.3, 1.0, fwidth(g.y)));
+    col += vec3(0.0, 0.02, 0.05) * hk;
+  } else {
+    col = vec3(0.01, 0.02, 0.04);
+    led += vec3(1.0, 0.05, 0.07) * smoothstep(0.93, 0.98, vUv.y) * (0.3 + 3.2 * step(0.55, fract(uTime * 0.55)));
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+  #ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float sfg = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  gl_FragColor.rgb += led * (1.0 - 0.55 * sfg);
+  #else
+  gl_FragColor.rgb += led;
+  #endif
+  #else
+  gl_FragColor.rgb += led;
+  #endif
+}`,
+      });
+      mat.extensions = { derivatives: true };
+      let mesh = null;
+      const SITE = [10, 11];
+      function build() {
+        // (10, 11) lies on both the default-wide axis and the wide-7 look-down axis: stand the spire on whatever roof is there
+        const bx = SITE[0], bz = SITE[1];
+        let by = 0;
+        { const rc = new THREE.Raycaster(new THREE.Vector3(bx, 600, bz), new THREE.Vector3(0, -1, 0), 0, 700);
+          const hits = rc.intersectObjects(scene.children.filter((o) => o !== mesh), true);
+          for (const h of hits) { const m = h.object, mt = m.material; if (!m.visible || !mt || mt.transparent || m.isPoints || m.isLine || m.isSprite) continue; if (h.point.y > 260) continue; by = h.point.y; break; } }
+        const rB = 8.0;
+        const H = 380 - by, parts = [];
+        const shaft = new THREE.CylinderGeometry(rB * 0.3, rB, H, 8, 1, true).translate(0, H / 2, 0);
+        const needle = new THREE.CylinderGeometry(0.15, rB * 0.3 * 0.9, 38, 6, 1, true).translate(0, H + 19, 0);
+        const P = [], N = [], U = [], A = [], I = []; let base = 0;
+        for (const [g, nd] of [[shaft, 0], [needle, 1]]) {
+          const gp = g.attributes.position, gn = g.attributes.normal, gu = g.attributes.uv;
+          for (let i = 0; i < gp.count; i++) { P.push(gp.getX(i), gp.getY(i), gp.getZ(i)); N.push(gn.getX(i), gn.getY(i), gn.getZ(i)); U.push(gu.getX(i), gu.getY(i)); A.push(nd); }
+          for (let i = 0; i < g.index.count; i++) I.push(g.index.getX(i) + base);
+          base += gp.count; g.dispose();
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('aNeedle', new THREE.Float32BufferAttribute(A, 1)); geo.setIndex(I);
+        geo.computeBoundingSphere();
+        mat.uniforms.uH.value = H;
+        if (mesh) { scene.remove(mesh); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(mesh); mesh.geometry.dispose(); }
+        mesh = new THREE.Mesh(geo, mat); mesh.name = 'ledSpire'; mesh.userData.reelKeep = true;
+        mesh.position.set(bx, by - 0.5, bz); scene.add(mesh); api.mesh = mesh;
+        if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(mesh, { cull: 2600 });
+        api.stats = { x: Math.round(bx), z: Math.round(bz), base: Math.round(by), top: 418, tris: I.length / 3 };   // top = 380 m shaft + 38 m needle
+      }
+      api.rebuild = () => { try { build(); } catch (e) { console.warn('[spire]', e); } };
+      let seen = -1, seenT = 0, built = -1;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t;
+        const RB = window.__cityReelB, g = RB && RB.towersGen ? RB.towersGen : 0;
+        if (!g) return;
+        if (g !== seen) { seen = g; seenT = t; return; }
+        if (built !== g && Math.abs(t - seenT) > 2.0) { built = g; api.rebuild(); }
+      });
+      return api;
+    })();
+    // ========== END S4R4/DOME LED SPIRE MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
     // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
     // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
