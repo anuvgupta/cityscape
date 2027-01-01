@@ -1,0 +1,519 @@
+{
+ "note": "Season 4 clip plan, priority order (best first). Same sampler/protocol as docs/handoff/s3-clips (sample.mjs: u=f/(N-1), N=dur*fps, t=t0+f/fps). Before frame 0: __cityCapture.begin({t:t0-1,tod,rain,mist,quality:'high',fps:30}); magentaBalcony enter() if scene else exit(); __cityCamKit.set(kit||null); __cityCamKit.dim(dim||null); __cityCamKit.handheld(handheld); __cityBloom.dof.focus=focus??null, .aperture=aperture??1; 30 pre-roll frames at the first pose. Then C.frame(t,pos,look,fov)+C.grab() per frame in increasing time. Verified at 5 samples each (960px) on 2027-01-01 17:05-17:37 UTC; renderer.info on the High tier: 292-463 calls, 1.8-3.2M tris (s4c05 the heaviest), magenta pocket 26 calls / 94k tris.",
+ "clips": [
+  {
+   "id": "s4v01",
+   "title": "Megatower canyon look-down (reel 3/4)",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 40,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      122,
+      182,
+      -198
+     ],
+     "look": [
+      50,
+      106,
+      -110
+     ],
+     "fov": 55
+    },
+    {
+     "pos": [
+      112,
+      174,
+      -206
+     ],
+     "look": [
+      42,
+      100,
+      -116
+     ],
+     "fov": 55
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-03/04. Lateral truck right + 8 m descent: the left megatower slides out and the canyon to the turquoise street fog pool opens; a craft crosses mid-clip. vs reel: mid-canyon haze brighter/bluer, ring drum leaves the top edge, fewer red star beacons, window speckles larger."
+  },
+  {
+   "id": "s4c01",
+   "title": "Jellyfish over the megatowers",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 52,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3,
+    "jelly": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -162,
+      118,
+      -280
+     ],
+     "look": [
+      -28,
+      88,
+      -158
+     ],
+     "fov": 50
+    },
+    {
+     "pos": [
+      -140,
+      112,
+      -298
+     ],
+     "look": [
+      -24,
+      86,
+      -158
+     ],
+     "fov": 50
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-02. 28 m lateral drift at ~180 m from the jellyfish: ring-lit drum and LED spire parallax past the jelly. vs reel: jelly larger/brighter, no crimson katakana or foreground slab."
+  },
+  {
+   "id": "s4v02",
+   "title": "Cabin, jellyfish through the wet windscreen",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 88,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3,
+    "jelly": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      52,
+      97,
+      -294
+     ],
+     "look": [
+      -38,
+      95,
+      -160
+     ],
+     "fov": 56
+    },
+    {
+     "pos": [
+      46,
+      96,
+      -284
+     ],
+     "look": [
+      -38,
+      94,
+      -160
+     ],
+     "fov": 56
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high",
+   "kit": "cabin",
+   "captureNote": "Reel full-05. Slow 12 m fly-in; jellyfish held in the left third like the reel. vs reel: no lit garden terraces behind, a faint lighter rectangle on the glass around the jelly, level camera."
+  },
+  {
+   "id": "s4c05",
+   "title": "Rain on the round window, truss deck",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 136,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3,
+    "mist": 0.4
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -97.9,
+      27,
+      9.6
+     ],
+     "look": [
+      -43.9,
+      23,
+      -32.4
+     ],
+     "fov": 42
+    },
+    {
+     "pos": [
+      -94.1,
+      27,
+      14.4
+     ],
+     "look": [
+      -40.1,
+      23,
+      -27.6
+     ],
+     "fov": 42
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "kit": "round",
+   "captureNote": "Reel full-10/11. Lateral track behind the round rain-beaded window; the lit train crosses the truss deck mid-clip. vs reel: bluer/brighter, no warm screen, no big green foreground sign."
+  },
+  {
+   "id": "s4v03",
+   "title": "Terrace market under the canopy",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 94,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1.5,
+   "keys": [
+    {
+     "pos": [
+      -37.3,
+      22.85,
+      -24.6
+     ],
+     "look": [
+      -44.7,
+      24.3,
+      -28.0
+     ],
+     "fov": 50
+    },
+    {
+     "pos": [
+      -38.5,
+      22.85,
+      -25.2
+     ],
+     "look": [
+      -45.9,
+      24.3,
+      -28.6
+     ],
+     "fov": 50
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-08. 1.3 m push under the canopy; t0=94 avoids a pedestrian who walks across the lens near t=107.5. vs reel: brighter/warmer, no upper balcony level, plastic chairs are only at the left edge."
+  },
+  {
+   "id": "s4v04",
+   "title": "Magenta balcony, floor rise (reel 2)",
+   "aspect": "9:16",
+   "dur": 10,
+   "t0": 112,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "handheld": 1.2,
+   "keys": [
+    {
+     "pos": [
+      2598.9,
+      1060.9,
+      -2600.4
+     ],
+     "look": [
+      2586,
+      1062,
+      -2657
+     ],
+     "fov": 70
+    },
+    {
+     "pos": [
+      2598.3,
+      1061.8,
+      -2601.6
+     ],
+     "look": [
+      2583,
+      1063.6,
+      -2657
+     ],
+     "fov": 72
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1080,
+    1920
+   ],
+   "quality": "high",
+   "scene": "magentaBalcony",
+   "captureNote": "Reel 2 frames 2-4. Slow rise/approach to the figure at the rail. 26 draw calls (pocket scene). vs reel 2: gown reads plastic, city below less dense/blown out, no floor-tile close-up opening."
+  },
+  {
+   "id": "s4c03",
+   "title": "West telephoto on the megatowers and the jellyfish",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 76,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 0.6,
+   "keys": [
+    {
+     "pos": [
+      -300,
+      120,
+      -78
+     ],
+     "look": [
+      100,
+      88,
+      -34
+     ],
+     "fov": 35
+    },
+    {
+     "pos": [
+      -300,
+      116,
+      -48
+     ],
+     "look": [
+      100,
+      86,
+      -22
+     ],
+     "fov": 35
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-02 / s3c06. Long-lens truck (35 deg) with layer parallax: jellyfish left, drum towers, LED spire. Dark tower face on the right ~20%. Jelly faint at this distance."
+  },
+  {
+   "id": "s4c04",
+   "title": "Warm avenue look-down",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 124,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      -141,
+      125,
+      114
+     ],
+     "look": [
+      60,
+      0,
+      114
+     ],
+     "fov": 40
+    },
+    {
+     "pos": [
+      -133,
+      118,
+      114
+     ],
+     "look": [
+      60,
+      0,
+      114
+     ],
+     "fov": 40
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-06/07. Level push/descent down the sodium avenue axis (z=114) beside the ring-lit drum. vs reel: avenue narrower and less bright, dark wedge tower at the left from mid-clip."
+  },
+  {
+   "id": "s4c02",
+   "title": "Rooftop neon canyon (ref 1)",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 64,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      172.7,
+      64,
+      -72.7
+     ],
+     "look": [
+      -20,
+      45,
+      -20
+     ],
+     "fov": 60
+    },
+    {
+     "pos": [
+      170.5,
+      65.5,
+      -79
+     ],
+     "look": [
+      -22,
+      45,
+      -26.5
+     ],
+     "fov": 60
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "focus": 140,
+   "aperture": 1.3,
+   "captureNote": "Ref 1. Raised to y=64 (the s4-09 pose at y=41.8 fills 40-50% of the frame with a black building once the capture warms up; note that the first ~10 frames after begin() are not representative, the 30-frame pre-roll covers it). Canyon of crimson/cyan katakana with a haze shaft. vs ref 1: no rooftop props/figure foreground, far less dense, no green/magenta (grade rule)."
+  },
+  {
+   "id": "s4c06",
+   "title": "Sign canyon, hero screen and crimson katakana",
+   "aspect": "16:9",
+   "dur": 10,
+   "t0": 148,
+   "tod": "night",
+   "rain": 0.5,
+   "mist": 0.5,
+   "ease": "soft",
+   "dim": {
+    "holo": 0,
+    "clock": 0.3
+   },
+   "handheld": 1,
+   "keys": [
+    {
+     "pos": [
+      92,
+      150,
+      -199
+     ],
+     "look": [
+      -40,
+      50,
+      60
+     ],
+     "fov": 42
+    },
+    {
+     "pos": [
+      74,
+      154,
+      -208
+     ],
+     "look": [
+      -42,
+      52,
+      60
+     ],
+     "fov": 42
+    }
+   ],
+   "fps": 30,
+   "size": [
+    1920,
+    1080
+   ],
+   "quality": "high",
+   "captureNote": "Reel full-01. Slow push between the black towers: cyan hero screen (animated programme), vertical crimson sign, red \u30c7\u30f3\u30ad. Left third is dark tower faces; sharper and less fog-soaked than the reel."
+  }
+ ]
+}
