@@ -1157,6 +1157,13 @@ vec4 diffuseColor = vec4( diffuse, opacity );
         if (type > 0.5 && type < 1.5) dens = max(dens * 0.45, step(0.8, fcH(vec2(fl, 7.7) + so)) * smoothstep(0.4, 0.62, fcN(vec2(col * 0.07 + fl * 3.1, fl) + so)));
         else if (type > 3.5) dens = max(dens * 0.75, step(0.88, fcH(vec2(floor(col / 2.0), 5.5) + so)) * smoothstep(0.45, 0.68, fcN(vec2(col, fl * 0.09) + so)) * 0.8);
         keep = step(fcH(cell + 23.9), 0.035 + 0.9 * dens);
+      } else {
+        // S4R3/A-wides: mid-rise grids broke into a uniform lattice from the air (wide-3 vs full-06): whole groups
+        // of 2-5 floors go dark, the rest thin out to ~8 % lit, with the odd vertical string of pinpoints kept
+        float fg = floor((fl + floor(fcH(vec2(col * 0.0, 3.3) + so) * 4.0)) / (2.0 + floor(fcH(vec2(1.7, 9.1) + so) * 4.0)));
+        float grpOn = step(fcH(vec2(fg, 41.3) + so), 0.42);
+        float vstr = step(0.93, fcH(vec2(col, 17.9) + so)) * step(0.35, fcH(cell + 29.3));
+        keep *= max(grpOn * mix(1.0, 0.55, smoothstep(30.0, 70.0, vFacWY)), vstr * 3.0);
       }
       keep *= step(0.06, fcH(vec2(fl, floor(uFacTime * 0.07 + h3 * 9.0)) + so));
       lit *= keep;
@@ -1168,7 +1175,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     alb = mix(alb, mix(vec3(0.012, 0.016, 0.024), vec3(0.040, 0.041, 0.046), ubl) + lc * 0.08, glassC);
     rough = mix(rough, 0.07 + 0.1 * fcH(cell + 35.1), glassC); metal = mix(metal, 0.0, glassC);
     glow += lc * glassC;
-    glow += uFacSky * (0.10 + 0.7 * fres) * pv * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0);   // r4/A: dark unlit glass up the towers (was pale window sprites)
+    glow += uFacSky * (0.10 + 0.7 * fres) * pv * glassC * (1.0 - 0.85 * lit) * (vFacWY > 9.0 ? 0.22 : 1.0) * (1.0 - 0.6 * smoothstep(45.0, 95.0, cameraPosition.y) * step(9.0, vFacWY));   // r4/A: dark unlit glass up the towers (was pale window sprites)
     // detailer p1: the towers' structure reads faintly where the haze lights them (slab edge on every
     // floor, every 2nd / 4th bay line), in soft patches, so a tower face is not a pure-black rectangle
     if (towr && !slum && vFacWY > 9.0 && y > gH && y < yTop) {
@@ -1183,7 +1190,7 @@ vec4 diffuseColor = vec4( diffuse, opacity );
       float sl = fcLine(yw - 0.03, 0.035, ay);
       float bl2 = inBay ? (1.0 - smoothstep(0.03, 0.03 + ax, min(fx, 1.0 - fx) * bw)) * step(mod(col + step(0.5, fx) + floor(hB * 4.0), nth), 0.5) : 0.0;
       str += vec3(0.0055, 0.012, 0.022) * max(sl * 0.75, bl2) * (0.25 + 0.75 * hz) * detail * (0.55 + 1.3 * fres);
-      glow += str * farK * (1.0 - lit * glassC);
+      glow += str * farK * (1.0 - lit * glassC) * (1.0 - 0.65 * smoothstep(45.0, 95.0, cameraPosition.y));   // S4R3/A-wides: from the air the slab / bay lines drew a uniform grid over every tower (wide-3)
     }
     // contact darkening at the pavement
     alb *= 0.6 + 0.4 * smoothstep(0.0, 0.9, y + (1.0 - ground) * 9.0);
@@ -1198,6 +1205,8 @@ vec4 diffuseColor = vec4( diffuse, opacity );
     // detailer p1: faces turned toward the open haze take a little more fill than the ones turned away,
     // so a tower has a lit and a shadow side instead of four identical black faces (mean-neutral)
     else if (abs(N.y) < 0.5) amb *= 0.70 + 0.62 * smoothstep(-0.15, 1.0, dot(normalize(vFacNW), vec3(-0.6, 0.0, 0.8))); }
+  { float camHi = smoothstep(45.0, 95.0, cameraPosition.y) * smoothstep(9.0, 20.0, vFacWY);   // S4R3/A-wides: from the air the mid-rise walls went grey-blue (overcast look)
+    alb *= 1.0 - 0.4 * camHi; amb *= 1.0 - 0.45 * camHi; }
   glow += alb * amb * 0.42;
   // S3R2/B gap 17: black masses get a readable edge. Wet roofs mirror the haze at grazing angles (a
   // roof seen from a camera just above it is not a void), parapets and wall tops catch a thin cyan
@@ -3738,9 +3747,9 @@ void main() {
           const seed = Math.random();
           // r3: thin square-section LED strips (0.35-0.55 m bars bloomed into 'glowing toothpaste')
           const t = (big ? rnd(0.35, 0.55) : rnd(0.16, 0.26)) * 0.4;
-          const dim = new THREE.Color(col).multiplyScalar(0.55);              // let bloom do the glow, not the geometry
+          const dim = new THREE.Color(col).multiplyScalar(0.3);               // let bloom do the glow, not the geometry (S4R3/A-wides: 0.55 -> 0.3, the crowns read as 1 px wireframe L strips)
           push(B.neon, cx, y, cz, w + 0.12, t, d + 0.12, 0, 0, 0, dim, seed);
-          if (big) push(B.glow, cx, y, cz, w + 0.9, t * 12, d + 0.9, 0, 0, 0, dim, seed);
+          push(B.glow, cx, y, cz, w + (big ? 0.9 : 0.6), t * (big ? 12 : 9), d + (big ? 0.9 : 0.6), 0, 0, 0, dim, seed);   // S4R3/A-wides: every crown gets the soft halo (falloff instead of a hard line)
           return col;
         });
       }
@@ -5824,7 +5833,8 @@ void main() {
               vec2 s0 = c0.xy / max(c0.w, 0.05) * uRes, s1 = c1.xy / max(c1.w, 0.05) * uRes;
               vec2 dir = s0 - s1 + vec2(0.0, 1e-3); float L = length(dir); dir = dir / max(L, 1e-3);   // no 0/0 (SwiftShader evaluates both ternary arms)
               // r3: cap the on-screen streak length (near drops crossed the frame as lens scratches)
-              float Lmax = uRes.y * mix(0.028, 0.06, aSeed.x * 0.5);   // S3R1/A-light (gap 25): shorter, they read as scratches
+              float a3hi = smoothstep(50.0, 120.0, cameraPosition.y);   // S4R3/A-wides: no wide frame showed any rain: from the air streaks run longer and brighter
+              float Lmax = uRes.y * mix(0.028, 0.06, aSeed.x * 0.5) * (1.0 + 0.6 * a3hi);   // S3R1/A-light (gap 25): shorter, they read as scratches
               float lk = min(1.0, Lmax / max(L, 1e-3));
               c1 = mix(c0, c1, lk); L *= lk;
               vec2 nrm = vec2(dir.y, -dir.x);                          // (tail -> head) x nrm stays counter-clockwise
@@ -5841,7 +5851,8 @@ void main() {
               vA *= 1.0 - 0.85 * smoothstep(0.3, 0.8, vert);          // looking straight up: fewer, fainter drops (r4/A: no 'hyperspace' starfield)
               vA *= (0.35 + 0.9 * aSeed.y) * min(1.0, 1.6 / px);       // wide (near, defocused) drops spread their energy
               vA *= smoothstep(2.0, 7.0, vD);                          // r3: no drops right on the lens
-              vA *= 1.0 - 0.75 * smoothstep(45.0, 110.0, vD);          // far rain is a fine veil, not lines
+              vA *= 1.0 - mix(0.75, 0.5, a3hi) * smoothstep(45.0, 110.0, vD);          // far rain is a fine veil, not lines
+              vA *= 1.0 + 0.9 * a3hi;
               vA *= mix(1.0, 0.55, smoothstep(0.03, 0.08, L / uRes.y)); // long (near / fast) streaks stay soft
               // light of the air the drop falls through: neon pools low over the city, warm backlight at sunset
               float teal = 0.5 + 0.5 * sin(head.x * 0.011 + 1.3) * sin(head.z * 0.013 - 0.7);
@@ -15936,6 +15947,8 @@ vec3 r3Spill(vec3 wp, vec3 n) {
   float r6ao = mix(0.22, 1.0, smoothstep(1.0, 70.0, vFacWP.y));     // canyon occlusion: little moon / sky reaches the street walls
   reflectedLight.directDiffuse *= r6ao * mix(0.55, 1.0, r6k); reflectedLight.directSpecular *= r6ao;
   reflectedLight.indirectDiffuse *= mix(0.5, 1.0, r6ao) * mix(0.45, 1.0, r6k); reflectedLight.indirectSpecular *= mix(0.5, 1.0, r6ao) * mix(0.3, 1.0, r6k);
+  { float a3hi = smoothstep(45.0, 95.0, cameraPosition.y) * smoothstep(12.0, 30.0, vFacWP.y);   // S4R3/A-wides: from the air the env map lit every pane grey-blue (wide-3 vs full-06: towers near black)
+    reflectedLight.indirectSpecular *= 1.0 - 0.6 * a3hi; reflectedLight.indirectDiffuse *= 1.0 - 0.5 * a3hi; reflectedLight.directDiffuse *= 1.0 - 0.4 * a3hi; }
   // realism r6 (art): at 2-10 m these walls were a pure-black untextured slab. Wet precast panels:
   // rain runnels sheeting down the face catch the cool sky/neon glow, each floor ledge carries a
   // thin wet highlight with a drip-stained shadow below it, panel joints read as dark seams.
@@ -22351,6 +22364,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 acc += max(texture2D(tScene, uv2).rgb, 0.0) * w; ws += w;
               }
               c0 = acc / ws;
+              // S4R3/A-wides: far-field discs of the small coloured lamps read as multicolour confetti over the city floor
+              // (wide-7): the far defocus drifts them toward the blue haze, dimmer, the way the reel's far speckle does
+              float a3d = smoothstep(2.0, 10.0, R * rs.y) * step(F, z0);
+              c0 = mix(c0, dot(c0, vec3(0.3, 0.55, 0.15)) * vec3(0.55, 0.85, 1.3), 0.6 * a3d) * (1.0 - 0.3 * a3d);
             }
           }
           {   // r5/A filmic: lens softness toward the frame edges (outer ~15%), no hard CG edges there
@@ -22719,9 +22736,11 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x * (1.0 - 0.9 * down) * farA;
    // S3R3/A: ambient cut, the lights carry the fog
             L += vec3(0.003, 0.007, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x * (1.0 - 0.9 * down) * farA;   // S3R4/A: blue aloft (was violet)
-            L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down);                                      // S3R3/A: signs / screens / rings light the fog beside them
-            for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; float jg = jr * jr / (dot(jd, jd) + jr * jr); L += vec3(0.05, 0.4, 1.0) * uFg.w * (jg * jg * 1.7 + jg * 0.12); }   // S4R1/A-dark: tight hot glow (the 1/d^2 tail washed a 150 m bubble of cobalt over the look-downs)
-            L += lmGlow(p) * exp(-h / 14.0) * 0.55;                                           // canyon light hanging in the banks
+            L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down) * (1.0 + 1.2 * (1.0 - down) * smoothstep(20.0, 90.0, t) * smoothstep(95.0, 150.0, uCamPos.y));   // S4R3/A-wides: screens / signs bloom into the canyon air in the oblique wides (full-02)                                      // S3R3/A: signs / screens / rings light the fog beside them
+            for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; float jg = jr * jr / (dot(jd, jd) + jr * jr); L += vec3(0.05, 0.4, 1.0) * uFg.w * (jg * jg * 1.7 + jg * 0.12) * (1.0 - 0.6 * down) + vec3(0.02, 0.2, 0.3) * uFg.w * jg * 0.22 * (1.0 - down) * exp(-max(jd.y, 0.0) / 60.0); }   // S4R3/A-wides: + a turquoise halo hanging below the bell in the wides   // S4R1/A-dark: tight hot glow (the 1/d^2 tail washed a 150 m bubble of cobalt over the look-downs)
+            L += lmGlow(p) * (exp(-h / 14.0) * 0.55 + exp(-h / 40.0) * 0.35 * (1.0 - down)); 
+            { vec3 a3l = lmAt(p.xz).rgb; float a3q = dot(a3l, vec3(0.33)); L += vec3(0.012, 0.15, 0.26) * a3q * a3q * exp(-h / 48.0) * (1.0 - 0.85 * down) * smoothstep(40.0, 120.0, t) * 3.0 * (0.3 + 0.7 * smoothstep(95.0, 150.0, uCamPos.y)); }   // S4R3/A-wides: the canyons over lit streets hold a turquoise glow (full-02: haze filling the canyon mid-frame)
+                                          // canyon light hanging in the banks
             L += vec3(0.05, 0.025, 0.02) * uSunset * (0.4 + 0.6 * exp(-h / 200.0));            // dusk: warm low haze
             float tr = exp(-sg * dt);
             S += T * L * (1.0 - tr);
@@ -28062,7 +28081,8 @@ void main(){
         [196, -130, 15, 15, 106, 1, 10], [172, -176, 17, 15, 176, 0, 8], [150, -100, 11, 11, 300, 2, 6], [230, -160, 13, 14, 124, 0, 10], [160, -214, 13, 12, 96, 0, 10],
         [108, -104, 12, 12, 220, 0, 10], [230, -118, 12, 13, 185, 0, 10],
         [150, 58, 14, 14, 230, 0, 25], [190, 165, 14, 13, 210, 0, 25], [102, 172, 13, 14, 240, 0, 12], [140, 190, 13, 13, 150, 1, 25],
-        [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16], [198, -88, 12, 12, 64, 1, 14]];
+        [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16], [198, -88, 12, 12, 64, 1, 14],
+        [-100, -115, 13, 13, 230, 0, 8], [-5, -100, 11, 11, 170, 1, 6], [-75, -150, 12, 12, 200, 0, 8], [35, -215, 12, 13, 170, 0, 12], [-45, -215, 13, 12, 190, 1, 12]];   // S4R3/A-wides: the right 45 % of preset 02 was an empty floor (wide-7 vs full-04)
       const POOLS0 = [[201, -152, 27, 1.0]];   // x, z, radius, strength (canyon floor of the hero set)
       const HERO = /Megatower canyon look-down|Balcony rail, canyon look-down/;
       const ZONES = [[118, -130, 8], [99, 47, 8], [-93, -62, 8], [172.7, -72.7, 12], [35.5, 61, 8], [-65.2, -1, 12], [-45.2, -1, 12],
@@ -28277,10 +28297,17 @@ void main(){
   float pocket = smoothstep(0.58, 0.86, kn) * smoothstep(0.3, 0.62, kn2);
   float colOn = step(0.9, rh(vec2(cid.x, seed * 5.3 + fid))) * step(0.45, rh(vec2(cid.x * 0.37 + seed, floor(cid.y / 11.0 + rh(vec2(cid.x, 2.0)) * 3.0))));
   float rowOn = step(rh(vec2(cid.y, seed * 3.1 + fid)), 0.035) * step(0.5, rh(vec2(floor(cid.x / 13.0), cid.y + seed)));
-  float prob = 0.018 + 0.28 * pocket + 0.55 * colOn * step(0.35, rh(cid + 4.1)) + 0.62 * rowOn;
+  // S4R3/A-wides: floor bands. Each floor is cut into runs of 3-12 bays; a run is lit as a group (a tenant's floor strip),
+  // its panes mostly dim blue-white, so the wall reads as dark with banded speckle rather than a starfield of dots.
+  float rlen = 3.0 + floor(rh(vec2(cid.y * 0.71 + fid, seed * 7.3)) * 10.0);
+  float rsh = floor(rh(vec2(cid.y, seed * 2.9 + fid)) * rlen);
+  float rseg = floor((cid.x + rsh) / rlen);
+  float bandP = 0.035 + 0.34 * pocket + 0.5 * rowOn;
+  float runOn = step(rh(vec2(rseg * 1.37 + fid * 5.0, cid.y * 0.93 + seed * 13.0)), bandP);
+  float prob = 0.006 + 0.82 * runOn + 0.5 * colOn * step(0.45, rh(cid + 4.1));
   float lit = step(rh(cid + seed * 31.7 + fid * 3.0), prob) * step(5.0, hy) * step(hy, H - 3.0) * (1.0 - plant) * (1.0 - roof);
-  float pk = rh(cid + 7.7 + seed);
-  vec3 wc = pk < 0.62 ? vec3(0.62, 0.86, 1.0) : pk < 0.9 ? vec3(0.28, 0.56, 1.0) : vec3(1.0, 0.7, 0.42);
+  float pk = rh(vec2(rseg + fid, cid.y + seed * 3.0)) * 0.7 + rh(cid + 7.7 + seed) * 0.3;
+  vec3 wc = pk < 0.6 ? vec3(0.55, 0.74, 1.0) : pk < 0.9 ? vec3(0.32, 0.52, 1.0) : vec3(1.0, 0.72, 0.46);
   float sx = smoothstep(0.3, 0.3 + px * 1.5, f.x) * (1.0 - smoothstep(0.7, 0.7 + px * 1.5, f.x));
   float sy = smoothstep(0.36, 0.36 + py * 1.5, f.y) * (1.0 - smoothstep(0.72, 0.72 + py * 1.5, f.y));
   float shape = mix(sx * sy, 0.144, smoothstep(0.25, 0.9, pix));
@@ -28293,10 +28320,10 @@ void main(){
     room *= mix(1.0, step(wy, 0.25 + 0.5 * rh(cid + 17.0)) * 0.9 + 0.1, step(0.6, bl));
     room *= mix(1.0, step(0.5, wx) == step(0.5, rh(cid + 23.1)) ? 1.0 : 0.12, step(bl, 0.3));
     shape *= mix(1.0, room * 0.75, nearK); }
-  float bright = 0.3 + 0.7 * rh(cid + 2.3) + 0.35 * rowOn;
+  float bright = (rh(cid + 2.3) < 0.72 ? 0.18 + 0.12 * rh(cid + 5.9) : 0.55 + 0.45 * rh(cid + 6.1)) * (0.8 + 0.4 * rh(vec2(rseg, cid.y + 2.0))) + 0.2 * rowOn;
   float flick = 1.0 - 0.7 * step(0.988, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.96, rh(cid + 1.9));
-  col += wc * lit * shape * bright * flick * 2.0;
-  col += wc * prob * 0.02 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
+  col += wc * lit * shape * bright * flick * 2.1;
+  col += wc * prob * 0.012 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
   // broken vertical edge LEDs (slabs)
   if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5) {
     float w = max(0.11, fwidth(e) * 1.0);
@@ -28505,7 +28532,7 @@ void main(){
   float fd = fogDensity * d;
   vA = on * ends * exp(-fd * fd * 0.5);
   float core = clamp(aFx.x * uPx / d, 0.9, 3.6);
-  float sz = mix(max(core * 4.0, 4.0), clamp(core * 10.0, 18.0, 46.0), step(0.5, aFx.z));
+  float sz = mix(max(core * 4.0, 4.0), clamp(core * 16.0, 0.045 * uPx, 0.15 * uPx), step(0.5, aFx.z));   // S4R3/A-wides: reel full-04 carries two large four-point flares on the near roofs (ours were barely visible)
   vA *= min(1.0, aFx.x * uPx / d / 1.1 + 0.35);
   vCore = core / sz; vStar = aFx.z; vCol = aCol;
   gl_PointSize = sz;
@@ -28519,7 +28546,7 @@ void main(){
   vec2 aq = abs(q);
   float rw = vCore * 0.42;
   float ray = exp(-aq.y / rw) * exp(-aq.x * 3.6) + exp(-aq.x / rw) * exp(-aq.y * 3.6);
-  a += ray * vStar * 0.75 * (1.0 - smoothstep(0.7, 1.0, max(aq.x, aq.y)));
+  a += ray * vStar * 1.05 * (1.0 - smoothstep(0.7, 1.0, max(aq.x, aq.y)));
   a *= vA;
   if (a < 0.004) discard;
   gl_FragColor = vec4(vCol * a, 1.0);
