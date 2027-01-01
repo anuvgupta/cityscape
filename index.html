@@ -12302,7 +12302,7 @@ void main(){
         // S3R4/B: walkers on the open terrace between the canopy and the stalls, so one or two always cross close to the
         // 'reel' camera (full-08: a figure passes within 2-3 m), at varied depths
         for (let k = 0; k < 3; k++) person(rr(-0.3, 0.3), 7.5 + rr(-0.1, 0.1), Math.PI / 2, 1, true, { keepRy: true, a: rr(0.3, 0.6) * (k % 2 ? -1 : 1), b: rr(0.4, 0.7), sp: rr(0.36, 0.62), ph: (k + rnd() * 0.7) / 3 });   // circuits run ACROSS the terrace (clear of the tables and of the aisle / crowd cameras)
-        for (const q of ppl.slice(-3)) { q.top = TOPS[Math.floor(rnd() * 4)]; q.gain = 1.15; }                                 // S4R1/B: the figures nearest the 'reel' camera wear the reel's pale shirts
+        for (const q of ppl.slice(-3)) { q.top = TOPS[Math.floor(rnd() * 4)]; q.gain = 0.95; }                                 // S4R1/B: the figures nearest the 'reel' camera wear the reel's pale shirts
         for (const [cv, aw] of [[6.4, 1.6], [5.3, 2.4], [8.8, 2.9]]) person(rr(-0.4, 0.4), cv, Math.PI / 2, 1, true, { keepRy: true, a: rr(0.25, 0.4) * (rnd() < 0.5 ? -1 : 1), b: aw, sp: rr(0.34, 0.58), ph: rnd() });   // and more cross the terrace at other depths
         uRowC.value.set(heroV[1], heroV[-1]);
         // the plaza's own pacing figures would walk through the stalls: fold away the ones based inside the footprint
@@ -24930,7 +24930,8 @@ void main(){
     // the lower third. This module raises that camera clear of the car roof and gives the shot walk-ons: a pair strolling
     // past the lens, a second pair on the far kerb, a trio crossing ahead and two standing under an umbrella, using the
     // terrace market's lofted figure (full-detail geometry, lit-cloth shader, walk cycle with arm swing).
-    // One instanced draw call (11 figures), registered with window.__cityLOD, culled beyond 90 m.
+    // The skyway deck shot ('06 Rainy skyway deck') gets its lone backpacker near the lens and a few strollers the same way.
+    // Two instanced draw calls (11 + up to 7 figures), each registered with window.__cityLOD and culled beyond 90 m.
     // API: window.__cityStreetWalkOns = { root, stats, rebuild(), enabled }
     window.__cityStreetWalkOns = (() => {
       const WALKONS_ON = true;
@@ -24938,32 +24939,52 @@ void main(){
       const root = new THREE.Group(); root.name = 's4WalkOns'; api.root = root;
       if (!WALKONS_ON) { api.rebuild = () => {}; return api; }
       scene.add(root);
-      let mesh = null, mat = null, done = false;
+      let built = [], mat = null, matDeck = null, done = false;
       function rebuild() {
-        const tm = window.__cityTerraceMarket, kit = tm && tm.kit, shot = (window.__cityShots || []).find((x) => /^01 Canyon street/.test(x.name));
+        const tm = window.__cityTerraceMarket, kit = tm && tm.kit, shots = window.__cityShots || [];
+        const shot = shots.find((x) => /^01 Canyon street/.test(x.name)), deck = shots.find((x) => /^06 Rainy skyway deck/.test(x.name));
         if (!kit || !shot) return false;
-        if (mesh) { root.remove(mesh); mesh.geometry.dispose(); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(mesh); mesh = null; }
+        for (const m of built) { root.remove(m); m.geometry.dispose(); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(m); }
+        built = [];
         if (shot.pos[1] < 1.3) shot.pos[1] = 1.42;                                   // over the parked car's roof (it was an out-of-focus black blob across the lower third)
         let sd = 4107; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; }, rr = (a, b) => a + rnd() * (b - a);
-        const px = shot.pos[0], pz = shot.pos[2]; let dx = shot.look[0] - px, dz = shot.look[2] - pz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
-        const rx = -dz, rz = dx, ry0 = Math.atan2(dx, dz), Y = 0.08, ppl = [];
-        const at = (f, l) => [px + dx * f + rx * l, pz + dz * f + rz * l];
-        const put = (f, l, o) => { const [u, v] = at(f, l); ppl.push(Object.assign(kit.outfitOf(rnd), { u, y: Y, v, ph: rnd(), gain: 1.0 }, o)); };
-        for (const [f, l, b, n] of [[9.5, -1.7, 7.2, 2], [15, 2.3, 9, 2]]) {         // pairs strolling along the street, one passing close to the lens
-          const sp = rr(0.42, 0.56), ph = rnd(), Pm = 4 * b + 6.2832 * 0.24;
-          for (let i = 0; i < n; i++) put(f, l, { ry: ry0, pose: 1, ph: ph + (i * 0.36 + rr(-0.05, 0.05)) / Pm, sp, a: (0.24 + i * 0.03) * (l < 0 ? 1 : -1), b });
-        }
-        { const sp = rr(0.44, 0.58), ph = rnd(), b = 4.6, Pm = 4 * b + 6.2832 * 0.3; for (let i = 0; i < 3; i++) put(12.5 + i * 0.1, 0, { ry: ry0 + Math.PI / 2, pose: 1, ph: ph + (i * 0.42 + rr(-0.06, 0.06)) / Pm, sp, a: 0.3 + i * 0.03, b }); }   // a trio crossing ahead
-        put(6.4, 2.7, { ry: ry0 + 2.2, pose: 0 }); put(6.75, 3.1, { ry: ry0 - 1.1, pose: 0 }); ppl[ppl.length - 1].bits |= 128;                            // two waiting at the kerb, one under an umbrella
-        put(7.6, -2.9, { ry: ry0 + 0.4, pose: 0 }); put(19, -2.6, { ry: ry0 + 2.9, pose: 0 });
         mat = mat || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.1, 0.19, 0.36) });
-        mesh = kit.peopleMesh(ppl, mat, false); mesh.name = 's4WalkOnPeople'; mesh.userData.reelKeep = true; mesh.renderOrder = 88;
-        const c = mesh.geometry.boundingSphere.center.clone(), _m4 = new THREE.Matrix4();
-        for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, _m4); _m4.elements[12] -= c.x; _m4.elements[13] -= c.y; _m4.elements[14] -= c.z; mesh.setMatrixAt(i, _m4); }
-        mesh.instanceMatrix.needsUpdate = true; mesh.geometry.boundingSphere.center.sub(c); if (mesh.boundingSphere) mesh.boundingSphere.center.sub(c); mesh.position.copy(c);
-        root.add(mesh);
-        if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(mesh, { near: mesh.geometry, cull: 90 });
-        api.stats = { people: ppl.length, drawCalls: 1 };
+        matDeck = matDeck || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.14, 0.29, 0.56) });   // the open deck sits in the fog glow: a stronger cool fill
+        const _m4 = new THREE.Matrix4();
+        // a batch of walk-ons laid out in a shot's own frame: f = metres ahead of the lens, l = metres to its right
+        const batch = (sh, Y, name, fill, ok, mt) => {
+          const px = sh.pos[0], pz = sh.pos[2]; let dx = sh.look[0] - px, dz = sh.look[2] - pz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+          const rx = -dz, rz = dx, ry0 = Math.atan2(dx, dz), ppl = [];
+          const put = (f, l, o) => { const u = px + dx * f + rx * l, v = pz + dz * f + rz * l; if (ok && !ok(u, v)) return null; const q = Object.assign(kit.outfitOf(rnd), { u, y: Y, v, ph: rnd(), gain: 1.0 }, o); ppl.push(q); return q; };
+          fill(put, ry0);
+          if (!ppl.length) return;
+          const mesh = kit.peopleMesh(ppl, mt || mat, false); mesh.name = name; mesh.userData.reelKeep = true; mesh.renderOrder = 88;
+          const c = mesh.geometry.boundingSphere.center.clone();
+          for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, _m4); _m4.elements[12] -= c.x; _m4.elements[13] -= c.y; _m4.elements[14] -= c.z; mesh.setMatrixAt(i, _m4); }
+          mesh.instanceMatrix.needsUpdate = true; mesh.geometry.boundingSphere.center.sub(c); if (mesh.boundingSphere) mesh.boundingSphere.center.sub(c); mesh.position.copy(c);
+          root.add(mesh); built.push(mesh);
+          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(mesh, { near: mesh.geometry, cull: 90 });
+          api.stats.people += ppl.length; api.stats.drawCalls++;
+        };
+        const stroll = (put, ry, f, l, b, n, a0) => { const sp = rr(0.42, 0.56), ph = rnd(), Pm = 4 * b + 6.2832 * 0.24; for (let i = 0; i < n; i++) put(f, l, { ry, pose: 1, ph: ph + (i * 0.36 + rr(-0.05, 0.05)) / Pm, sp, a: (0.24 + i * 0.03) * (a0 || 1), b }); };
+        api.stats = { people: 0, drawCalls: 0 };
+        batch(shot, 0.08, 's4WalkOnStreet', (put, ry0) => {
+          stroll(put, ry0, 9.5, -1.7, 7.2, 2, 1); stroll(put, ry0, 15, 2.3, 9, 2, -1);              // pairs strolling along the street, one passing close to the lens
+          stroll(put, ry0 + Math.PI / 2, 12.5, 0, 4.6, 3, 1.2);                                     // a trio crossing ahead
+          put(6.4, 2.7, { ry: ry0 + 2.2, pose: 0 }); const q = put(6.75, 3.1, { ry: ry0 - 1.1, pose: 0 }); if (q) q.bits |= 128;   // two waiting at the kerb, one under an umbrella
+          put(7.6, -2.9, { ry: ry0 + 0.4, pose: 0 }); put(19, -2.6, { ry: ry0 + 2.9, pose: 0 });
+        });
+        // the skyway deck (ref 3: a lone figure with a backpack near the lens; the deck's own crowd starts 20 m out)
+        const dq = window.__cityscapeSteampunk && window.__cityscapeSteampunk.deckQuery;
+        if (deck && dq && dq.PL && dq.F && dq.F.lx) {
+          const F = dq.F, pl = dq.PL.find((q) => { const lx = F.lx(deck.pos[0], deck.pos[2]), lz = F.lz(deck.pos[0], deck.pos[2]); return lx >= Math.min(q.x0, q.x1) && lx <= Math.max(q.x0, q.x1) && lz >= Math.min(q.z0, q.z1) && lz <= Math.max(q.z0, q.z1) && Math.abs(deck.pos[1] - q.y - 1.4) < 1.2; });
+          if (pl) batch(deck, pl.y + 0.02, 's4WalkOnDeck', (put, ry0) => {
+            const q = put(4.3, 0.95, { ry: ry0 + 0.25, pose: 0 }); if (q) { q.bits = (q.bits | 16) & ~128; q.top = [0.27, 0.32, 0.4]; q.gain = 1.3; }   // the backpacker, back to the lens, looking up the canyon
+            stroll(put, ry0, 8.5, -1.9, 6.4, 2, 1); stroll(put, ry0 + 0.5, 14, 3.4, 7, 1, -1);
+            put(7.8, 3.3, { ry: ry0 + 2.6, pose: 0 }); const u = put(8.25, 3.55, { ry: ry0 - 0.9, pose: 0 }); if (u) u.bits |= 128;
+            put(11.5, -4.2, { ry: ry0 + 1.3, pose: 0 });
+          }, (u, v) => { try { return dq.deckFree(F.lx(u, v), F.lz(u, v), 0.3, pl); } catch (e) { return true; } }, matDeck);
+        }
         return true;
       }
       api.rebuild = rebuild;
