@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.96)
+## Current State (v0.97)
+
+Season 4 detail pass, steampunk slum (S4P5):
+- River barges: lit wheelhouse skylight, festoon bulbs on the canopy eaves, lashed and patched tarp, deck props (lamp, rope, bucket, crate), life rings, rub stripe; sky fill and cyan rim in the shader, stronger lantern spill.
+- Barge light on water: one additive, rippled warm pool per barge (one instanced draw, LOD-gated).
+- Canal from above: the r5 ground disc is cut along the river mask so the sunken canal, barges and jetties show in look-downs; canal water streaks and swell fade with view steepness.
+- Slum: 250 alley lamp posts (in the existing slum kit draw) with a lamp cell map lighting shack walls and roofs, matching lamp pools on the mud.
+- Clock tower: lit dials spill warm light onto the surrounding brick and mouldings.
+
+## Previous State (v0.96)
 
 Season 4 round 2 fixers merged:
 - Look-down set (S4R2/A, `window.__cityLookdown`): 11-12 bulky megatowers (24-34 units wide) placed off the avenues and named sightlines so look-downs read as massive slabs, not needles: near-black skins with cyan pinpoint windows, ring-lit drums, a blue LED-spine tower, dark skybridges with sign strips, star-flare roof beacons (one Points draw) and flying craft with lamps and trails on canyon lanes.

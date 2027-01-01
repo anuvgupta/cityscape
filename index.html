@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v0.96</div>
+    <div class="title">Cityscape · v0.97</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -4257,7 +4257,9 @@ void main() {
             float h0 = env_fbm(fp), h1 = env_fbm(fp + vec2(0.07, 0.0)), h2 = env_fbm(fp + vec2(0.0, 0.07));
             vec2 rp = vWorld.xz * 2.2 + vec2(t * 0.3, -t * 0.9);
             vec2 rn = vec2(env_noise(rp) - env_noise(rp + vec2(0.4, 0.0)), env_noise(rp) - env_noise(rp + vec2(0.0, 0.4)));
-            vec3 n = normalize(vec3((h1 - h0) * 3.0 + rn.x * 0.35 * near, 1.0, (h2 - h0) * 3.0 + rn.y * 0.35 * near));
+            float wGraz = 1.0 - smoothstep(0.35, 0.8, V.y);   // detailer s4p5: 1 at grazing angles, 0 looking down
+            float wSw = 3.0 * mix(0.1, 1.0, wGraz);            // s4p5: the flow swell is mapped along the strip; from above its UV fans at every bend showed as bright spokes
+            vec3 n = normalize(vec3((h1 - h0) * wSw + rn.x * 0.35 * near, 1.0, (h2 - h0) * wSw + rn.y * 0.35 * near));
             float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
             vec3 R = reflect(-V, n);
             // overcast city-lit sky in the reflection (no stars: rain)
@@ -4272,17 +4274,20 @@ void main() {
             float brk = 0.2 + 0.8 * smoothstep(0.25, 0.75, env_noise(vec2(a * 2.2, b * 0.35 - t * 0.6)));
             vec3 lights = uWarm * smoothstep(0.76, 0.93, s1) * 1.1 + uCool * smoothstep(0.70, 0.90, s2) * 1.2 + uAmber * smoothstep(0.80, 0.95, s3) * 0.9;   // s2-r3/B: sparse streaks, mostly black water
             float center = 1.0 - abs(across - 0.5) * 2.0;
-            vec3 col = vec3(0.012, 0.010, 0.026) * (0.7 + 0.6 * h0);          // near-black water body
+            float hB = mix(0.5, h0, max(wGraz, 0.1));                         // s4p5: flow-swell shading flattened from above (see wSw)
+            vec3 col = vec3(0.012, 0.010, 0.026) * (0.7 + 0.6 * hB);          // near-black water body
             col += sky * fres * 0.9;
-            col += lights * brk * (0.3 + 0.7 * fres) * 1.1;
+            // detailer s4p5: the streaks are a grazing-angle effect; from above the water is near black with only a trace of them
+            col += lights * brk * (0.3 + 0.7 * fres) * 1.1 * wGraz;
             // bank LED lips mirrored right at the walls
             float bank = pow(1.0 - center, 7.0);
-            col += mix(uCool, uWater, 0.35) * bank * (0.10 + 0.28 * fres) * (0.6 + 0.4 * brk);
+            col += mix(uCool, uWater, 0.35) * bank * (0.6 + 0.4 * mix(1.0, brk, wGraz)) * (0.10 + 0.28 * fres) * mix(0.04, 1.0, wGraz);   // s4p5: from above the lips traced every folded strip edge at the bends as bright spokes
             // faint violet glow from the city haze lying on the surface
-            col += uWater * 0.012 * (0.5 + h0);
+            col += uWater * 0.012 * (0.5 + hB);
             // rain-drop sparkles
             float sp = smoothstep(0.93, 0.99, env_noise(vWorld.xz * 6.0 + vec2(t * 3.1, -t * 2.3))) * near;
             col += vec3(0.6, 0.7, 1.0) * sp * 0.25 * fres;
+            col *= mix(0.35, 1.0, wGraz);   // detailer s4p5: seen from above the canal is near-black water carrying the barges' light pools (reel look-downs)
             gl_FragColor = vec4(col, 1.0);
             ${OUT_K(0.12, false)}
           }`,
@@ -4488,6 +4493,10 @@ void main() {
 
       const hutMat    = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.25, emissive: 0x02040a });
       const roofMat   = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, emissive: 0x020409 });
+      // detailer s4p5: alley lamps that light the shacks. A 32 x 32 cell map over the slum (rg = lamp position in the cell,
+      // b = colour, a = lit), filled in rebuild() next to the lamp posts and halos; the sheet-metal shader reads the 2 x 2
+      // nearest cells and adds N.L / distance falloff, so every lamp throws a pool of light up the walls around it.
+      const slumLampU = { tex: { value: null }, o: { value: new THREE.Vector4(0, 0, 9, 32) } };
       // Corrugated sheet-metal + rust/grime streaks in world space (huts & tarp roofs).
       const grime = (mat, ribAxis, keep) => {
         // realism r1: sheet-metal shacks. In instance-local metres: overlapping corrugated sheets
@@ -4495,6 +4504,7 @@ void main() {
         // mapped ribs that catch the neon, dark lapped seams with rivet rows, rust weeping down
         // from every seam and the roof line, splash grime at the foot, roughness from rust.
         mat.onBeforeCompile = (sh) => {
+          sh.uniforms.uSlumLamps = slumLampU.tex; sh.uniforms.uSlumLampO = slumLampU.o;
           sh.vertexShader = sh.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW; varying vec3 vHutL; varying vec3 vHutN; varying vec3 vHutO; varying vec3 vHutT;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -4513,7 +4523,22 @@ void main() {
               vHutT = normalize(mat3(modelMatrix) * hT);
               vEnvW = (modelMatrix * envW).xyz;`);
           sh.fragmentShader = sh.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW; varying vec3 vHutL; varying vec3 vHutN; varying vec3 vHutO; varying vec3 vHutT;\n' + GLSL_NOISE)
+            .replace('#include <common>', '#include <common>\nvarying vec3 vEnvW; varying vec3 vHutL; varying vec3 vHutN; varying vec3 vHutO; varying vec3 vHutT;\n' + GLSL_NOISE + `
+              uniform sampler2D uSlumLamps; uniform vec4 uSlumLampO;
+              vec3 slumLampLight(vec3 wp, vec3 wn) {
+                vec2 g = (wp.xz - uSlumLampO.xy) / uSlumLampO.z - 0.5; vec2 c0 = floor(g); vec3 acc = vec3(0.0);
+                for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+                  vec2 c = c0 + vec2(float(i), float(j));
+                  if (c.x < 0.0 || c.y < 0.0 || c.x >= uSlumLampO.w || c.y >= uSlumLampO.w) continue;
+                  vec4 t = texture2D(uSlumLamps, (c + 0.5) / uSlumLampO.w);
+                  if (t.a < 0.5) continue;
+                  vec3 L = vec3(uSlumLampO.x + (c.x + t.r) * uSlumLampO.z, 2.45, uSlumLampO.y + (c.y + t.g) * uSlumLampO.z) - wp;
+                  float d2 = dot(L, L), nl = max(dot(wn, L * inversesqrt(d2 + 1e-4)), 0.0);
+                  vec3 lc = t.b < 0.35 ? vec3(1.0, 0.55, 0.2) : t.b < 0.72 ? vec3(0.2, 0.8, 1.0) : vec3(1.0, 0.12, 0.16);
+                  acc += lc * (nl * 0.88 + 0.12) / (1.0 + d2 * 0.3) * smoothstep(70.0, 30.0, d2);
+                }
+                return acc;
+              }`)
             .replace('#include <color_fragment>', `#include <color_fragment>
               vec3 hN = abs(vHutN);
               vec2 huv = hN.x > 0.5 ? vec2(vHutL.z, vHutL.y) : hN.z > 0.5 ? vec2(vHutL.x, vHutL.y) : vec2(vHutL.x, vHutL.z);
@@ -4577,11 +4602,13 @@ void main() {
                   totalEmissiveRadiance += glintC * crest * (0.022 + 0.03 * side) * (1.0 - hutRust * 0.8) * hClose * step(hN.y, 0.5);
                   totalEmissiveRadiance += mix(vec3(0.9, 0.45, 0.15), vec3(0.1, 0.5, 0.8), step(0.5, env_noise(vEnvW.xz * 0.2))) * exp(-max(vEnvW.y, 0.0) * 1.2) * 0.02 * (0.6 + 0.4 * hutBump) * step(hN.y, 0.5);
                 }
+                // detailer s4p5: pools of light from the alley lamps (see slumLampU)
+                totalEmissiveRadiance += diffuseColor.rgb * slumLampLight(vEnvW, inverseTransformDirection(normal, viewMatrix)) * 3.2;
               }`)
             .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
               reflectedLight.directDiffuse *= 0.55; reflectedLight.indirectDiffuse *= 0.6; reflectedLight.indirectSpecular *= 0.7;`);
         };
-        mat.customProgramCacheKey = () => 'hutSheet6' + ribAxis + (keep ? 'k' : '');
+        mat.customProgramCacheKey = () => 'hutSheet7' + ribAxis + (keep ? 'k' : '');
         return mat;
       };
       grime(hutMat, '(vEnvW.x + vEnvW.z)');
@@ -5377,6 +5404,31 @@ void main() {
           }
         }
         for (const it of p7Huts) huts.push(it);
+        {   // detailer s4p5: alley lamp posts. Position-hashed (RNG untouched); a lamp only stands where it is clear of every
+            // shack body and within reach of one, so each lights a wall. The cell map feeds the sheet-metal shader.
+          const CELL = 9, N = 32, lx0 = slum.x - N * CELL / 2, lz0 = slum.z - N * CELL / 2, data = new Uint8Array(N * N * 4);
+          const bodies = huts.filter((q) => q.sy > 1.2 && q.sx > 1.6), lampC = [PAL.amber, PAL.neonCool, C('#ff2030')];
+          let nLamp = 0; slum.lamps = [];
+          for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
+            if (p7h(cx, cz, 61) > 0.62) continue;
+            for (let k = 0; k < 6; k++) {
+              const u = Math.round((0.1 + 0.8 * p7h(cx + k * 0.37, cz, 62)) * 255) / 255, v = Math.round((0.1 + 0.8 * p7h(cx, cz + k * 0.41, 63)) * 255) / 255;
+              const px = lx0 + (cx + u) * CELL, pz = lz0 + (cz + v) * CELL;
+              if (!inSlum(px, pz) || (slum.market && Math.hypot(px - slum.market.x, pz - slum.market.z) < slum.market.r + 1)) continue;
+              let clear = true, close = false;
+              for (const q of bodies) { const d = Math.hypot(q.x - px, q.z - pz), r = Math.hypot(q.sx, q.sz) * 0.5; if (d < r + 0.25) { clear = false; break; } if (d < r + 2.0) close = true; }
+              if (!clear || !close) continue;
+              const ci = p7h(cx, cz, 64), col = ci < 0.74 ? 0 : ci < 0.9 ? 1 : 2, o = (cz * N + cx) * 4;
+              data[o] = Math.round(u * 255); data[o + 1] = Math.round(v * 255); data[o + 2] = col === 0 ? 40 : col === 1 ? 140 : 230; data[o + 3] = 255;
+              p7Poles.push({ x: px, y: 1.3, z: pz, sx: 0.07, sy: 2.6, sz: 0.07, ry: 0 }); p7Poles.push({ x: px, y: 2.63, z: pz, sx: 0.3, sy: 0.05, sz: 0.3, ry: 0.4 }); p7Poles.push({ x: px, y: 0.12, z: pz, sx: 0.2, sy: 0.24, sz: 0.2, ry: 0.4 });
+              pushHalo(px, 2.45, pz, lampC[col], 0.8); slum.lamps.push({ x: px, z: pz, col });
+              nLamp++; break;
+            }
+          }
+          if (slumLampU.tex.value) slumLampU.tex.value.dispose();
+          const lt = new THREE.DataTexture(data, N, N, THREE.RGBAFormat); lt.needsUpdate = true;
+          slumLampU.tex.value = lt; slumLampU.o.value.set(lx0, lz0, CELL, N); api.slumLamps = nLamp;
+        }
         instanced(boxGeo, hutMat, huts, built);
         // S3R2/B gap 13: slum roofs get a silhouette. About half the flat tarp slabs become pitched
         // corrugated sheet roofs (one extra instanced draw, position-hashed: no RNG draws), a few carry a
@@ -5583,6 +5635,12 @@ void main() {
             gg.addColorStop(0, `rgba(120,220,40,${rr(0.08, 0.25)})`); gg.addColorStop(1, 'rgba(120,220,40,0)');
             g.fillStyle = gg; g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
           }
+          (slum.lamps || []).forEach((l) => {        // detailer s4p5: the alley lamps' pools on the mud
+            const [px, py] = toPx(l.x, l.z), rad = 3.6 * W2P, c = l.col === 0 ? '255,150,60' : l.col === 1 ? '50,190,255' : '255,40,50';
+            const gg = g.createRadialGradient(px, py, 0, px, py, rad);
+            gg.addColorStop(0, `rgba(${c},${l.col === 0 ? 0.42 : 0.3})`); gg.addColorStop(0.45, `rgba(${c},0.1)`); gg.addColorStop(1, `rgba(${c},0)`);
+            g.fillStyle = gg; g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+          });
           pools.forEach((p) => {
             const [px, py] = toPx(p.x, p.z), rad = (Math.max(p.sx, p.sy) + 4) * W2P;
             const gg = g.createRadialGradient(px, py, 0, px, py, rad);
@@ -9373,14 +9431,20 @@ diffuseColor.rgb = ctCol;`)
   float ctDet = dot(ctSx, ctR1);
   vec3 ctG = sign(ctDet) * (dFdx(ctHt) * ctR1 + dFdy(ctHt) * ctR2);
   normal = normalize(abs(ctDet) * normal - ctG); }`)
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += ctEm;')
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += ctEm;
+{ // detailer s4p5: the four lit dials warm the masonry round them (surround, mouldings, the string course below and the cornice above)
+  vec3 ctDc = abs(vCtL.x) > abs(vCtL.z) ? vec3(sign(vCtL.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(vCtL.z));
+  vec3 ctDl3 = ctDc * ${(DIAL_OFF + 2.2).toFixed(2)} + vec3(0.0, ${DIAL_Y.toFixed(1)}, 0.0) - vCtL; float ctDd = length(ctDl3);
+  float ctSpill = exp(-max(ctDd - 3.6, 0.0) / 1.9) * (0.25 + 0.75 * max(dot(normalize(vCtN), ctDl3 / ctDd), 0.0));
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.6, 0.26) * ctSpill * 0.8; }`)
             .replace('#include <fog_fragment>', `#include <fog_fragment>
 #ifdef USE_FOG
   // the low cloud deck swallows the belfry and spire when the tower is seen from far off
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(55.0, 135.0, vCtL.y) * smoothstep(240.0, 680.0, vFogDepth) * 0.6);
 #endif`);
         };
-        ctMat.customProgramCacheKey = () => 'spClockTowerR1';
+        ctMat.customProgramCacheKey = () => 'spClockTowerR1s4p5';
 
         // Dial: backlit opal glass behind cast-iron tracery (drawn once).
         const dialTex = (() => {
@@ -15586,13 +15650,36 @@ void main(){
         // stern: rudder head, tiller, engine box; tyre fenders along both sides
         box(0, 0.36, -4.5, 0.08, 0.9, 0.3, DARK); box(0, 0.82, -4.2, 0.05, 0.05, 0.8, CAP); box(0, D0 + 0.25, -3.95, 0.7, 0.3, 0.3, RUST);
         for (const sx of [-1, 1]) for (const z of [-2.4, -0.2, 2.0]) { add(new THREE.TorusGeometry(0.2, 0.075, 5, 9).rotateY(Math.PI / 2).translate(sx * 1.31, 0.14, z), [0.012, 0.012, 0.014]); box(sx * 1.27, 0.3, z, 0.015, 0.22, 0.015, [0.1, 0.09, 0.07]); }
+        // ── detailer s4p5 (steampunk-slum, second pass): the barge read as a black lump on black water from the
+        // quay and from every look-down (all its light sat under the tarp or on the cabin sides). Added what
+        // shows from ABOVE: a lit skylight on the wheelhouse roof, a festoon of bulbs along both canopy eaves,
+        // lashing ropes and a patch on the tarp, a hurricane lamp, rope coil, bucket and crate on the foredeck,
+        // life rings on the cabin sides, a pale boot-top stripe and bow plates on the hull.
+        const ROPE = [0.2, 0.16, 0.1], BULB = [2.4, 1.35, 0.5], BULB2 = [0.5, 1.7, 2.1];
+        box(0, D0 + 1.4, -2.15, 0.52, 0.05, 0.42, WARM2, WARM2); box(0, D0 + 1.425, -2.15, 0.58, 0.03, 0.035, DARK); box(0, D0 + 1.425, -2.15, 0.035, 0.03, 0.48, DARK);
+        for (const sx of [-1, 1]) {
+          for (let k = 0; k < 8; k++) { const z = -1.3 + k * 0.45, sg = 0.1 * Math.sin(Math.PI * k / 7); box(sx * 1.2, D0 + 1.05 - sg, z, 0.05, 0.065, 0.05, (k + (sx > 0 ? 1 : 0)) % 4 === 3 ? BULB2 : BULB, (k + (sx > 0 ? 1 : 0)) % 4 === 3 ? BULB2 : BULB); box(sx * 1.2, D0 + 1.1 - sg, z, 0.012, 0.05, 0.012, DARK); }
+          box(sx * 1.2, D0 + 1.08, 0.27, 0.012, 0.012, 3.2, DARK);
+          { const zs = [-0.45, 0.25, 0.95], sag = [0.07, 0.1, 0.07];                   // lashing ropes over the tarp, ridge to eave
+            for (let k = 0; k < 3; k++) { const z = zs[k], r0 = [0, D0 + 1.655 - sag[k] * 0.3, z - 0.02], r1 = [0, D0 + 1.655 - sag[k] * 0.3, z + 0.02], e0 = [sx * 1.15, D0 + 1.255 - sag[k], z - 0.02], e1 = [sx * 1.15, D0 + 1.255 - sag[k], z + 0.02];
+              if (sx > 0) quad(r0, r1, e1, e0, ROPE); else quad(r0, e0, e1, r1, ROPE); } }
+          add(new THREE.TorusGeometry(0.16, 0.045, 5, 12).rotateY(Math.PI / 2).translate(sx * 0.775, D0 + 0.42, -2.72), [0.55, 0.16, 0.04]);     // life ring
+          for (const z of [-2.1, -0.2]) box(sx * 1.215, 0.225, z, 0.02, 0.035, 1.75, [0.3, 0.3, 0.27]);                                           // pale rub stripe under the gunwale
+          box(sx * 0.62, 0.48, 3.78, 0.02, 0.1, 0.34, [0.34, 0.33, 0.28], null, -sx * 0.62);                                                     // bow name plate
+        }
+        { const tq = (x0, x1, z0, z1, k) => { const yy = (x) => D0 + 1.665 - 0.35 * Math.abs(x) - 0.09; quad([x0, yy(x0), z0], [x0, yy(x0), z1], [x1, yy(x1), z1], [x1, yy(x1), z0], k); };
+          tq(0.25, 0.8, 0.45, 0.9, [0.1, 0.1, 0.09]); tq(-0.9, -0.4, -1.0, -0.62, [0.05, 0.11, 0.1]); }                                           // tarp patches
+        box(-0.3, D0 + 0.26, 2.78, 0.09, 0.13, 0.09, WARM, WARM); box(-0.3, D0 + 0.185, 2.78, 0.12, 0.03, 0.12, DARK); box(-0.3, D0 + 0.34, 2.78, 0.11, 0.03, 0.11, DARK);   // hurricane lamp on the hatch
+        add(new THREE.TorusGeometry(0.2, 0.05, 5, 12).rotateX(Math.PI / 2).translate(0.28, D0 + 0.21, 2.5), ROPE); add(new THREE.TorusGeometry(0.13, 0.045, 5, 10).rotateX(Math.PI / 2).translate(0.28, D0 + 0.27, 2.5), ROPE);
+        cyl(-0.36, D0 + 0.29, 2.3, 0.11, 0.24, [0.08, 0.17, 0.22], 8); box(0.36, D0 + 0.35, 3.0, 0.4, 0.36, 0.34, W3, null, 0.25); box(0.36, D0 + 0.54, 3.0, 0.44, 0.03, 0.06, DARK, null, 0.25);
         // bake the lantern / window spill into the emissive attribute (albedo x falloff)
-        const SRC = LANT.map(([x, y, z, c]) => [x, y, z, c, 0.03]).concat([[0, 1.9, 4.0, WARM, 0.035], [1.1, 0.95, -2.7, WARM, 0.012], [-1.1, 0.95, -2.7, WARM, 0.012], [0, 0.9, -1.4, WARM, 0.014]]);
+        const SRC = LANT.map(([x, y, z, c]) => [x, y, z, c, 0.03]).concat([[0, 1.9, 4.0, WARM, 0.035], [1.1, 0.95, -2.7, WARM, 0.012], [-1.1, 0.95, -2.7, WARM, 0.012], [0, 0.9, -1.4, WARM, 0.014],
+          [-0.3, D0 + 0.42, 2.78, WARM, 0.03], [0, D0 + 1.62, -2.15, WARM2, 0.012], [1.32, D0 + 0.9, 0.27, BULB, 0.02], [-1.32, D0 + 0.9, 0.27, BULB, 0.02], [1.25, D0 + 1.35, 0.27, BULB, 0.014], [-1.25, D0 + 1.35, 0.27, BULB, 0.014]]);
         for (let i = 0; i < em.length; i += 3) {
           if (em[i] >= 0) continue;
           let r = 0, g = 0, b = 0;
           for (const [x, y, z, c, w] of SRC) { const d2 = (pos[i] - x) ** 2 + (pos[i + 1] - y) ** 2 + (pos[i + 2] - z) ** 2, f = w / (0.12 + d2); r += c[0] * f; g += c[1] * f; b += c[2] * f; }
-          em[i] = col[i] * r * 2.4; em[i + 1] = col[i + 1] * g * 2.4; em[i + 2] = col[i + 2] * b * 2.4;
+          em[i] = col[i] * r * 4.2; em[i + 1] = col[i + 1] * g * 4.2; em[i + 2] = col[i + 2] * b * 4.2;   // s4p5: was 2.4 (spill invisible past 1 m)
         }
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aEm', new THREE.Float32BufferAttribute(em, 3));
@@ -15602,9 +15689,31 @@ void main(){
       const boatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.15, vertexColors: true, side: THREE.DoubleSide });
       boatMat.onBeforeCompile = (sh) => {
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aEm; varying vec3 vBoatEm;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBoatEm = aEm;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBoatEm;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vBoatEm;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBoatEm;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vBoatEm;\n' +
+          // s4p5: never a void. Overcast-sky fill on upward faces and a thin cyan rim so hull, tarp and cabin read from the quay and from above
+          '  { vec3 bN = normalize(normal); vec3 bW = inverseTransformDirection(bN, viewMatrix); float bRim = pow(1.0 - abs(dot(bN, normalize(vViewPosition))), 3.0);\n' +
+          '    totalEmissiveRadiance += diffuseColor.rgb * vec3(0.10, 0.17, 0.28) * (0.28 + 0.9 * max(bW.y, 0.0)) + vec3(0.08, 0.4, 0.75) * bRim * 0.04 * step(vBoatEm.r + vBoatEm.g + vBoatEm.b, 0.6); }');
       };
-      boatMat.customProgramCacheKey = () => 'p7Barge';
+      boatMat.customProgramCacheKey = () => 'p7BargeS4p5';
+      // s4p5: the barge's lamps now light the water. One additive disc per barge lying on the surface (warm pool, broken by
+      // ripples, fading with distance), so the canal shows pools of light from the look-downs instead of a black slot.
+      const poolU = { uTime: { value: 0 } };
+      const boatPoolMat = new THREE.ShaderMaterial({
+        uniforms: poolU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        vertexShader: 'varying vec2 vUv; varying vec3 vW; varying vec3 vC; void main() { vUv = uv; vC = vec3(1.0); \n#ifdef USE_INSTANCING_COLOR\n vC = instanceColor; \n#endif\n vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: `uniform float uTime; varying vec2 vUv; varying vec3 vW; varying vec3 vC;
+          void main() {
+            vec2 p = (vUv - 0.5) * 2.0; float d = length(p);
+            float a = exp(-d * d * 3.4) * smoothstep(1.0, 0.6, d);
+            float rip = 0.5 + 0.5 * sin(dot(vW.xz, vec2(3.1, 1.7)) + 2.0 * sin(dot(vW.xz, vec2(-0.9, 1.3)) + uTime * 0.7) + uTime * 1.3);
+            float rip2 = 0.5 + 0.5 * sin(dot(vW.xz, vec2(-2.2, 4.6)) + 1.7 * sin(dot(vW.xz, vec2(1.1, 0.6)) - uTime * 0.9));
+            float dist = length(cameraPosition - vW);
+            float k = a * (0.3 + 0.9 * rip * rip2) * exp(-dist * dist * 1.1e-5);
+            gl_FragColor = vec4(vC * k * 0.17, 1.0);
+          }`,
+      });
+      const boatPoolGeo = new THREE.PlaneGeometry(9.5, 15).rotateX(-Math.PI / 2);
+      let boatPools = null;
       const lampGeo = new THREE.SphereGeometry(0.16, 8, 6);
       const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: true });
       function buildBoats() {
@@ -15612,7 +15721,7 @@ void main(){
         if (!R || !R.pts || !R.waterY) return false;
         if (boatsFor === R) return true;
         boatsFor = R;
-        if (boatMesh) boatRoot.remove(boatMesh, boatLights);
+        if (boatMesh) boatRoot.remove(boatMesh, boatLights); if (boatPools) { boatRoot.remove(boatPools); boatPools = null; }
         // keep to the sunken in-city stretch (deep water), walking points by index
         const idx = []; for (let i = 2; i < R.pts.length - 2; i++) if (R.waterY[i] < -2.5 && Math.hypot(R.pts[i].x, R.pts[i].y) < 300) idx.push(i);   // p7: keep the barges inside the city reach
         if (idx.length < 40) return true;
@@ -15626,6 +15735,9 @@ void main(){
         const cR = new THREE.Color(2.6, 0.25, 0.2);
         for (let i = 0; i < boats.length; i++) { boatLights.setColorAt(i * 2, i % 3 === 1 ? cB : cA); boatLights.setColorAt(i * 2 + 1, cR); }
         boatRoot.add(boatMesh, boatLights);
+        boatPools = new THREE.InstancedMesh(boatPoolGeo, boatPoolMat, boats.length); boatPools.name = 's4p5BoatPools'; boatPools.frustumCulled = false; boatPools.renderOrder = 2;
+        for (let i = 0; i < boats.length; i++) boatPools.setColorAt(i, i % 3 === 1 ? cB.clone().lerp(cA, 0.5) : cA);
+        boatRoot.add(boatPools); if (window.__cityLOD && window.__cityLOD.gateInstanced) window.__cityLOD.gateInstanced(boatPools, 8);
         // perf audit s3: barge hull (~2.2k tris each, 9 barges, frustumCulled = false) only drawn when a barge can be on screen
         if (window.__cityLOD && window.__cityLOD.gateInstanced) { window.__cityLOD.gateInstanced(boatMesh, 6.5); window.__cityLOD.gateInstanced(boatLights, 0.5); }
         api.stats.boats = boats.length;
@@ -15645,6 +15757,7 @@ void main(){
           const dir = b.moored || (b.v > 0 ? 1 : -1), bs = b.sc || 1;
           _q.setFromUnitVectors(_z, _d.set(tx * dir, 0, tz * dir));
           _p.set(x - tz * off, y, z + tx * off);
+          if (boatPools) { _o.set(_p.x, R.waterY[k] + 0.05, _p.z); _m.compose(_o, _q, _s.setScalar(bs)); boatPools.setMatrixAt(i, _m); }
           _q.multiply(_rq.setFromAxisAngle(_z, Math.sin(t * 0.9 + i * 2.1) * 0.022)).multiply(_rq.setFromAxisAngle(_xAx, Math.sin(t * 0.7 + i) * 0.008));   // p7: roll + a little pitch
           _m.compose(_p, _q, _s.setScalar(bs)); boatMesh.setMatrixAt(i, _m);
           _o.set(0, 1.9 * bs, 3.88 * bs).applyQuaternion(_q).add(_p);
@@ -15652,7 +15765,7 @@ void main(){
           _m.compose(_o, _q, _s.setScalar(0.55)); boatLights.setMatrixAt(i * 2, _m);
           _m.compose(_o2, _q, _s.setScalar(0.45)); boatLights.setMatrixAt(i * 2 + 1, _m);
         });
-        boatMesh.instanceMatrix.needsUpdate = true; boatLights.instanceMatrix.needsUpdate = true;
+        boatMesh.instanceMatrix.needsUpdate = true; boatLights.instanceMatrix.needsUpdate = true; if (boatPools) { boatPools.instanceMatrix.needsUpdate = true; poolU.uTime.value = t; }
         if (boatLights.instanceColor) boatLights.instanceColor.needsUpdate = false;
       }
 
@@ -24666,6 +24779,9 @@ void main() {
       terrainOff();
       const ground = new THREE.Mesh(new THREE.CircleGeometry(3400, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x010207, fog: true }));
       ground.position.y = -0.6; ground.name = 'r5Ground'; ground.renderOrder = -1;
+      // detailer s4p5: this disc sat 0.6 m under the street and so LIDDED the sunken canal (water at -3.2): from any camera above street
+      // level the water, barges and jetties were a black slot. Cut it open over the river with the environment module's river mask.
+      try { const E5 = window.__cityscapeEnv; if (E5 && E5.riverCut) E5.riverCut(ground.material); } catch (e) { console.warn('[s4p5] river cut', e); }
       if (window.__cityR5NoTerrain) root.add(ground);
       // ── megatower rings ──
       const towerVS = `
