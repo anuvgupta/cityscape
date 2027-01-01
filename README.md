@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.04)
+## Current State (v1.05)
+
+Season 4 performance / LOD audit, part 1 (deck occluders; no visible change, pixel-identical A/B in deterministic capture). The occluder code itself went out inside the v1.04 merge commit; this entry documents it and removes a stray index.html.orig that commit picked up:
+- `__cityLOD` deck occluders: `setOccluders(key, [{x0,x1,z0,z1,y}])`, `occluded(sphere)`, `occluderStats()`, `occlusionOn = false` for A/B. When the camera stands on a solid, hole-free slab, anything whose bounds lie wholly below the slab top inside the cone hidden by the slab edge is skipped: chunked instance batches (chunks now keep the top of their highest instance, actors bounded by body height instead of wander radius) and every `gate()` (gates get a frustum whose `intersectsSphere` also rejects hidden spheres).
+- The steampunk plaza decks A/B/C register as occluders (one opaque 0.7 m box each; the stairs sit on top or outside). The terrace market stands on deck B, so street traffic, hero cars, car lights and street crowds under it are no longer drawn there.
+- Measured (960x540, renderer.info): market aisle Medium 361 calls / 2.52M tris -> 345 / 2.10M, High 367 / 2.75M -> 351 / 2.29M; street -40k tris; aerial, skyline and magenta pocket unchanged (all within budget: aerial Medium 269 calls / 0.82M, street Medium 450 calls).
+
+## Previous State (v1.04)
 
 Season 4 detail pass, air traffic (merged cleanly, no conflicts):
 - Depth traffic layer (new AIR-TRAFFIC DEPTH MODULE after WATER-WET, `window.__cityAirDepth` with `stats`/`root`/`rebuild`; one draw). 192 craft: 120 on free straight lanes at 6 altitudes (42-245 m), checked against about 1800 tower footprints so none fly through walls, plus 72 on long lanes over the far haze ring. Each craft is one camera-facing quad stretched along its motion: twin red tail lamps going away, white head lamps coming on (freighters amber), merging into one dash when too small. Short tapering trails, a 1-1.5 px size floor and a red blink on about 25% of craft. Fog tints them toward the mist colour (dimmed to about 30%) instead of hiding them. They only show beyond 105-160 m, so they hand over to the close craft modules. Convoy phasing makes them read as streams. Rebuilt on Generate.
