@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.00)
+## Current State (v1.01)
+
+Season 4 detail pass, signs and screens (merged):
+- Hero video screens hang in dark LED cabinets (one instanced draw): a bezel lit by the picture, a light leak at the lip, side vents, red/green status LEDs and blue corner marker lamps (reel full-06/07). Screens sit 0.92 m off the wall.
+- Six screen programmes instead of three (new: iris tunnel, audio spectrum with a scope trace, ink/jellyfish filaments). Each screen has its own crop, mirroring, starting programme and grade (cyan, ice-white, deep blue, about one in ten crimson). Blown-out hero screens keep bright programmes. The city now also has a square screen, and the megatower ring has a square and a long banner.
+- The portrait programme is shaded and has a softer, lower fringe.
+- About 55% of the hero katakana tube words sit on a dark back panel with an edge lit in the sign's colour.
+- The terrace market's backlit sign boxes no longer show mirrored text from behind. The fog light atlas takes each screen's grade colour.
+
+## Previous State (v1.00)
 
 Season 4 detail pass, people and crowds (merged):
 - Market, street and park crowds now wear real colours. Most clothes are dark with real hues (black, charcoal, navy, burgundy, olive, brown leather, teal, plum, mustard, plus a khaki trench and a red jacket). About 11% wear light tops. Trouser and hair colours vary more.
