@@ -22548,7 +22548,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         // S4R1/A-dark: the same hot intersections feed the swirling fog pools of the mist march
         poolSrc.length = 0;
         // (the hot intersections cluster: the pools keep 95 m between them, so each is ONE pool with black around it)
-        for (const [wx, wz] of [[123, -55], [-7, 11], [-96, -55]]) { const [a] = near(xr, wx), [b] = near(zr, wz); if (a >= 0 && b >= 0) poolSrc.push([xr[a], zr[b], 26 + 6 * hh(a * 1.3, b * 4.1), 0.95]); }   // under the three steep look-down hero views
+        for (const [wx, wz] of [[123, -55], [-7, 11], [-96, -55]]) { const [a] = near(xr, wx), [b] = near(zr, wz); if (a >= 0 && b >= 0) poolSrc.push([xr[a], zr[b], 26 + 6 * hh(a * 1.3, b * 4.1), 0.95]); }
+        poolSrc.push([118, 146, 20, 0.85]);   // S4R3/A-wides: the canyon floor under the skybridges of the default wide (full-02: a lit blue street far below)   // under the three steep look-down hero views
         for (const c of cand) { if (poolSrc.length >= 7) break; const x = xr[c[1]], z = zr[c[2]]; if (Math.abs(z - 114) < 45) continue;   /* not over the amber avenue (z = 114): that street stays warm */ if (poolSrc.every((q) => Math.hypot(q[0] - x, q[1] - z) > 95)) poolSrc.push([x, z, 24 + 10 * hh(c[1] * 5.3, c[2] * 3.7), 0.75 + 0.5 * hh(c[1] * 2.9, c[2] * 7.1)]); }
         // searchlight sources: crowns of 3 of the tallest towers near downtown (spread apart)
         const crowns = [];
@@ -22730,9 +22731,11 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x * (1.0 - 0.9 * down) * farA;
    // S3R3/A: ambient cut, the lights carry the fog
             L += vec3(0.003, 0.007, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x * (1.0 - 0.9 * down) * farA;   // S3R4/A: blue aloft (was violet)
-            L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down) * (1.0 + 0.7 * (1.0 - down) * smoothstep(20.0, 90.0, t));   // S4R3/A-wides: screens / signs bloom into the canyon air in the oblique wides (full-02)                                      // S3R3/A: signs / screens / rings light the fog beside them
+            L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down) * (1.0 + 1.2 * (1.0 - down) * smoothstep(20.0, 90.0, t));   // S4R3/A-wides: screens / signs bloom into the canyon air in the oblique wides (full-02)                                      // S3R3/A: signs / screens / rings light the fog beside them
             for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; float jg = jr * jr / (dot(jd, jd) + jr * jr); L += vec3(0.05, 0.4, 1.0) * uFg.w * (jg * jg * 1.7 + jg * 0.12) + vec3(0.02, 0.2, 0.3) * uFg.w * jg * 0.22 * (1.0 - down) * exp(-max(jd.y, 0.0) / 60.0); }   // S4R3/A-wides: + a turquoise halo hanging below the bell in the wides   // S4R1/A-dark: tight hot glow (the 1/d^2 tail washed a 150 m bubble of cobalt over the look-downs)
-            L += lmGlow(p) * (exp(-h / 14.0) * 0.55 + exp(-h / 40.0) * 0.35 * (1.0 - down));                                           // canyon light hanging in the banks
+            L += lmGlow(p) * (exp(-h / 14.0) * 0.55 + exp(-h / 40.0) * 0.35 * (1.0 - down)); 
+            { vec3 a3l = lmAt(p.xz).rgb; float a3q = dot(a3l, vec3(0.33)); L += vec3(0.012, 0.15, 0.26) * a3q * a3q * exp(-h / 48.0) * (1.0 - 0.85 * down) * smoothstep(40.0, 120.0, t) * 3.0; }   // S4R3/A-wides: the canyons over lit streets hold a turquoise glow (full-02: haze filling the canyon mid-frame)
+                                          // canyon light hanging in the banks
             L += vec3(0.05, 0.025, 0.02) * uSunset * (0.4 + 0.6 * exp(-h / 200.0));            // dusk: warm low haze
             float tr = exp(-sg * dt);
             S += T * L * (1.0 - tr);
@@ -28263,7 +28266,7 @@ void main(){
     room *= mix(1.0, step(wy, 0.25 + 0.5 * rh(cid + 17.0)) * 0.9 + 0.1, step(0.6, bl));
     room *= mix(1.0, step(0.5, wx) == step(0.5, rh(cid + 23.1)) ? 1.0 : 0.12, step(bl, 0.3));
     shape *= mix(1.0, room * 0.75, nearK); }
-  float bright = (rh(cid + 2.3) < 0.72 ? 0.13 + 0.1 * rh(cid + 5.9) : 0.55 + 0.45 * rh(cid + 6.1)) * (0.8 + 0.4 * rh(vec2(rseg, cid.y + 2.0))) + 0.2 * rowOn;
+  float bright = (rh(cid + 2.3) < 0.72 ? 0.18 + 0.12 * rh(cid + 5.9) : 0.55 + 0.45 * rh(cid + 6.1)) * (0.8 + 0.4 * rh(vec2(rseg, cid.y + 2.0))) + 0.2 * rowOn;
   float flick = 1.0 - 0.7 * step(0.988, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.96, rh(cid + 1.9));
   col += wc * lit * shape * bright * flick * 1.6;
   col += wc * prob * 0.012 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
@@ -28475,7 +28478,7 @@ void main(){
   float fd = fogDensity * d;
   vA = on * ends * exp(-fd * fd * 0.5);
   float core = clamp(aFx.x * uPx / d, 0.9, 3.6);
-  float sz = mix(max(core * 4.0, 4.0), clamp(core * 10.0, 18.0, 46.0), step(0.5, aFx.z));
+  float sz = mix(max(core * 4.0, 4.0), clamp(core * 16.0, 0.045 * uPx, 0.15 * uPx), step(0.5, aFx.z));   // S4R3/A-wides: reel full-04 carries two large four-point flares on the near roofs (ours were barely visible)
   vA *= min(1.0, aFx.x * uPx / d / 1.1 + 0.35);
   vCore = core / sz; vStar = aFx.z; vCol = aCol;
   gl_PointSize = sz;
@@ -28489,7 +28492,7 @@ void main(){
   vec2 aq = abs(q);
   float rw = vCore * 0.42;
   float ray = exp(-aq.y / rw) * exp(-aq.x * 3.6) + exp(-aq.x / rw) * exp(-aq.y * 3.6);
-  a += ray * vStar * 0.75 * (1.0 - smoothstep(0.7, 1.0, max(aq.x, aq.y)));
+  a += ray * vStar * 1.05 * (1.0 - smoothstep(0.7, 1.0, max(aq.x, aq.y)));
   a *= vA;
   if (a < 0.004) discard;
   gl_FragColor = vec4(vCol * a, 1.0);
