@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.91)
+## Current State (v0.92)
+
+Season 4 model detail pass: facade clutter (merged from the detailer branch, no conflicts, no console errors; fine clutter only drawn within ~45 m of each facade cell).
+- Fire escapes on masonry/brick walk-ups up to 30 m: grating landings, cut-out bar railings (fade to a dim panel at distance), alternating tread flights with handrails, raking brackets, drop ladders; kept clear of the balcony stack
+- Shop fronts: striped sloped awnings with valance on the facade shader's shop-bay grid, hooded bulkhead lamps (mostly sodium, some cyan/white, rare flicker), blue/cyan canopy-edge LED strips with some crimson
+- Services: sagging cable runs between wall brackets, service pipes with valve boxes, conduit risers with junction boxes, meter cabinets at bay piers
+- Windows and balconies: fabric hoods, drying rods with laundry, louvred shutters, barred first-floor cages; balcony rail caps, washing lines or planters
+- Towers and offices: condenser racks on bracket shelves with drain lines
+
+## Previous State (v0.91)
 
 Season 4 model detail pass: street vehicles (merged from the detailer branch; aerial/canyon/kerb/poster draw calls +0 to +3, triangles +1 to +6%).
 - Van: its own one-box body (short hood, raked windscreen, tall box, wheel arches, mirrors) instead of the car scaled up. Shader glass with rain beads, panel seams, roof ribs, livery band, grille, headlamps with DRL strip, stacked tail lamps
