@@ -28269,7 +28269,7 @@ void main(){
     shape *= mix(1.0, room * 0.75, nearK); }
   float bright = (rh(cid + 2.3) < 0.72 ? 0.18 + 0.12 * rh(cid + 5.9) : 0.55 + 0.45 * rh(cid + 6.1)) * (0.8 + 0.4 * rh(vec2(rseg, cid.y + 2.0))) + 0.2 * rowOn;
   float flick = 1.0 - 0.7 * step(0.988, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.96, rh(cid + 1.9));
-  col += wc * lit * shape * bright * flick * 1.6;
+  col += wc * lit * shape * bright * flick * 2.1;
   col += wc * prob * 0.012 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
   // broken vertical edge LEDs (slabs)
   if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5) {
