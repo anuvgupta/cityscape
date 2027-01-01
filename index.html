@@ -11665,10 +11665,10 @@ void main(){
   for (int i = 0; i < ${NL}; i++) {
     vec4 L = uL[i]; if (L.w <= 0.0) continue;
     vec3 d = L.xyz - vW; float d2 = dot(d, d); vec3 l = d * inversesqrt(d2);
-    float pool = L.w * 0.07 / (1.0 + d2 * 0.55) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
+    float pool = L.w * 0.03 / (1.0 + d2 * 0.85) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
     float dh = dot(l, Hh), dv = l.y - R.y;
     float sp = exp(-dh * dh * kH - dv * dv * kV) * step(0.0, dot(l.xz, R.xz));
-    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.4 + 1.5 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));   // S4R3/B: glossy wet deck (was 0.08 + 0.5: read as matte)
+    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.24 + 1.25 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));   // S4R3/B: glossy wet deck (was 0.08 + 0.5: read as matte)
   }
   float fr = pow(1.0 - max(V.y, 0.0), 5.0);
   // S4R1/B: the puddles carry the cyan city as well as the warm stalls: a sky mirror in the standing water (long, streaked
@@ -12156,7 +12156,7 @@ void main(){
             add(E, G.box, gs * (XF - 0.24), GY + 1.0, c0 - 2.6, 0.03, 0.16, 0.5, 0xffa040, { g: 0.9 });               // the reel's small amber light box at the rail
             const bw = 1.9, bh = 0.46, sy = GY + 1.66 + bh / 2 + 0.06;
             add(S, G.box, gs * (XF - 0.26), sy, c0 + (bw * (n - 1)) / 2 - bw / 2 + bw / 2, 0.12, bh + 0.06, bw * n + 0.08, FRAME);
-            for (let k = 0; k < n; k++) add(E, G.plane, gs * (XF - 0.325), sy, c0 + k * bw, bw - 0.03, bh, 1, SIGN_W, { ry: -gs * Math.PI / 2, kind: 1, seed: 80 + k + c0, uvr: signUV((signRow++) % SIGN_ROWS, false), g: 0.8 });
+            for (let k = 0; k < n; k++) add(E, G.plane, gs * (XF - 0.325), sy, c0 + k * bw, bw - 0.03, bh, 1, SIGN_W, { ry: -gs * Math.PI / 2, kind: 1, seed: 80 + k + c0, uvr: signUV((signRow++) % SIGN_ROWS, false), g: 0.6 });
             lights.push([gs * (XF - 0.5), sy, c0 + bw, 0.6, 0xffe2c0]);
             halo(gs * (XF - 0.4), sy, c0 + bw / 2, 0xffc078, 0.04, 3.2);
           }
@@ -12661,7 +12661,7 @@ void main(){
         api.site = { plaza: p.name, y: Y, center: W(0, 0, 0), rot: st.rot, halfU: HU, halfV: HV, free: +st.free.toFixed(2), trestle: st.trestle, yaw: root.rotation.y };
         api.shots = {
           aisle: { p: W(0.5, 0.84, 9.9), t: W(-0.1, 0.92, 0), fov: 55, focus: 9, aperture: 0.45 },
-          reel: { p: W(RC[0], 0.85, RC[1]), t: W(GAL * 3.0, 1.8, 5.0), fov: 48, portrait: true, focus: 9, aperture: 0.4 },          // full-08: under the canopy, across the terrace to the two-storey row
+          reel: { p: W(RC[0] * 1.22, 0.85, 9.1), t: W(GAL * 3.0, 2.3, 5.7), fov: 50,   /* S4R3/B: aimed higher and a little wider: both storeys in frame (full-08) */ portrait: true, focus: 9, aperture: 0.4 },          // full-08: under the canopy, across the terrace to the two-storey row
           stall: { p: W(-GAL * 0.9, 0.82, 5.6), t: W(GAL * 3.6, 0.95, 5.2), fov: 60, focus: 4.2, aperture: 0.5 },
           crowd: { p: W(0.2, 0.86, 4.6), t: W(-0.3, 0.8, -2), fov: 42, focus: 6, aperture: 0.5 },
           high: { p: W(-6.4, 4.4, -12.5), t: W(0.8, 0.9, 1.5), fov: 55 },
