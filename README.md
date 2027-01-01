@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.09)
+## Current State (v1.10)
+
+Season 4 wrap-up (hard stop 12:50pm PT, Jan 1 2027). No scene changes besides the version label.
+- Re-shot `s4c02` as a slow push over a dark tower crown into a misty sign canyon with the jellyfish, a screen, red katakana and ring-lit tops. Rated 7 (was 6); take 1 is kept locally as `s4c02-take1.mp4`. `s4c04` was not replaced: no screen tower faces down a warm avenue, so the reel's full-06/07 layout needs a scene change first
+- `docs/handoff/season4/`: all Season 4 workflow scripts (main loop, two model-detailer runs, the look-down fix, the re-shoot) and the director notes
+- Season 4 summary (v0.91 to v1.09): four review-and-fix rounds against both reels. Scores: wide 5 -> 5.3 -> 5.6 -> 5.6, close 4.7 -> 5 -> 5.2 -> 5.3 (no review after round 4). Round 1 made the city darker with light concentrated in a few places, and made market people believable. Round 2 added the megatower look-down set, the magenta scene and window kits. Rounds 3 and 4 went after the reviewers' remaining differences. Ten model-detail passes: street vehicles, facade clutter, market props, rooftops and skybridges, steampunk and slum, holograms and terrain, crowds, signs and screens, wet surfaces, air traffic. A targeted look-down fix (lit drum roof, street fog pools, blue LED spire). A perf audit (market -17% triangles). 12 stills at 4K (`shots/s4-NN.png`). 10 clips in `clips/s4`, best `s4v01` at 8.5
+- Fable usage ran out at about 13:00 UTC; the rest of the season ran on Opus through the automatic fallback
+
+## Previous State (v1.09)
 
 Season 4 clips: ten 10-second clips of the Season 4 cameras, rendered and given a final editor review. No scene or code changes besides the version label.
 - Camera paths, the sampler and the verify script are in `docs/handoff/s4-clips/` (`s4-clips.json`, `sample.mjs`, `verify.mjs`).
