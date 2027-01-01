@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.93)
+## Current State (v0.94)
+
+Market-props detail pass on the terrace market (one branch merged, no conflicts, no console errors, magenta balcony scene enters/exits, seeded stall layout and crowd unchanged - own RNG).
+- Hero stalls: shelf boards with jars/boxes/bottles, basket step with fruit, price tags, hanging dial scale, enamel pendant lamps, till, queue mat, taped cartons, flyers
+- Other stalls: hooded task lamps (weak warm light) on ~70% of dim stalls, gas bottles, buckets, drink crates, plastic stools, rubbish bags, brooms, shutter padlocks and notices, A-frame menu boards, stored goods
+- Lantern tassels/strings/hooks; string-light sockets, poles, cross arms, junction boxes, conduit and slack feeder cable
+- Tables: bowls with chopsticks, bottles, condiment caddies, napkin boxes; stacked monobloc chairs and stools
+- Lidded bins, wet-floor board, drain grates; floor props lifted 1.7x into the blue city light; stemmed leaves on tubs and four hanging planters on the gallery rail
+
+## Previous State (v0.93)
 
 Season 4 round 1 fixers: darker city with light concentrated in a few places, and a believable terrace market (two branches merged, no conflicts, no console errors, magenta balcony scene enters/exits).
 - Darker overall: surface haze and ground mist sheets are a dark navy veil, mist ambient and light-atlas wash cut, patchy cyan floor carpet removed, jellyfish fog glow tightened
