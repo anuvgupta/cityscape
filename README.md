@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.97)
+## Current State (v0.98)
+
+Season 4 detail pass, holograms and terrain (merged):
+- Jellyfish from far away: past about 120 m a coarser bell takes over, with 8 canals, broken contour threads and wavy fibre strokes. The far bell is a brighter, saturated electric blue, tentacles get extra gain, and the glow halo is 40% dimmer so the bell no longer looks milky.
+- Hologram figures stand on top of any pyramid cap or tier on their roof. Legs fade inside the see-through robe. The projector is now a soft rayed beam (fresnel^3) with a hot emitter ring, and it fades out by knee height.
+- Ice lake edge: crystals are cold blue, the shore frost is broken by noise and about 40% weaker, and the snow bank fades over 13-20 m into dark wet shingle. The disc mesh is enlarged to 1.75R, and the under-ice glow and env reflection are slightly lower.
+
+## Previous State (v0.97)
 
 Season 4 detail pass, steampunk slum (S4P5):
 - River barges: lit wheelhouse skylight, festoon bulbs on the canopy eaves, lashed and patched tarp, deck props (lamp, rope, bucket, crate), life rings, rub stripe; sky fill and cyan rim in the shader, stronger lantern spill.
