@@ -26784,7 +26784,8 @@ void main(){
       mesh.name = 's4r4bBlades'; mesh.userData.reelKeep = true; mesh.userData.lodSkip = true;   // one ~100-tri draw, exempt from LOD mesh.frustumCulled = false; mesh.visible = false;
       scene.add(mesh);
       // street centre-line probes: [x, z, axis] with axis 'z' = cast along +-z (walls of an x-running street)
-      const PROBES = [[38, 112, 'z'], [55, 112, 'z'], [72, 112, 'z'], [95, 112, 'z'], [-25, 78, 'x'], [-25, 98, 'x'], [-25, 120, 'x']];
+      const PROBES = [[38, 112, 'z'], [55, 112, 'z'], [72, 112, 'z'], [95, 112, 'z'], [-25, 78, 'x'], [-25, 98, 'x'], [-25, 120, 'x'],
+        [-160, -23, 'z'], [-138, -23, 'z'], [-112, -23, 'z'], [-50.6, 0, 'z', 17.2, 'flat']];   // + the canyon look-up street (x -170..-100) and one on the skyway-deck wall (close-15's blank right third)
       const COLS = [[1.0, 0.07, 0.12], [1.0, 0.1, 0.16], [0.1, 0.75, 1.0], [1.0, 0.05, 0.1]];
       const rc = new THREE.Raycaster(); rc.far = 16;
       const _o = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -26798,15 +26799,22 @@ void main(){
         let n = 0;
         PROBES.forEach((pr, k) => {
           for (const sg of [-1, 1]) {
-            _o.set(pr[0], 5.2, pr[1]); _d.set(pr[2] === 'x' ? sg : 0, 0, pr[2] === 'z' ? sg : 0);
+            const by = pr[3] || 5.2; _o.set(pr[0], by, pr[1]); _d.set(pr[2] === 'x' ? sg : 0, 0, pr[2] === 'z' ? sg : 0);
             rc.set(_o, _d);
             const h = rc.intersectObjects(targets, false)[0];
             if (!h || h.distance < 2.5) continue;
             const wx = h.point.x - _d.x * 0.62, wz = h.point.z - _d.z * 0.62;   // blade centre, 0.62 m off the wall
-            const hw = 0.42, y0 = 3.0 + (k % 3) * 0.6, y1 = y0 + 3.9;
+            const hw = 0.42, y0 = by - 2.2 + (k % 3) * 0.6, y1 = y0 + 3.9;
             const ax = _d.x, az = _d.z;                                          // the blade spans along the wall normal
             const wi = (k * 2 + (sg > 0 ? 1 : 0)) % NW, u0 = wi / NW + 0.002, u1 = (wi + 1) / NW - 0.002;
             const col = COLS[(k + (sg > 0 ? 1 : 0)) % COLS.length], seed = k * 0.173 + (sg > 0 ? 0.5 : 0);
+            if (pr[4] === 'flat') {                                              // a board flat on the wall, facing the street (seen along the wall a blade is edge-on)
+              const cx = h.point.x - ax * 0.09, cz = h.point.z - az * 0.09, tx = -az, tz = ax, fw = 0.6;
+              const v = [[cx - tx * fw, y0, cz - tz * fw, u0, 0], [cx + tx * fw, y0, cz + tz * fw, u1, 0], [cx + tx * fw, y1, cz + tz * fw, u1, 1], [cx - tx * fw, y1, cz - tz * fw, u0, 1]];
+              for (const q of v) { P.push(q[0], q[1], q[2]); U.push(q[3], q[4]); C.push(0.85, 0.05, 0.1); S.push(seed); }   // crimson: the deck frame is already full of cyan signs
+              I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
+              continue;
+            }
             for (const side of [1, -1]) {                                        // two single-sided faces, each reading left-to-right
               const a = [wx - ax * hw * side, wz - az * hw * side], b = [wx + ax * hw * side, wz + az * hw * side];
               const off = 0.03 * side, nx = -az * off, nz = ax * off;
