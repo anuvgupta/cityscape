@@ -13765,28 +13765,32 @@ void main(){
     vec3 glowC = mix(vec3(0.05, 0.75, 1.0), vec3(0.2, 0.45, 1.0), smoothstep(0.35, 0.7, ldN(p * 0.03 + 9.0)));
     float glow = smoothstep(0.38, 0.78, g) * pulse;
     vec3 base = mix(vec3(0.003, 0.012, 0.024), vec3(0.008, 0.045, 0.070), g);
-    base += glowC * glow * 0.12;                                           // light under the ice
+    base += glowC * glow * 0.09;                                           // light under the ice (detailer s4p6: 0.12 -> 0.09, low-key)
     base += glowC * (l1d * 0.06 + l2d * 0.03) * (0.25 + glow);             // deep cracks catch it (s2-r6/B: faint subsurface, not a drawn web)
     base += vec3(0.5, 0.75, 0.9) * smoothstep(0.78, 0.97, ldN((p - par * 0.9) * 1.7)) * 0.035 * near;  // trapped bubbles
     col = base;
     float brk = smoothstep(0.32, 0.62, ldN(p * 0.35 + 21.0)) * (0.6 + 0.4 * ldN(p * 2.1));   // r1/B: broken, irregular
     col += vec3(0.55, 0.85, 1.0) * (l1 * 0.07 + l2 * 0.035) * brk;        // surface cracks (s2-r4/B: low contrast, not vector strokes)
-    float frost = smoothstep(-7.0, 0.0, d) * 0.55 + smoothstep(0.60, 0.80, snowN) * 0.7;
+    float frost = smoothstep(-7.0, 0.0, d) * 0.32 * (0.5 + ldN(p * 0.7)) + smoothstep(0.60, 0.80, snowN) * 0.7;   // detailer s4p6: broken shore frost (an even bright ring outlined the lake as a disc)
     frost = clamp(frost, 0.0, 1.0);
     vec3 snow = vec3(0.065, 0.085, 0.14) * (0.75 + 0.5 * ldN(p * 1.3)) + glowC * glow * 0.04;
     float gloss = 1.0 - frost * 0.85;
     vec2 nn = (vec2(ldN(p * 2.0), ldN(p * 2.0 + 17.0)) - 0.5) * 0.035;
     vec3 n = normalize(vec3(nn.x, 1.0, nn.y));
     col = mix(col, snow, frost * 0.8);
-    col += ldEnvRefl(vW, V, n, 0.74) * gloss * 0.22;   // s2-r4/B: was a uniform lavender sheet at grazing angles
+    col += ldEnvRefl(vW, V, n, 0.74) * gloss * 0.17;   // detailer s4p6: 0.22 -> 0.17, the whole lake read as a lit teal disc   // s2-r4/B: was a uniform lavender sheet at grazing angles
     vec3 R = reflect(-V, n);
     col += vec3(0.75, 0.85, 1.0) * pow(max(dot(R, normalize(vec3(0.35, 0.5, 0.3))), 0.0), 260.0) * 1.2 * gloss;
     vec2 sg = vW.xz * 17.0; col += vec3(0.8, 0.9, 1.0) * step(0.99, ldH(floor(sg))) * smoothstep(0.35, 0.0, length(fract(sg) - 0.5)) * frost * 0.6 * near;
   } else {
     // snow bank melting into the ground
-    alpha = 1.0 - smoothstep(2.0, 7.0 + 5.0 * snowN, d);
-    col = vec3(0.048, 0.060, 0.105) * (0.6 + 0.7 * ldF(p * 0.5)) * mix(1.0, 0.7, smoothstep(0.0, 6.0, d));
-    col += vec3(0.03, 0.22, 0.32) * exp(-d * 0.4) * 0.16;
+    // detailer s4p6 (ice lake edge): a wider, darker shore. Snow drifts thin out into wet black shingle that keeps a
+    // cold bounce from the ice and a few wet glints, so the lake sits in the ground instead of floating as a lit disc.
+    alpha = 1.0 - smoothstep(3.0, 13.0 + 7.0 * snowN, d);
+    float drift = smoothstep(0.45, 0.7, ldF(p * 0.22 + 3.0) + (1.0 - d / 6.0) * 0.45);
+    vec3 shingle = vec3(0.008, 0.012, 0.02) * (0.5 + ldN(p * 3.1)) + vec3(0.02, 0.06, 0.1) * step(0.93, ldN(p * 6.3)) * near;
+    col = mix(shingle, vec3(0.042, 0.054, 0.095) * (0.6 + 0.7 * ldF(p * 0.5)), drift) * mix(1.0, 0.7, smoothstep(0.0, 6.0, d));
+    col += vec3(0.02, 0.16, 0.3) * exp(-d * 0.3) * 0.12;
     vec2 sg = vW.xz * 17.0; col += vec3(0.8, 0.9, 1.0) * step(0.99, ldH(floor(sg))) * smoothstep(0.35, 0.0, length(fract(sg) - 0.5)) * 0.5 * near;
     alpha *= 0.55 + 0.45 * smoothstep(0.25, 0.6, ldF(p * 0.35 + 2.0) + (1.0 - d / 9.0) * 0.5);
   }
@@ -13828,7 +13832,7 @@ void main(){
   float v1 = 0.5 * (ldF(p1.xz * 4.0 + 1.3) + ldF(p1.zy * vec2(4.0, 2.5) + 5.1)); float veil1 = smoothstep(0.5, 0.56, v1) * (1.0 - smoothstep(0.56, 0.66, v1));
   float veil2 = smoothstep(0.5, 0.72, 0.5 * (ldF(p2.xz * 2.5 + 7.0) + ldF(p2.xy * vec2(2.5, 1.5) - 2.0)));
   float milk = ldF(W.xz * 9.0 + W.y * 5.0);
-  vec3 tint = mix(vCol, vec3(0.25, 0.75, 1.0), 0.4);
+  vec3 tint = mix(vCol, vec3(0.16, 0.46, 1.0), 0.45);   // detailer s4p6: cold reel blue (the cyan pull graded to mint green at the lake edge)
   float root = 1.0 - smoothstep(0.0, 0.9, vH);
   float pulse = 0.8 + 0.2 * sin(uTime * 0.8 + vFx.y * 30.0);
   float seeCore = NV * NV * (0.3 + 0.7 * root) * (0.6 + 0.4 * veil2);
@@ -14895,13 +14899,13 @@ void main(){
           if (best) {
             lake = { x: best.x, z: best.z, r: R, phase: rr(0, 6.28) };
             const shoreR = (th) => R * (1 + 0.10 * Math.sin(th * 3 + lake.phase) + 0.05 * Math.sin(th * 7 + lake.phase * 3));
-            const g = new THREE.CircleGeometry(R * 1.5, 72).rotateX(-Math.PI / 2);
+            const g = new THREE.CircleGeometry(R * 1.75, 72).rotateX(-Math.PI / 2);
             const mesh = new THREE.Mesh(g, iceMat);
             mesh.position.set(lake.x, 0.09, lake.z); mesh.name = 'ldIceLake'; mesh.renderOrder = 1;
             iceMat.uniforms.uLake.value.set(lake.x, lake.z, R, lake.phase);
             built.add(mesh);
             const toCity = Math.atan2(gcz - lake.z, gcx - lake.x);
-            const CRY = [C('#7fe9ff'), C('#b9f3ff'), C('#6aa8ff'), C('#a48cff'), C('#8ff7e8')];
+            const CRY = [C('#5fb4ff'), C('#8fcaff'), C('#4f7cff'), C('#6f86ff'), C('#63c6f2')];   // detailer s4p6: cold blues (the mint / lavender set read as toy gems)
             const crystalAt = (x, z, sc, tilt) => {
               const c = pick(CRY);
               put(B.crystal, x, 0.06, z, sc * rr(0.8, 1.2), sc, sc * rr(0.8, 1.2), { ry: rr(0, 6.28), rx: rr(-tilt, tilt), rz: rr(-tilt, tilt), c, x: [0, rnd(), 0, 0] });
@@ -23185,6 +23189,13 @@ void main() {
   float flick = 0.86 + 0.14 * sin(uTime * 23.0 + vSeed * 50.0) * sin(uTime * 3.1);
   float fade = smoothstep(0.0, 0.2, vY) * (0.5 + 0.5 * smoothstep(0.0, 1.0, vY));
   float body = 0.012 + 0.05 * shell + 0.5 * rim + row * (0.1 + 0.42 * rim) + mer * 0.1 * (0.2 + rim);
+  // detailer s4p6: the legs and feet showed through the additive robe as a mannequin's silhouette; inside the robe
+  // (radius below the hem profile) they now only faintly shimmer, the robe's own shell carries the light.
+  {
+    float rr = length(vec2(vLP.x, vLP.z / 0.72));
+    float robeR = vY < 0.16 ? mix(0.215, 0.2, vY / 0.16) : vY < 0.3 ? mix(0.2, 0.168, (vY - 0.16) / 0.14) : vY < 0.43 ? mix(0.168, 0.132, (vY - 0.3) / 0.13) : mix(0.132, 0.108, clamp((vY - 0.43) / 0.09, 0.0, 1.0));
+    body *= mix(1.0, 0.18, step(vY, 0.52) * (1.0 - smoothstep(robeR * 0.86, robeR * 0.97, rr)));
+  }
   body *= (1.0 - 0.7 * drop) * (1.0 + 0.9 * sweep);
   vec3 tintH = mix(vCol * vec3(0.45, 0.8, 1.25), vCol * vec3(0.6, 1.25, 1.3), rim);
   vec3 c = tintH * body * flick * fade;
@@ -23201,10 +23212,10 @@ void main() {
       const coneMat = new THREE.ShaderMaterial({
         uniforms: fogU({}), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
         vertexShader: `
-varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vCol;
+varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vCol; varying float vA;
 #include <fog_pars_vertex>
 void main() {
-  vCol = vec3(1.0);
+  vCol = vec3(1.0); vA = atan(position.z, position.x);
 #ifdef USE_INSTANCING_COLOR
   vCol = instanceColor;
 #endif
@@ -23218,13 +23229,18 @@ void main() {
 }`,
         fragmentShader: `
 uniform float uTime;
-varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vCol;
+varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vCol; varying float vA;
 #include <fog_pars_fragment>
 ${FOGF}
 void main() {
-  float f = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
-  float a = f * exp(-vH * 2.2) * smoothstep(0.0, 0.06, vH) * (1.0 - smoothstep(0.75, 1.0, vH));
-  gl_FragColor = vec4(vCol * a * 0.55, 1.0);
+  // detailer s4p6 (hologram projector): the open cone read as a solid pale tent with hard sides around the robe.
+  // Now a beam of light: soft sides (fresnel^3), separate drifting rays, a hot emitter ring at the lens and a body
+  // that is gone by the figure's knees, so the figure stands in light instead of inside a pyramid.
+  float f = pow(abs(dot(normalize(vN), normalize(vV))), 3.0);
+  float ray = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(vA * 11.0 + sin(vA * 5.0 + uTime * 0.4) * 1.6 + uTime * 0.25), 3.0);
+  float a = f * ray * exp(-vH * 6.0) * smoothstep(0.0, 0.03, vH) * (1.0 - smoothstep(0.2, 0.45, vH));
+  a += f * exp(-pow((vH - 0.012) * 90.0, 2.0)) * 0.6;   // emitter ring
+  gl_FragColor = vec4(vCol * a * 0.6, 1.0);
 #ifdef USE_FOG
   gl_FragColor.rgb *= 1.0 - sdFog() * 0.7;
 #endif
@@ -24038,6 +24054,30 @@ void main() {
     tint = mix(vCol, vec3(0.16, 0.52, 1.5), clamp(rib * apex * 0.3 + margin * (0.3 + 0.4 * beads) + edge * 0.3 + glitch, 0.0, 1.0));
     tint = mix(tint, vec3(0.6, 0.62, 1.5), clamp(gonad * 0.8, 0.0, 0.8));
     a *= mix(1.0, 0.3 + 0.6 * rim + 0.45 * margin, smoothstep(0.06, 0.25, px));
+    // detailer s4p6 (jellyfish at distance): past ~120 m the 16 canals and the mesh threads go sub-pixel and the bell
+    // averaged to a smooth filled dome. A coarse structure takes over there (8 canals + 5 broken contour threads,
+    // each faded in only while the fine set is unresolved), so a far bell still reads as line-drawn light like full-05.
+    {
+      float pc = px * 0.5, r8 = abs(sin(ang * 8.0 + 0.35));
+      float farS = smoothstep(0.22, 0.7, px) * (1.0 - smoothstep(0.7, 1.6, pc));
+      float cRib = (1.0 - smoothstep(0.0, 0.2 + pc * 1.4, r8)) * farS;
+      float lc = lpx * 0.11;
+      float cLat = (1.0 - smoothstep(0.0, 0.2 + lc * 1.5, abs(sin(d * 5.0 * 3.14159 - uTime * 0.15)))) * smoothstep(0.3, 0.8, lpx) * (1.0 - smoothstep(0.5, 1.2, lc));
+      cLat *= smoothstep(0.3, 0.6, jn(vec2(ang * 2.0, d * 4.0 + uTime * 0.05)));
+      float cA = (cRib * (0.4 + 0.3 * d) + cLat * 0.26) * apex * wave * (1.0 - topV);
+      // wavy broken fibre strokes between the canals (the reel's bell is brushed with light, not a clear membrane)
+      float sph = ang * 24.0 / 3.14159 + sin(d * 9.0 + ang * 3.0 + uTime * 0.2) * 0.6, spx = px * 1.5;
+      float strk = (1.0 - smoothstep(0.08, 0.2 + spx * 0.8, 1.0 - abs(fract(sph) - 0.5) * 2.0)) * smoothstep(0.42, 0.62, jn(vec2(floor(sph) * 1.7, d * 6.0 - uTime * 0.3)));
+      float sVis = (1.0 - smoothstep(0.35, 0.8, spx)) * apex * (1.0 - topV);
+      strk *= sVis;
+      a *= 1.0 - 0.3 * sVis * (1.0 - margin);                      // the clear membrane between strokes darkens, so they read
+      cA += strk * 0.42 * (0.5 + 0.5 * d) * mott;
+      a += cA;
+      tint = mix(tint, vec3(0.16, 0.5, 1.5), clamp(cA * 1.5, 0.0, 0.7));
+      a *= 1.0 - 0.18 * farS * (1.0 - cRib) * (1.0 - margin);   // between the far canals the membrane thins a little
+      tint = mix(tint, vec3(0.1, 0.34, 1.5), 0.45 * farS);
+      a *= 1.0 + 0.3 * farS;                                         // far medusa stays a bright column of light (reel), the knee keeps it blue          // and the far bell keeps the reel's saturated electric blue (was lavender-pale)
+    }
     a *= 1.0 - 0.85 * topV;   // S3R4/A
     a *= (1.0 - 0.4 * topK) * (1.0 - 0.3 * margin * smoothstep(40.0, 110.0, vDist));   // merge: + detailer p7 far margin thinning                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
   } else if (part < 1.5) {
@@ -24046,6 +24086,8 @@ void main() {
     float knot = 0.7 + 0.6 * pow(max(sin(vJ.y * 70.0 + vJ.w * 11.0), 0.0), 8.0);                  // nematocyst beads
     a = pow(1.0 - vJ.y, 1.3) * 0.62 * fib * run * knot * smoothstep(0.0, 0.04, vJ.y);
     a *= 1.0 - 0.8 * smoothstep(0.5, 0.95, vV.y);                  // detailer p7: from above the strands stack under the bell into a bright disc
+    a *= 1.0 + 1.1 * smoothstep(90.0, 220.0, vDist) * smoothstep(0.02, 0.2, vJ.y);   // detailer s4p6: far away the strands vanished; the reel's trailing lines stay visible
+    tint = mix(tint, vec3(0.12, 0.42, 1.5), 0.5 * smoothstep(90.0, 220.0, vDist));
   } else if (part > 3.5) {
     // detailer p7: pink-red core glow (reel full-05): a soft spindle on the axis, breathing with the bell
     float u = abs(side), t = vJ.y;
@@ -24096,6 +24138,7 @@ void main() {
   float d = length(mv.xyz);
   vF = smoothstep(sz * 0.9, sz * 2.2, d) * exp(-pow(uFogDen * d * 0.6, 2.0));
   vF *= 1.0 - 0.6 * smoothstep(0.18, 0.6, normalize(cameraPosition - b).y);   // S3R4/A: seen from above the glow volume was a flat bright disc
+  vF *= 1.0 - 0.4 * smoothstep(110.0, 240.0, d);   // detailer s4p6: far away the halo milked the bell into the haze (reel: a crisp blue medusa on near-black)
   mv.xy += position.xy * sz;
   gl_Position = projectionMatrix * mv;
 }`,
@@ -24294,9 +24337,19 @@ void main() {
         if (holoRoofs.length) {
           const hm = new THREE.InstancedMesh(figureGeo, holoMat, holoRoofs.length); hm.name = 'skyHolograms'; hm.renderOrder = 12;
           const cm = new THREE.InstancedMesh(coneGeo, coneMat, holoRoofs.length); cm.name = 'skyHoloProjectors'; cm.renderOrder = 11;
+          // detailer s4p6: a pyramid cap on the roof buried the robe hem and the projector (the figure sank into a dark
+          // tent). The figure and its beam now stand on the highest cap / tier under them.
+          const capTop = (x, z, y0) => { let y = y0; let sc = hm; try { sc = window.__cityCam.scene; } catch (e) { }
+            if (!sc || !sc.traverse) return y;
+            sc.traverse((o) => { if (!o.isInstancedMesh || !/^bld(Tiers|Pyramids)$/.test(o.name)) return;
+              const e = o.instanceMatrix.array;
+              for (let k = 0; k < o.count; k++) { const q = k * 16, sx = Math.hypot(e[q], e[q + 1], e[q + 2]), sy = Math.hypot(e[q + 4], e[q + 5], e[q + 6]), sz = Math.hypot(e[q + 8], e[q + 9], e[q + 10]);
+                if (Math.abs(e[q + 12] - x) < sx * 0.5 && Math.abs(e[q + 14] - z) < sz * 0.5) y = Math.max(y, e[q + 13] + sy * 0.5); } });
+            return y; };
           holoRoofs.forEach((b, i) => {
             const s = Math.min(26, Math.min(b.w, b.d) * (2.4 + 0.8 * H(b.x, b.z, 2)));
             _q.setFromEuler(_e.set(0, H(b.x, b.z, 3) * 6.28, 0));
+            const by = capTop(b.x, b.z, b.top); b = { x: b.x, z: b.z, top: by };
             _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q, _s.set(s, s, s)); hm.setMatrixAt(i, _m);
             const col = new THREE.Color(HOLO_COLS[i % HOLO_COLS.length]);
             hm.setColorAt(i, col.clone().multiplyScalar(0.3));   // S3R4/A: a faint glow, not a toy figure (no counterpart in the reel)
