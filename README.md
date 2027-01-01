@@ -36,7 +36,19 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.01)
+## Current State (v1.02)
+
+Season 4 round 4 fixers (merged):
+- Depth veil in the composite: far towers (about 280-900 m) fade into a luminous blue mist lit by a wide bloom gather. The 20-120 m band gets pooled fog glow around screens, signs and streets. Crimson and sodium lights are left out. It is weaker at street level, almost off for window-kit shots, and off in the magenta pocket.
+- The hero-screen portrait is now a soft, back-lit three-quarter head in cyan light, with no outlines and no white eyeballs.
+- Fewer roof outlines: edge LEDs on about 35% of towers and 45% of megaslabs, the box roofline band on 1 tower in 8, and sprawl crowns lit on 1 roof in 10. Hero-katakana glow sprites are smaller, sign wall-washes have softer edges, and airship searchlights fade near the camera. Skybridge lamps are sparse and jittered. Only crimson beacons keep the four-point star flare, and craft tail streaks are shorter.
+- Magenta balcony: the red wall darkens with falloff and has louvre seams, the figure has a magenta rim, the disc crown is darker, the media tower skin is finer and the overShoulder camera is turned 6 degrees.
+- Skyway deck: smaller kiosk roof signs, a lit menu board and a crimson デンキ board. Terrace market: dimmer cream boards and lit upper-gallery shopfronts.
+- Rain on glass has fewer scanline streaks, more beads and rivulets, and an out-of-focus window frame. Street facades are blue-grey with sparser, cooler windows and stronger wet-road reflections.
+- New street blade signs: vertical katakana neon blades in crimson and cyan, raycast onto walls along the close-13 and close-19 avenues and the canyon street (one draw call).
+- Cabin jellyfish are a deep saturated blue in close shots.
+
+## Previous State (v1.01)
 
 Season 4 detail pass, signs and screens (merged):
 - Hero video screens hang in dark LED cabinets (one instanced draw): a bezel lit by the picture, a light leak at the lip, side vents, red/green status LEDs and blue corner marker lamps (reel full-06/07). Screens sit 0.92 m off the wall.
