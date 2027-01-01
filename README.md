@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.95)
+## Current State (v0.96)
+
+Season 4 round 2 fixers merged:
+- Look-down set (S4R2/A, `window.__cityLookdown`): 11-12 bulky megatowers (24-34 units wide) placed off the avenues and named sightlines so look-downs read as massive slabs, not needles: near-black skins with cyan pinpoint windows, ring-lit drums, a blue LED-spine tower, dark skybridges with sign strips, star-flare roof beacons (one Points draw) and flying craft with lamps and trails on canyon lanes.
+- Magenta balcony (S4R2/B): city floor lifted so it shows under the ledge; towers re-staged and the three cams re-aimed against reel 2, with a steady drift so moves never stall. Lettered LED media wall with Chinese characters and gold sparkle wipes, pink-room curved tower, neon crown, denser podium carpet, blinking roof beacons, craft, haze sheets, a lower grimy screen wall, glass parapet, wet mosaic and a breezier figure.
+- Cabin kit: bigger boombox, clock and new nav screen, switch row, raked stays and soft display reflections in the canopy glass.
+
+## Previous State (v0.95)
 
 Model detail pass, rooftops and skybridges (S4P4, `window.__cityRoofDetail`):
 - The 98 skybridges (block and reel) now have Warren truss diagonals and posts, chords, roof ribs and rails, a service duct, cross beams, a cable tray, hatches, portal collars and small marker lamps. Reel bridges use the window-strip shader, and its panes are now finer with a vertical falloff.
