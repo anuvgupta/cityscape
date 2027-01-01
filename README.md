@@ -36,7 +36,13 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.98)
+## Current State (v0.99)
+
+Season 4 round 3 fixers (merged):
+- Wides: megatower and ring-drum windows are lit floor bands (runs of 3-12 bays, mostly dim blue-white) instead of bright cyan confetti. Three more megatower sites, including a drum in preset 02. Mid-rise facades get dark floor groups and are darker from high cameras. Roof crowns are softer, the red four-point roof flares scale with resolution, far depth-of-field discs are desaturated toward the haze, and high wides get a turquoise canyon glow over lit streets.
+- Close shots: deck kiosk backs have a lit menu board, a price strip, LED kick strips and a vending panel. Shot 09 (rain on the window) thins the mist to a near-black city with small signs, and two backlit boards are placed on real facades in that view (1 draw call). Most of the terrace market crowd wears dark clothes. The lobby's cream window wall is now dark panes with ceiling lights. Mirrored signs read correctly. The magenta scene has pinker crown decks and a shorter wideLedge pan.
+
+## Previous State (v0.98)
 
 Season 4 detail pass, holograms and terrain (merged):
 - Jellyfish from far away: past about 120 m a coarser bell takes over, with 8 canals, broken contour threads and wavy fibre strokes. The far bell is a brighter, saturated electric blue, tentacles get extra gain, and the glow halo is 40% dimmer so the bell no longer looks milky.
