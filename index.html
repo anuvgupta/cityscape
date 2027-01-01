@@ -15103,10 +15103,22 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           blds.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, top: b.max.y });
         }
         const occ = (sp && sp.occupied) ? sp.occupied : null;
+        // detailer s4p4: the chosen roof had grown setback tiers, so the whole set (deck, tanks, dishes, figure)
+        // was buried inside them and the shot showed a black slab. Only a roof that is really open qualifies:
+        // no tier / pyramid cap, megatower or infill tower standing on it (falls back to any roof if none is).
+        const caps = [];
+        scene.traverse((o) => { if (!o.isInstancedMesh || !/^bld(Tiers|Pyramids)$/.test(o.name) || !o.parent || o.parent.name !== 'bldDecorGroup') return;
+          const e = o.instanceMatrix.array;
+          for (let i = 0; i < o.count; i++) { const k = i * 16; caps.push({ x: e[k + 12], z: e[k + 14], hw: Math.abs(e[k]) / 2 + Math.abs(e[k + 8]) / 2, hd: Math.abs(e[k + 10]) / 2 + Math.abs(e[k + 2]) / 2, top: e[k + 13] + Math.abs(e[k + 5]) / 2 }); } });
+        for (const t of ((window.__cityReelB && window.__cityReelB.towersList) || []).concat((window.__cityBlocksB && window.__cityBlocksB.infill) || [])) caps.push({ x: t.x, z: t.z, hw: t.w / 2, hd: t.d / 2, top: t.top });
+        for (const c of ((window.__cityscapeBuildings && window.__cityscapeBuildings.stats && window.__cityscapeBuildings.stats.crowns) || [])) caps.push({ x: c.x, z: c.z, hw: 0.5, hd: 0.5, top: 1e4 });   // skyline crown kits (globes, pagodas, billboards)
+        const sight = blds.concat(caps.filter((c) => c.top < 1e4).map((c) => ({ x0: c.x - c.hw, x1: c.x + c.hw, z0: c.z - c.hd, z1: c.z + c.hd, top: c.top, cap: true })));
+        const capped = (b) => caps.some((c) => c.top > b.top + 0.3 && c.x + c.hw > b.x0 + 0.2 && c.x - c.hw < b.x1 - 0.2 && c.z + c.hd > b.z0 + 0.2 && c.z - c.hd < b.z1 - 0.2);
         let best = null;
-        for (const b of blds) {
+        for (let pass = 0; pass < 2 && !best; pass++) for (const b of blds) {
           const w = b.x1 - b.x0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
           if (b.top < 26 || b.top > 75 || w < 11 || d < 11) continue;
+          if (pass === 0 && capped(b)) continue;
           const dist = Math.hypot(mono.x - cx, mono.z - cz);
           if (dist < 95 || dist > 240) continue;
           if (slum && Math.hypot(cx - slum.x, cz - slum.z) < slum.r * 1.1) continue;
@@ -15119,7 +15131,7 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           // line of sight from the edge to the monolith at mid height: count blockers
           let block = 0;
           const tx = mono.x, tz = mono.z, ty = 90;
-          for (const o of blds) {
+          for (const o of sight) {
             if (o === b) continue;
             for (let t = 0.04; t < 0.9; t += 0.03) {
               const px = ex + (tx - ex) * t, pz = ez + (tz - ez) * t, py = eyeY + (ty - eyeY) * t;
@@ -15128,10 +15140,10 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           }
           // nothing much taller right next to the roof
           let crowd = 0;
-          for (const o of blds) if (o !== b && o.top > b.top + 8 && Math.max(o.x0 - b.x1, b.x0 - o.x1, o.z0 - b.z1, b.z0 - o.z1) < 14) crowd++;
+          for (const o of sight) if (o !== b && o.top > b.top + 8 && Math.max(o.x0 - b.x1, b.x0 - o.x1, o.z0 - b.z1, b.z0 - o.z1) < 14) crowd += o.cap ? 2 : 1;
           if (occ && occ(ex + nx * 3, ez + nz * 3)) block += 2;
           const score = block * 4 + crowd * 3 + Math.abs(dist - 150) / 25 - Math.min(faceLen, 22) * 0.1;
-          if (!best || score < best.score) best = { b, ex, ez, nx, nz, faceLen, top: b.top, score, mono, depth: nx ? w : d };
+          if (!best || score < best.score) best = { b, ex, ez, nx, nz, faceLen, top: b.top, score, mono, depth: nx ? w : d, sight };
         }
         return best;
       }
@@ -15325,7 +15337,17 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         // the shot: eye ~2 units above the deck a few metres behind the parapet, looking over the
         // set toward the monolith and the canyon below it
         const eye = P(er, 3.6, ef), mono = S.mono;
-        const look = [mono.x * 0.85 + eye.x * 0.15, Y * 0.5 + 16, mono.z * 0.85 + eye.z * 0.15];
+        let look = [mono.x * 0.85 + eye.x * 0.15, Y * 0.5 + 16, mono.z * 0.85 + eye.z * 0.15];
+        {   // s4p4: megatowers now stand between most roofs and the monolith: pan to the most open bearing within +-35 deg
+          const vx = look[0] - eye.x, vz = look[2] - eye.z, L = Math.hypot(vx, vz) || 1; let bestA = 0, bestC = 1e9;
+          for (const a of [0, -0.2, 0.2, -0.4, 0.4, -0.6, 0.6]) {
+            const ca = Math.cos(a), sa = Math.sin(a), ux = (vx * ca - vz * sa) / L, uz = (vx * sa + vz * ca) / L; let c = Math.abs(a) * 3;
+            for (const da of [-0.35, 0, 0.35]) { const wx = ux * Math.cos(da) - uz * Math.sin(da), wz = ux * Math.sin(da) + uz * Math.cos(da);
+              for (let t = 5; t < 90; t += 3) { const qx = eye.x + wx * t, qz = eye.z + wz * t; if ((S.sight || []).some((o) => o !== S.b && qx > o.x0 && qx < o.x1 && qz > o.z0 && qz < o.z1 && o.top > eye.y + 8)) { c += (90 - t) / 12; break; } } }
+            if (c < bestC) { bestC = c; bestA = a; }
+          }
+          if (bestA) { const ca = Math.cos(bestA), sa = Math.sin(bestA); look = [eye.x + vx * ca - vz * sa, look[1], eye.z + vx * sa + vz * ca]; }
+        }
         const shot = { p: [+eye.x.toFixed(1), +eye.y.toFixed(1), +eye.z.toFixed(1)], t: look.map((v) => +v.toFixed(1)), fov: 64 };
         api.shot = shot;
         const life = window.__cityscapeLife;
@@ -15342,6 +15364,9 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         const on = (t % 1.2) < 0.35;
         glowMat.color.setScalar(on ? 1.0 : 0.55);
         t0 = t;
+        // s4p4: megatowers / infill are placed after this module first builds: pick the roof again once they exist
+        const g = ((window.__cityReelB && window.__cityReelB.towersGen) || 0) + '/' + ((window.__cityBlocksB && window.__cityBlocksB.infill) ? window.__cityBlocksB.infill.length : -1);
+        if (g !== api._capGen && window.__cityBlocksB && window.__cityBlocksB.infill) { api._capGen = g; try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }
       });
       setTimeout(() => { try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }, 30);
       document.getElementById('generate-btn').addEventListener('click', () => setTimeout(() => { try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }, 30));
@@ -16078,7 +16103,13 @@ ${SPILL_GLSL}`)
           // parapet rail segment ahead + vent boxes
           { const [ax, az] = P(11, -7), [bx, bz] = P(11, 7); strut(ax, top + 1.05, az, bx, top + 1.05, bz, 0.05, 0.05, C.iron); strut(ax, top + 0.6, az, bx, top + 0.6, bz, 0.04, 0.04, C.iron);
             for (let f = 0; f <= 1.001; f += 1 / 8) put('box', ax + (bx - ax) * f, top + 0.53, az + (bz - az) * f, 0.05, 1.06, 0.05, 0, C.iron, 0, 0, 0, 0, true); }
-          for (const [f, r] of [[3, -1.5], [3.4, 1.2], [8, 5]]) { const [x, z] = P(f, r); put('box', x, top + 0.45, z, 1.1, 0.9, 0.8, ry, C.ac, 0, 0, 0, 0, true); put('cylC', x + 0.3, top + 1.1, z, 0.3, 0.5, 0.3, 0, C.pipe, 0, 0, 0, 0, true); }
+          for (const [f, r] of [[3, -1.5], [3.4, 1.2], [8, 5]]) { const [x, z] = P(f, r);
+            // detailer s4p4: the vent units were pale bare cubes from above. Dark casing on skids, a fan cowl with a grille
+            // disc, a louvre band and a flue (reel roofs are black with small hardware).
+            put('box', x, top + 0.5, z, 1.1, 0.8, 0.8, ry, C.acDk, 0, 0, 0, 0, true); put('box', x, top + 0.05, z, 1.25, 0.1, 0.95, ry, C.iron, 0, 0, 0, 0, true);
+            put('cylC', x - 0.15 * Math.cos(ry), top + 0.95, z + 0.15 * Math.sin(ry), 0.62, 0.1, 0.62, 0, C.iron, 0, 0, 0, 0, true); put('cylC', x - 0.15 * Math.cos(ry), top + 1.01, z + 0.15 * Math.sin(ry), 0.5, 0.02, 0.5, 0, C.grille, 0, 0, 0, 0, true);
+            for (let k = 0; k < 3; k++) put('box', x, top + 0.3 + k * 0.16, z, 1.13, 0.04, 0.82, ry, C.grille, 0, 0, 0, 0, true);
+            put('cylC', x + 0.42, top + 1.2, z, 0.16, 0.7, 0.16, 0, C.pipe, 0, 0, 0, 0, true); put('cone', x + 0.42, top + 1.62, z, 0.3, 0.16, 0.3, 0, C.iron, 0, 0, 0, 0, true); }
           { const [x, z] = P(6, -1.2); extraLights.push(x, top + 1.5, z, 0.05, 0.6, 0.9, 6); }
         }
         api.stats.roofKits = n;
@@ -23702,7 +23733,7 @@ void main(){
   #include <fog_fragment>
 }`,
       });
-      const reelRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.6, 2.6), fog: true });
+      const reelRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.6, 2.6), fog: true, side: THREE.DoubleSide });
       // dark metal + glass with sparse cold window specks (shader detail, no geometry)
       const reelShaftMat = new THREE.MeshStandardMaterial({ color: 0x0a0e15, roughness: 0.32, metalness: 0.75 });
       reelShaftMat.onBeforeCompile = (sh) => {
@@ -24008,8 +24039,8 @@ void main() {
         for (const b of cyl) {
           const r = Math.min(b.w, b.d) * 0.46, hh = 16 + 26 * H(b.x, b.z, 61);
           shafts.push([b.x, b.top, b.z, r, hh]);
-          rings.push([b.x, b.top + hh - 1.6, b.z, r * 1.03, 0.22, BLUE[Math.floor(H(b.x, b.z, 62) * 3) % 3]]);
-          if (H(b.x, b.z, 63) < 0.6) rings.push([b.x, b.top + hh * 0.55, b.z, r * 1.02, 0.14, BLUE[1]]);
+          rings.push([b.x, b.top + hh - 1.6, b.z, r * 1.03, 0.22, BLUE[H(b.x, b.z, 62) < 0.5 ? 0 : 2]]);   // detailer s4p4: the reel's crown rings are blue, not teal
+          if (H(b.x, b.z, 63) < 0.6) rings.push([b.x, b.top + hh * 0.55, b.z, r * 1.02, 0.14, BLUE[0]]);
           bcn.push([b.x, b.top + hh + 0.6, b.z, 0.9, RED]);
           b._cyl = hh;
         }
@@ -24054,6 +24085,7 @@ void main() {
           }
           void ex;
         }
+        window.__cityReelKit = { shafts, bridges, gen: ((window.__cityReelKit && window.__cityReelKit.gen) || 0) + 1 };   // detailer s4p4: the roof / skybridge detail module dresses these
         const col = new THREE.Color();
         const boxGeo = new THREE.BoxGeometry(1, 1, 1);
         if (leds.length) {
@@ -24076,7 +24108,11 @@ void main() {
           add(cap, 1200);
         }
         if (rings.length) {
-          const g = new THREE.TorusGeometry(1, 0.016, 4, 48).rotateX(Math.PI / 2);   // thin ring: y scale sets its height
+          // detailer s4p4: the torus was 5 cm thick radially, so from above it broke into arcs. Two stacked bands
+          // standing proud of the shaft (the reel's ring is a doubled line under the cap lip), same height scaling.
+          const g = (() => { const q = [], nn = []; for (const yo of [0.024, -0.016]) for (let i = 0; i < 48; i++) { const a0 = i / 48 * 6.2832, a1 = (i + 1) / 48 * 6.2832, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1), y0 = yo - 0.0075, y1 = yo + 0.0075, R = 1.012;
+            q.push(c0 * R, y0, s0 * R, c0 * R, y1, s0 * R, c1 * R, y1, s1 * R, c0 * R, y0, s0 * R, c1 * R, y1, s1 * R, c1 * R, y0, s1 * R); nn.push(c0, 0, s0, c0, 0, s0, c1, 0, s1, c0, 0, s0, c1, 0, s1, c1, 0, s1); }
+            const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3)); return bg; })();
           const im = new THREE.InstancedMesh(g, reelRingMat, rings.length); im.name = 'reelRingLights'; im.userData.reelKeep = true;
           rings.forEach((r, i) => { _m.compose(_p.set(r[0], r[1], r[2]), _q.identity(), _s.set(r[3], r[4] / 0.016 * 0.5, r[3])); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(r[5][0], r[5][1], r[5][2])); });
           add(im, 2000);
@@ -27261,10 +27297,10 @@ void main(){
   float au = fwidth(u) + 0.002, av = fwidth(v) + 0.002;
   if (side) {
     // window strip: 0.55-unit bays, about a third lit, cool white with a few warm
-    float bq = u / 0.55; float bi = floor(bq), bf = fract(bq);
+    float bq = u / 0.42; float bi = floor(bq), bf = fract(bq);   // detailer s4p4: smaller bays and a lower strip (the panes read as cartoon blocks close up)
     float r = bh(vec2(bi, sd + 1.0));
     float run = step(0.35, bh(vec2(floor(bi / 7.0), sd + 5.0)));
-    float pane = smoothstep(0.12, 0.12 + au / 0.55, bf) * (1.0 - smoothstep(0.88 - au / 0.55, 0.88, bf)) * smoothstep(0.52, 0.52 + av / vS.y, vL.y + 0.5) * (1.0 - smoothstep(0.80, 0.80 + av / vS.y, vL.y + 0.5));
+    float pane = smoothstep(0.2, 0.2 + au / 0.55, bf) * (1.0 - smoothstep(0.8 - au / 0.55, 0.8, bf)) * smoothstep(0.54, 0.54 + av / vS.y, vL.y + 0.5) * (1.0 - smoothstep(0.74, 0.74 + av / vS.y, vL.y + 0.5)) * (0.55 + 0.45 * smoothstep(0.54, 0.74, vL.y + 0.5));
     float far = smoothstep(0.25, 0.9, au / 0.55);
     vec3 wc = r < 0.2 ? vec3(1.0, 0.72, 0.42) : vec3(0.62, 0.82, 1.0);
     col += wc * step(r, 0.42 * run + 0.04) * mix(pane, 0.3, far) * (0.35 + 0.9 * bh(vec2(bi, sd + 9.0))) * 0.9;
@@ -27409,6 +27445,274 @@ void main(){
       return api;
     })();
     // ========== END S3R2/B BLOCKS MODULE ==========
+    // ========== BEGIN S4P4 ROOFTOP / SKYBRIDGE DETAIL MODULE ==========
+    // detailer s4p4 (rooftops-skybridges). The megatower roofs were bare slabs and the skybridges plain boxes.
+    // This dresses them with real structure, baked into a few merged cell meshes (one shared unlit-style
+    // shader, vertex colour + aK: 0 surface, 1 steady emissive, 2 blinking emissive):
+    //   * skybridges (blkSkybridges + reelSkybridges): Warren truss diagonals and posts in front of the
+    //     glazing, top / bottom chords, roof ribs, a service duct, roof rails, under-slung cross beams and
+    //     portal collars where the span meets the towers. reelSkybridges take the window-strip shader.
+    //   * megatower box roofs: parapet upstand, plant room with louvres and a door lamp, chillers with fan
+    //     cowls, water tanks on legs, lattice-armed mast with a dish and a red tip, red parapet lamp dashes,
+    //     and helipads (octagonal deck, painted ring + H, perimeter pinpoints) on the widest roofs.
+    //   * cylinder crowns (reelTowersCyl + the ring-lit shafts): lathe cap with an overhanging lip, stepped
+    //     upstand and a low dome, radial hatch ribs, a mast with cross arms.
+    // Cells are registered with __cityLOD (cull distance), so wide aerials pay only for the cells in range.
+    // API: window.__cityRoofDetail = { root, rebuild(), stats }
+    window.__cityRoofDetail = (() => {
+      const root = new THREE.Group(); root.name = 's4p4RoofDetail'; scene.add(root);
+      const api = { root, stats: {} };
+      const uT = { value: 0 };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT }), fog: true, vertexColors: true,
+        vertexShader: `
+attribute float aK; varying vec3 vC; varying float vK; varying vec3 vN; varying vec3 vW;
+#include <fog_pars_vertex>
+void main(){
+  vC = color; vK = aK; vN = normal;
+  vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec3 vC; varying float vK; varying vec3 vN; varying vec3 vW;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
+  vec3 col;
+  if (vK > 0.5) {
+    float bl = vK > 1.5 ? 0.12 + 0.88 * step(0.55, fract(uTime * 0.7 + dot(floor(vW.xz * 0.5), vec2(0.37, 0.71)))) : 1.0;
+    col = vC * bl;
+  } else {
+    // near-black wet metal: cold sky from above, turquoise street haze from below, a thin rim toward the fog
+    float rim = pow(1.0 - abs(dot(n, v)), 3.0);
+    vec3 amb = vec3(0.028, 0.04, 0.07) * (0.55 + 0.45 * n.y) + vec3(0.0, 0.05, 0.075) * max(-n.y, 0.0) * exp(-max(vW.y, 0.0) / 160.0);
+    vec3 q = floor(vW * 2.6); float gr = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    vec3 q2 = floor(vW * vec3(9.0, 0.7, 9.0)); float st = fract(sin(dot(q2, vec3(4.898, 7.23, 3.719))) * 43758.5453);   // rain streaks down the sides
+    col = vC * amb * 2.2 * (0.62 + 0.38 * gr) * (1.0 - 0.3 * st * (1.0 - abs(n.y))) + rim * vec3(0.006, 0.014, 0.024);
+    vec3 r = reflect(-v, n);
+    col += vec3(0.012, 0.022, 0.036) * pow(max(r.y, 0.0), 6.0) * max(n.y, 0.0) * 0.6;   // rain sheen on the up faces
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      const hh = (a, b, s) => { const v = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+      // templates: flat arrays from a THREE geometry; emit() appends them transformed into a cell bucket
+      const tpl = (g) => { g = g.index ? g.toNonIndexed() : g; return { p: g.attributes.position.array, n: g.attributes.normal.array, c: g.attributes.position.count }; };
+      const T = {
+        box: tpl(new THREE.BoxGeometry(1, 1, 1)),
+        cyl: tpl(new THREE.CylinderGeometry(0.5, 0.5, 1, 10)),
+        cyl6: tpl(new THREE.CylinderGeometry(0.5, 0.5, 1, 6, 1, true)),
+        oct: tpl(new THREE.CylinderGeometry(0.5, 0.5, 1, 8)),
+        cone: tpl(new THREE.ConeGeometry(0.5, 1, 10)),
+        ring: tpl(new THREE.RingGeometry(0.36, 0.42, 24).rotateX(-Math.PI / 2)),
+        dish: tpl(new THREE.LatheGeometry([[0.02, 0], [0.22, 0.03], [0.4, 0.11], [0.5, 0.2]].map((q) => new THREE.Vector2(q[0], q[1])), 10)),
+        cap: tpl(new THREE.LatheGeometry([[1.0, -0.05], [1.07, 0.0], [1.07, 0.1], [1.0, 0.16], [0.93, 0.16], [0.93, 0.3], [0.86, 0.34], [0.7, 0.43], [0.45, 0.51], [0.16, 0.55], [0.16, 0.72], [0.1, 0.78], [0.001, 0.78]].map((q) => new THREE.Vector2(q[0], q[1])), 28)),
+      };
+      const CELL = 125, cells = new Map();
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), N3 = new THREE.Matrix3(), V = new THREE.Vector3();
+      let bucket = null;
+      const useCell = (x, z, y) => { const k = Math.floor(x / CELL) + ',' + Math.floor(z / CELL) + ',' + Math.floor(y / 110); bucket = cells.get(k); if (!bucket) cells.set(k, bucket = { p: [], n: [], c: [], k: [] }); };
+      function emit(t, x, y, z, sx, sy, sz, col, k, ry, rx, rz) {
+        M.compose(P.set(x, y, z), Q.setFromEuler(E.set(rx || 0, ry || 0, rz || 0, 'YXZ')), S.set(sx, sy, sz));
+        N3.getNormalMatrix(M);
+        const b = bucket, tp = t.p, tn = t.n;
+        for (let i = 0; i < t.c; i++) {
+          V.set(tp[i * 3], tp[i * 3 + 1], tp[i * 3 + 2]).applyMatrix4(M); b.p.push(V.x, V.y, V.z);
+          V.set(tn[i * 3], tn[i * 3 + 1], tn[i * 3 + 2]).applyMatrix3(N3).normalize(); b.n.push(V.x, V.y, V.z);
+          b.c.push(col[0], col[1], col[2]); b.k.push(k || 0);
+        }
+      }
+      const STEEL = [0.5, 0.55, 0.62], DARK = [0.28, 0.3, 0.36], PALE = [0.8, 0.86, 0.95], RUST = [0.55, 0.42, 0.36];
+      const DASH = [1.5, 0.08, 0.11], RED = [2.6, 0.16, 0.2], CYAN = [0.3, 1.5, 2.4], WARM = [2.0, 1.2, 0.55], GRN = [0.25, 1.8, 0.6];
+      // ── skybridge dress: b = [cx, cy, cz, sx, sy, sz] ──
+      function bridge(b, seed) {
+        const alongX = b[3] > b[5], len = alongX ? b[3] : b[5], W = alongX ? b[5] : b[3], Ht = b[4];
+        if (len < 2.5) return;
+        useCell(b[0], b[2], b[1]);
+        const ry = alongX ? 0 : Math.PI / 2;
+        // local (u along span, y, w across) -> world
+        const put = (t, u, y, w, su, sy, sw, col, k, rz) => {
+          const x = b[0] + (alongX ? u : w), z = b[2] + (alongX ? w : -u);
+          emit(t, x, b[1] + y, z, su, sy, sw, col, k, ry, 0, rz || 0);
+        };
+        const nb = Math.max(1, Math.round(len / 3.0)), bl = len / nb, hw = W / 2, hy = Ht / 2;
+        const dl = Math.hypot(bl, Ht * 0.86), da = Math.atan2(Ht * 0.86, bl);
+        for (const s of [-1, 1]) {
+          const w = s * (hw + 0.07);
+          put(T.box, 0, hy + 0.02, w, len, 0.16, 0.14, STEEL);                    // top chord
+          put(T.box, 0, -hy - 0.02, w, len, 0.2, 0.16, STEEL);                    // bottom chord
+          put(T.box, 0, hy + 0.62, s * (hw - 0.18), len, 0.045, 0.045, DARK);     // roof rail
+          for (let i = 0; i <= nb; i++) {
+            const u = -len / 2 + i * bl;
+            put(T.box, u, 0, w, 0.11, Ht, 0.1, STEEL);                            // post
+            if (i < nb) put(T.box, u + bl / 2, 0, w + s * 0.01, dl, 0.09, 0.07, STEEL, 0, (i % 2 ? -1 : 1) * da);   // Warren diagonal
+            if (i % 2 === 0) put(T.box, u, hy + 0.32, s * (hw - 0.18), 0.04, 0.62, 0.04, DARK);   // rail stanchion
+          }
+        }
+        for (let i = 0; i <= nb; i++) {
+          const u = -len / 2 + i * bl;
+          put(T.box, u, hy + 0.06, 0, 0.14, 0.12, W + 0.3, DARK);                 // roof rib
+          put(T.box, u, -hy - 0.16, 0, 0.16, 0.22, W + 0.34, STEEL);              // under-slung cross beam
+        }
+        put(T.cyl6, 0, hy + 0.2, W * 0.18, 0.3, len - 0.6, 0.3, DARK, 0, Math.PI / 2);          // service duct (axis along the span)
+        put(T.box, 0, -hy - 0.3, -W * 0.22, len - 0.4, 0.1, 0.1, DARK);                       // cable tray under the deck
+        const nh = Math.max(1, Math.floor(len / 9));
+        for (let i = 0; i < nh; i++) {                                              // roof plant: hatch + vent box
+          const u = -len / 2 + (i + 0.3 + 0.4 * hh(seed, i, 1)) * (len / nh);
+          put(T.box, u, hy + 0.22, -W * 0.16, 1.1, 0.34, 0.8, DARK);
+          put(T.box, u + 0.1, hy + 0.41, -W * 0.16, 0.7, 0.05, 0.5, STEEL);
+        }
+        for (const e of [-1, 1]) {                                                  // portal collars at the towers
+          const u = e * (len / 2 - 0.18);
+          put(T.box, u, hy + 0.14, 0, 0.36, 0.28, W + 0.46, STEEL); put(T.box, u, -hy - 0.14, 0, 0.36, 0.28, W + 0.46, STEEL);
+          for (const s of [-1, 1]) put(T.box, u, 0, s * (hw + 0.16), 0.36, Ht + 0.3, 0.18, STEEL);
+          put(T.box, e * (len / 2 - 0.4), hy + 0.72, (hw - 0.18) * (hh(seed, e, 2) < 0.5 ? 1 : -1), 0.08, 0.08, 0.08, hh(seed, e, 3) < 0.6 ? DASH : CYAN, hh(seed, e, 4) < 0.5 ? 2 : 1);   // marker lamp
+        }
+        api.stats.bridges++;
+      }
+      // ── box roof dress: t = { x, z, w, d, top } ──
+      function tank(x, y, z, r, h) {
+        for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) emit(T.box, x + lx * r * 0.62, y + 0.6, z + lz * r * 0.62, 0.1, 1.2, 0.1, STEEL);
+        emit(T.box, x, y + 1.2, z, r * 1.7, 0.1, r * 1.7, STEEL);
+        emit(T.cyl, x, y + 1.25 + h / 2, z, r * 2, h, r * 2, RUST);
+        emit(T.cyl6, x, y + 1.25 + h * 0.3, z, r * 2.05, 0.07, r * 2.05, STEEL); emit(T.cyl6, x, y + 1.25 + h * 0.75, z, r * 2.05, 0.07, r * 2.05, STEEL);
+        emit(T.cone, x, y + 1.25 + h + r * 0.28, z, r * 2.12, r * 0.56, r * 2.12, DARK);
+        emit(T.box, x + r + 0.08, y + 0.6 + h / 2, z, 0.05, h + 1.2, 0.3, STEEL);   // access ladder
+      }
+      // The facade-relief module (detailer p1) already stands a parapet, a plant penthouse, condensers and a bare
+      // mast on these roofs (same hashes below). This adds what was missing around them.
+      const fh = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return v - Math.floor(v); };
+      function roof(t) {
+        useCell(t.x, t.z, t.top);
+        const y = t.top, hx = t.w / 2, hz = t.d / 2, s = hh(t.x, t.z, 5), s2 = hh(t.x, t.z, 6), s3 = hh(t.x, t.z, 7);
+        const R0 = Math.min(t.w, t.d), k = THREE.MathUtils.clamp(R0 / 12, 0.35, 1), r1 = fh(t.x, t.z, 21), r2 = fh(t.x, t.z, 22), r3 = fh(t.x, t.z, 23);
+        const pw = t.w * (0.42 + 0.2 * r1), pd = t.d * (0.42 + 0.2 * r2), pH = (3.0 + 3.5 * r3) * k;
+        const px = t.x + (r2 - 0.5) * Math.max(t.w - pw - 1, 0) * 0.7, pz = t.z + (r1 - 0.5) * Math.max(t.d - pd - 1, 0) * 0.7;
+        const ph = 0.55, py = y + pH + 0.14;
+        // handrail on stanchions above the parapet
+        for (const sz of [-1, 1]) { emit(T.box, t.x, y + ph + 0.5, t.z + sz * (hz - 0.11), t.w, 0.05, 0.05, STEEL); emit(T.box, t.x, y + ph + 0.25, t.z + sz * (hz - 0.11), t.w, 0.03, 0.03, STEEL);
+          const n = Math.max(2, Math.round(t.w / 1.8)); for (let i = 0; i <= n; i++) emit(T.box, t.x - hx + 0.1 + i * (t.w - 0.2) / n, y + ph + 0.25, t.z + sz * (hz - 0.11), 0.05, 0.5, 0.05, STEEL); }
+        for (const sx of [-1, 1]) { emit(T.box, t.x + sx * (hx - 0.11), y + ph + 0.5, t.z, 0.05, 0.05, t.d, STEEL); emit(T.box, t.x + sx * (hx - 0.11), y + ph + 0.25, t.z, 0.03, 0.03, t.d, STEEL);
+          const n = Math.max(2, Math.round(t.d / 1.8)); for (let i = 0; i <= n; i++) emit(T.box, t.x + sx * (hx - 0.11), y + ph + 0.25, t.z - hz + 0.1 + i * (t.d - 0.2) / n, 0.05, 0.5, 0.05, STEEL); }
+        // penthouse hardware: door + lamp, ladder with a cage hoop, riser pipes, roof ducts and fan cowls
+        const dq = s2 < 0.5 ? 1 : -1;
+        emit(T.box, px + dq * (pw / 2 + 0.03), y + 1.0, pz, 0.06, 2.0, 0.9, STEEL); emit(T.box, px + dq * (pw / 2 + 0.1), y + 2.25, pz, 0.14, 0.1, 0.34, WARM, 1);
+        emit(T.box, px + dq * (pw / 2 + 0.25), y + 2.42, pz, 0.5, 0.05, 1.2, DARK);   // door canopy
+        const lz = pz + (pd / 2 + 0.08) * (s3 < 0.5 ? 1 : -1), lx = px - pw * 0.3;
+        for (const o of [-0.22, 0.22]) emit(T.box, lx + o, y + pH / 2 + 0.4, lz, 0.05, pH + 0.8, 0.05, STEEL);
+        for (let i = 1; i * 0.32 < pH + 0.6; i++) emit(T.box, lx, y + i * 0.32, lz, 0.44, 0.035, 0.035, STEEL);
+        for (let i = 0; i < 3; i++) { const rx = px + pw * (0.1 + 0.12 * i); emit(T.cyl6, rx, y + pH / 2, lz + (s3 < 0.5 ? 0.12 : -0.12), 0.2, pH, 0.2, i === 1 ? RUST : DARK); }
+        emit(T.box, px, py + 0.2, pz - pd * 0.22, pw * 0.8, 0.36, 0.5, DARK); emit(T.box, px - pw * 0.25, py + 0.2, pz + pd * 0.1, 0.5, 0.36, pd * 0.55, DARK);   // ducts
+        const nf = Math.max(1, Math.min(3, Math.floor(pw / 2.2)));
+        for (let i = 0; i < nf; i++) { const fx = px + pw * 0.12 + (i - (nf - 1) / 2) * Math.min(1.9, pw * 0.26), fz = pz + pd * 0.2, fr = Math.min(1.5, pd * 0.28);
+          emit(T.oct, fx, py + 0.3, fz, fr, 0.6, fr, STEEL); emit(T.oct, fx, py + 0.62, fz, fr * 0.8, 0.06, fr * 0.8, DARK); }
+        // the p1 mast: a dish, a junction box and a blinking red tip
+        if (r3 > 0.3) { const mh = (7 + 11 * r2) * k, mx = px + (r1 - 0.5) * pw * 0.6, mz = pz + (r2 - 0.5) * pd * 0.6;
+          emit(T.dish, mx + 0.25, py + mh * 0.3, mz, 1.2 * k + 0.3, 1.2 * k + 0.3, 1.2 * k + 0.3, PALE, 0, s * 9.0, 1.2, 0);
+          emit(T.box, mx, py + 0.3, mz, 0.6, 0.6, 0.6, DARK); emit(T.box, mx, py + mh - 0.02, mz, 0.18, 0.22, 0.18, RED, 2);
+          for (const a of [0.6, 2.7, 4.8]) emit(T.box, mx + Math.cos(a) * mh * 0.14, py + mh * 0.28, mz + Math.sin(a) * mh * 0.14, 0.03, mh * 0.63, 0.03, STEEL, 0, -a, 0, 0.46);   // guy wires
+        }
+        // widest free strip beside the penthouse: tanks on legs, or a helipad when it fits
+        const gaps = [[px - pw / 2 - (t.x - hx), -1, 0], [t.x + hx - (px + pw / 2), 1, 0], [pz - pd / 2 - (t.z - hz), 0, -1], [t.z + hz - (pz + pd / 2), 0, 1]].sort((a, b) => b[0] - a[0]);
+        const g = gaps[0], gw = g[0] - 0.5, along = g[1] ? t.d : t.w;
+        const gcx = g[1] ? t.x + g[1] * (hx - 0.25 - gw / 2) : t.x, gcz = g[2] ? t.z + g[2] * (hz - 0.25 - gw / 2) : t.z;
+        const R = Math.min(5.0, gw / 2 - 0.3, along / 2 - 1.2);
+        if (R > 2.0 && s < 0.75) {
+          const cx = gcx, cz = gcz, dy = y + 1.5;
+          for (let i = 0; i < 4; i++) { const a = i * 1.5708 + 0.785; emit(T.box, cx + Math.cos(a) * R * 0.6, y + 0.7, cz + Math.sin(a) * R * 0.6, 0.22, 1.4, 0.22, STEEL);
+            emit(T.box, cx + Math.cos(a) * R * 0.3, y + 1.0, cz + Math.sin(a) * R * 0.3, R * 0.7, 0.08, 0.08, STEEL, 0, -a, 0, 0.5); }
+          emit(T.oct, cx, dy, cz, R * 2, 0.3, R * 2, DARK, 0, 0.3927);
+          emit(T.oct, cx, dy - 0.2, cz, R * 2.12, 0.08, R * 2.12, STEEL, 0, 0.3927);   // safety-net frame
+          emit(T.ring, cx, dy + 0.165, cz, R * 2, 1, R * 2, PALE);
+          emit(T.box, cx - R * 0.16, dy + 0.165, cz, R * 0.07, 0.02, R * 0.42, PALE); emit(T.box, cx + R * 0.16, dy + 0.165, cz, R * 0.07, 0.02, R * 0.42, PALE); emit(T.box, cx, dy + 0.165, cz, R * 0.32, 0.02, R * 0.07, PALE);
+          for (let i = 0; i < 8; i++) { const a = i * 0.7854 + 0.3927; emit(T.box, cx + Math.cos(a) * R * 0.93, dy + 0.19, cz + Math.sin(a) * R * 0.93, 0.1, 0.08, 0.1, i % 2 ? RED : CYAN, 1); }
+          api.stats.helipads++; (api.heli = api.heli || []).push([cx, dy, cz, R]);
+        } else if (gw > 2.0) {
+          const r = Math.min(1.4, (gw - 0.8) / 2), n = along > r * 6 + 3 && s2 > 0.3 ? 2 : 1;
+          for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * (r * 2 + 0.8) + (s3 - 0.5) * along * 0.3; tank(gcx + (g[1] ? 0 : o), y, gcz + (g[1] ? o : 0), r * (i ? 0.85 : 1), 1.9 + s + i * 0.5); }
+          api.stats.tanks = (api.stats.tanks || 0) + n;
+        }
+        // pipe runs from the penthouse to the parapet across the second strip
+        const g2 = gaps[1];
+        if (g2[0] > 1.2) for (let i = 0; i < 3; i++) {
+          const L = g2[0] - 0.3, o = (i - 1) * 0.32;
+          if (g2[1]) emit(T.cyl6, px + g2[1] * (pw / 2 + L / 2), y + 0.35, pz + o, 0.2, L, 0.2, i === 2 ? RUST : DARK, 0, 0, 0, Math.PI / 2);
+          else emit(T.cyl6, px + o, y + 0.35, pz + g2[2] * (pd / 2 + L / 2), 0.2, L, 0.2, i === 2 ? RUST : DARK, 0, 0, Math.PI / 2, 0);
+        }
+        if (s3 > 0.4) {   // crimson lamp dashes along one parapet (reel full-03)
+          const n = 3 + Math.floor(s2 * 3), side = s < 0.5 ? 1 : -1;
+          for (let i = 0; i < n; i++) emit(T.box, t.x + (i - (n - 1) / 2) * 0.9, y + ph + 0.06, t.z + side * (hz - 0.11), 0.42, 0.07, 0.09, DASH, 1);
+        }
+        api.stats.roofs++;
+      }
+      // ── cylinder crown: lathe cap, hatch ribs, mast ──
+      function crown(x, y, z, r, seed, drum) {
+        useCell(x, z, y);
+        const sy = Math.min(3.2, Math.max(1.6, r * 0.5));
+        emit(T.cap, x, y, z, r, sy, r, DARK);
+        for (let i = 0; i < 8; i++) { const a = i * 0.7854 + seed; emit(T.box, x + Math.cos(a) * r * 0.62, y + sy * 0.445, z + Math.sin(a) * r * 0.62, r * 0.5, 0.1, 0.12, DARK, 0, -a, 0, -0.2 * sy / r * 1.6); }
+        for (let i = 0; i < 3; i++) { const a = i * 2.094 + seed * 3; emit(T.box, x + Math.cos(a) * r * 0.8, y + sy * 0.34, z + Math.sin(a) * r * 0.8, 0.7, 0.5, 0.5, STEEL, 0, -a); }
+        if (!drum) {
+          const H = 5 + 7 * hh(x, z, 8);
+          emit(T.box, x, y + sy * 0.78 + H / 2, z, 0.14, H, 0.14, STEEL);
+          for (const [f, w] of [[0.5, 1.8], [0.75, 1.1]]) emit(T.box, x, y + sy * 0.78 + H * f, z, w, 0.06, 0.06, STEEL, 0, seed * 5);
+          emit(T.box, x, y + sy * 0.78 + H + 0.1, z, 0.16, 0.2, 0.16, RED, 2);
+        }
+        api.stats.crowns++;
+      }
+      let meshes = [];
+      function clear() { for (const m of meshes) { root.remove(m); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(m); m.geometry.dispose(); } meshes = []; cells.clear(); }
+      function build() {
+        clear();
+        api.stats = { bridges: 0, roofs: 0, helipads: 0, crowns: 0, tris: 0, cells: 0 }; api.heli = [];
+        const BB = window.__cityBlocksB, RK = window.__cityReelKit, RB = window.__cityReelB;
+        const list = (BB && BB.bridges) || [];
+        list.forEach((b, i) => bridge(b, i + 1));
+        ((RK && RK.bridges) || []).forEach((b, i) => bridge(b, i + 101));
+        const tw = (RB && RB.towersList) || [];
+        for (const t of tw) {
+          if (Math.abs(t.x) > 230 || Math.abs(t.z) > 230) continue;
+          if (t.cyl) crown(t.x, t.top, t.z, Math.min(t.w, t.d) / 2, t.seed || 0, true); else roof(t);
+        }
+        for (const s of ((RK && RK.shafts) || [])) crown(s[0], s[1] + s[4], s[2], s[3], hh(s[0], s[2], 9));
+        for (const [, b] of cells) {
+          if (!b.p.length) continue;
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+          g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(b.k, 1));
+          g.computeBoundingSphere();
+          const ctr = g.boundingSphere.center.clone(); g.translate(-ctr.x, -ctr.y, -ctr.z);   // the LOD cull measures to the mesh origin
+          const m = new THREE.Mesh(g, mat); m.position.copy(ctr); m.name = 's4p4RoofDetailCell'; root.add(m); meshes.push(m);
+          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(m, { cull: 170 + g.boundingSphere.radius });
+          api.stats.tris += b.p.length / 9; api.stats.cells++;
+        }
+        cells.clear();
+        // the reel-kit bridges were plain slabs: give them the window-strip shader of the block bridges
+        const rk = scene.getObjectByName('reelSkybridges'), bk = BB && BB.root && BB.root.getObjectByName('blkSkybridges');
+        if (rk && bk && rk.material !== bk.material && rk.isInstancedMesh) {
+          const g = rk.geometry.clone(), sd = new Float32Array(rk.count);
+          for (let i = 0; i < sd.length; i++) sd[i] = Math.floor(hh(i, 3.1, 10) * 63) / 64;
+          g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1));
+          rk.geometry = g; rk.material = bk.material;
+        }
+      }
+      api.rebuild = () => { try { build(); } catch (e) { console.warn('[s4p4 roof detail]', e); } };
+      let seenA = null, seenB = null, seenC = null, due = -1;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t;
+        const BB = window.__cityBlocksB, RK = window.__cityReelKit, RB = window.__cityReelB;
+        const a = BB && BB.bridges, b = RK && RK.gen, c = RB && RB.towersGen;
+        if (!a || !c) return;
+        if (a !== seenA || b !== seenB || c !== seenC) { seenA = a; seenB = b; seenC = c; due = t + 0.6; return; }
+        if (due >= 0 && (t > due || t < due - 5)) { due = -1; api.rebuild(); }
+      });
+      return api;
+    })();
+    // ========== END S4P4 ROOFTOP / SKYBRIDGE DETAIL MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
     // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
     // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
