@@ -24444,7 +24444,7 @@ void main() {
         if (spots.length) {
           const spots = spots2;
           const im = new THREE.InstancedMesh(jellyGeo, jellyMat, spots.length); im.name = 'reelJellyfish'; im.renderOrder = 16; im.userData.reelKeep = true;
-          spots.forEach((s, i) => { const k = jk(i); /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, i >= 2 ? col.setRGB(0.3, 0.72, 1.7) : col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
+          spots.forEach((s, i) => { const k = jk(i); /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, i >= 2 ? k * 1.4 : k, k));   /* S4R4/A-wides2: the hero medusa is a tall column (reel full-02) */ im.setMatrixAt(i, _m); im.setColorAt(i, i >= 2 ? col.setRGB(0.3, 0.72, 1.7) : col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
           add(im, 2200);
           window.__cityReelJelly = spots.length > 2 ? spots.slice(0, 2) : spots;
           jfLive = { im, gm: null, spots, B, checked: -1 };
