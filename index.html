@@ -481,7 +481,7 @@
     window.__cityShotsB = [
       { name: '07 West telephoto on the megatowers', pos: [-300, 120, -60], look: [100, 90, 0], fov: 35, dim: { holo: 0, clock: 0.3 } },
       { name: '08 Sign canyon from the north-east', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: { holo: 0, clock: 0.3 } },
-      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-96, 27, 12], look: [-42, 23, -30], fov: 42, kit: 'round',   /* S4R3/B: re-aimed again: the old axis looked up a fog-bright canyon (a flat cobalt slab in the left third); this one has a truss deck below and small signs on dark blocks (full-10) */   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3 } },
+      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-96, 27, 12], look: [-42, 23, -30], fov: 42, kit: 'round',   /* S4R3/B: re-aimed again: the old axis looked up a fog-bright canyon (a flat cobalt slab in the left third); this one has a truss deck below and small signs on dark blocks (full-10) */   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3, mist: 0.4 } },
       { name: '11 Warm avenue look-down (reel)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 40, dim: { holo: 0, clock: 0.3 } },
       { name: '12 Rain on the window (reel, 9:16)', pos: [-100, 38, -20], look: [0, 22, 10], fov: 42, kit: 'round',   /* S3R4/B: re-aimed (full-11: bridges and the train line crossing below, small signs) */ portrait: true, dim: { holo: 0, clock: 0.3 } },
       { name: '14 Cabin, jellyfish hologram (reel, 9:16)', pos: [60, 100, -300], look: [-25.9, 100, -158.1], fov: 52, kit: 'cabin', portrait: true, dim: { holo: 0, clock: 0.3, jelly: 0.3 } },   // S3R4/B: towers under and behind the jellyfish; its halo cards off so the line-drawn bell reads (full-05)
@@ -11634,6 +11634,7 @@ void main(){
   float cid = vId.x, sd = vId.y, part = vId.z;
   float cloth = (cid < 1.5 || cid > 4.5) ? 1.0 - vSkin : 0.0, isHair = (cid > 2.5 && cid < 3.5) ? 1.0 : 0.0, isTop = (cid < 0.5 || cid > 6.5) ? 1.0 : 0.0;
   vec3 alb = vAlb * (1.0 + 0.25 * vSkin);
+  alb *= mix(1.0, mix(0.5, 1.0, step(0.78, fract(sd * 7.31 + 0.13))), cloth);   // S4R3/B-close (full-08): most of the crowd in dark clothes, a few light tops
   // folds: diagonal drape lines + bunching at waist, elbow and knee; trousers get a front crease
   float bunch = exp(-pow((vL.y - 0.6) * 9.0, 2.0)) * isTop + exp(-pow((vL.y - 0.615) * 16.0, 2.0)) * step(2.5, part) + exp(-pow((vL.y - 0.28) * 14.0, 2.0)) * (1.0 - isTop) + exp(-pow((vL.y - 0.09) * 12.0, 2.0)) * (1.0 - isTop);
   float fa = vL.y * (34.0 + 22.0 * sd) + sin(vL.x * 31.0 + sd * 40.0) * 2.2 + vL.z * (19.0 - 38.0 * sd) + tmNoise(vL.xy * 23.0 + sd * 9.0) * 5.0;
@@ -29412,10 +29413,11 @@ void main(){
       };
 
       // ── per-shot dim flags (gap 21) ──────────────────────────────────────
-      const dimState = { holo: 1, clock: 1, jelly: 1 }; let glow0 = null, jfog0 = null;
+      const dimState = { holo: 1, clock: 1, jelly: 1, mist: 1 }; let glow0 = null, jfog0 = null, dens0 = null, gk0 = null;
       api.dim = (f) => {
         f = f || {};
         dimState.holo = f.holo == null ? 1 : +f.holo; dimState.clock = f.clock == null ? 1 : +f.clock; dimState.jelly = f.jelly == null ? 1 : +f.jelly;
+        dimState.mist = f.mist == null ? 1 : +f.mist;   // S4R3/B-close: per-shot mist thinning (window shots: reel full-10 is a near-black city behind the glass)
         applyDim(); return { ...dimState };
       };
       function applyDim() {
@@ -29428,6 +29430,9 @@ void main(){
         const jg = scene.getObjectByName('reelJellyGlow'); if (jg) { if (dimState.jelly < 0.99) jg.layers.set(7); else jg.layers.set(0); }
         const bl = window.__cityBloom, fg = bl && bl.mist && bl.mist.mat && bl.mist.mat.uniforms.uFg;
         if (fg) { if (jfog0 == null) jfog0 = fg.value.w; fg.value.w = jfog0 * dimState.jelly; }
+        { const mi = bl && bl.mist, gk = mi && mi.mat && mi.mat.uniforms.uGlowK;   // S4R3/B-close: dim.mist scales the mist density + in-scatter gain (runtime knobs only)
+          if (mi) { if (dens0 == null) dens0 = mi.densK; mi.densK = dens0 * dimState.mist; }
+          if (gk) { if (gk0 == null) gk0 = gk.value; gk.value = gk0 * (0.5 + 0.5 * dimState.mist); } }
         // S4R3/B (full-05): behind the cabin's tinted glass the line-drawn bell sank to a faint grey-blue; the reel's is a
         // saturated electric blue, the brightest thing in the frame. In the close jellyfish shots the bell's own lines are
         // boosted and pushed to blue (runtime patch of the jellyfish material: one uniform, 1 everywhere else).
