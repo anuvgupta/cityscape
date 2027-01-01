@@ -15103,10 +15103,22 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           blds.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z, top: b.max.y });
         }
         const occ = (sp && sp.occupied) ? sp.occupied : null;
+        // detailer s4p4: the chosen roof had grown setback tiers, so the whole set (deck, tanks, dishes, figure)
+        // was buried inside them and the shot showed a black slab. Only a roof that is really open qualifies:
+        // no tier / pyramid cap, megatower or infill tower standing on it (falls back to any roof if none is).
+        const caps = [];
+        scene.traverse((o) => { if (!o.isInstancedMesh || !/^bld(Tiers|Pyramids)$/.test(o.name) || !o.parent || o.parent.name !== 'bldDecorGroup') return;
+          const e = o.instanceMatrix.array;
+          for (let i = 0; i < o.count; i++) { const k = i * 16; caps.push({ x: e[k + 12], z: e[k + 14], hw: Math.abs(e[k]) / 2 + Math.abs(e[k + 8]) / 2, hd: Math.abs(e[k + 10]) / 2 + Math.abs(e[k + 2]) / 2, top: e[k + 13] + Math.abs(e[k + 5]) / 2 }); } });
+        for (const t of ((window.__cityReelB && window.__cityReelB.towersList) || []).concat((window.__cityBlocksB && window.__cityBlocksB.infill) || [])) caps.push({ x: t.x, z: t.z, hw: t.w / 2, hd: t.d / 2, top: t.top });
+        for (const c of ((window.__cityscapeBuildings && window.__cityscapeBuildings.stats && window.__cityscapeBuildings.stats.crowns) || [])) caps.push({ x: c.x, z: c.z, hw: 0.5, hd: 0.5, top: 1e4 });   // skyline crown kits (globes, pagodas, billboards)
+        const sight = blds.concat(caps.filter((c) => c.top < 1e4).map((c) => ({ x0: c.x - c.hw, x1: c.x + c.hw, z0: c.z - c.hd, z1: c.z + c.hd, top: c.top, cap: true })));
+        const capped = (b) => caps.some((c) => c.top > b.top + 0.3 && c.x + c.hw > b.x0 + 0.2 && c.x - c.hw < b.x1 - 0.2 && c.z + c.hd > b.z0 + 0.2 && c.z - c.hd < b.z1 - 0.2);
         let best = null;
-        for (const b of blds) {
+        for (let pass = 0; pass < 2 && !best; pass++) for (const b of blds) {
           const w = b.x1 - b.x0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
           if (b.top < 26 || b.top > 75 || w < 11 || d < 11) continue;
+          if (pass === 0 && capped(b)) continue;
           const dist = Math.hypot(mono.x - cx, mono.z - cz);
           if (dist < 95 || dist > 240) continue;
           if (slum && Math.hypot(cx - slum.x, cz - slum.z) < slum.r * 1.1) continue;
@@ -15119,7 +15131,7 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           // line of sight from the edge to the monolith at mid height: count blockers
           let block = 0;
           const tx = mono.x, tz = mono.z, ty = 90;
-          for (const o of blds) {
+          for (const o of sight) {
             if (o === b) continue;
             for (let t = 0.04; t < 0.9; t += 0.03) {
               const px = ex + (tx - ex) * t, pz = ez + (tz - ez) * t, py = eyeY + (ty - eyeY) * t;
@@ -15128,10 +15140,10 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           }
           // nothing much taller right next to the roof
           let crowd = 0;
-          for (const o of blds) if (o !== b && o.top > b.top + 8 && Math.max(o.x0 - b.x1, b.x0 - o.x1, o.z0 - b.z1, b.z0 - o.z1) < 14) crowd++;
+          for (const o of sight) if (o !== b && o.top > b.top + 8 && Math.max(o.x0 - b.x1, b.x0 - o.x1, o.z0 - b.z1, b.z0 - o.z1) < 14) crowd += o.cap ? 2 : 1;
           if (occ && occ(ex + nx * 3, ez + nz * 3)) block += 2;
           const score = block * 4 + crowd * 3 + Math.abs(dist - 150) / 25 - Math.min(faceLen, 22) * 0.1;
-          if (!best || score < best.score) best = { b, ex, ez, nx, nz, faceLen, top: b.top, score, mono, depth: nx ? w : d };
+          if (!best || score < best.score) best = { b, ex, ez, nx, nz, faceLen, top: b.top, score, mono, depth: nx ? w : d, sight };
         }
         return best;
       }
@@ -15325,7 +15337,17 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         // the shot: eye ~2 units above the deck a few metres behind the parapet, looking over the
         // set toward the monolith and the canyon below it
         const eye = P(er, 3.6, ef), mono = S.mono;
-        const look = [mono.x * 0.85 + eye.x * 0.15, Y * 0.5 + 16, mono.z * 0.85 + eye.z * 0.15];
+        let look = [mono.x * 0.85 + eye.x * 0.15, Y * 0.5 + 16, mono.z * 0.85 + eye.z * 0.15];
+        {   // s4p4: megatowers now stand between most roofs and the monolith: pan to the most open bearing within +-35 deg
+          const vx = look[0] - eye.x, vz = look[2] - eye.z, L = Math.hypot(vx, vz) || 1; let bestA = 0, bestC = 1e9;
+          for (const a of [0, -0.2, 0.2, -0.4, 0.4, -0.6, 0.6]) {
+            const ca = Math.cos(a), sa = Math.sin(a), ux = (vx * ca - vz * sa) / L, uz = (vx * sa + vz * ca) / L; let c = Math.abs(a) * 3;
+            for (const da of [-0.35, 0, 0.35]) { const wx = ux * Math.cos(da) - uz * Math.sin(da), wz = ux * Math.sin(da) + uz * Math.cos(da);
+              for (let t = 5; t < 90; t += 3) { const qx = eye.x + wx * t, qz = eye.z + wz * t; if ((S.sight || []).some((o) => o !== S.b && qx > o.x0 && qx < o.x1 && qz > o.z0 && qz < o.z1 && o.top > eye.y + 8)) { c += (90 - t) / 12; break; } } }
+            if (c < bestC) { bestC = c; bestA = a; }
+          }
+          if (bestA) { const ca = Math.cos(bestA), sa = Math.sin(bestA); look = [eye.x + vx * ca - vz * sa, look[1], eye.z + vx * sa + vz * ca]; }
+        }
         const shot = { p: [+eye.x.toFixed(1), +eye.y.toFixed(1), +eye.z.toFixed(1)], t: look.map((v) => +v.toFixed(1)), fov: 64 };
         api.shot = shot;
         const life = window.__cityscapeLife;
@@ -15342,6 +15364,9 @@ float rdN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         const on = (t % 1.2) < 0.35;
         glowMat.color.setScalar(on ? 1.0 : 0.55);
         t0 = t;
+        // s4p4: megatowers / infill are placed after this module first builds: pick the roof again once they exist
+        const g = ((window.__cityReelB && window.__cityReelB.towersGen) || 0) + '/' + ((window.__cityBlocksB && window.__cityBlocksB.infill) ? window.__cityBlocksB.infill.length : -1);
+        if (g !== api._capGen && window.__cityBlocksB && window.__cityBlocksB.infill) { api._capGen = g; try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }
       });
       setTimeout(() => { try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }, 30);
       document.getElementById('generate-btn').addEventListener('click', () => setTimeout(() => { try { rebuild(); } catch (e) { console.error('rooftop overlook failed', e); } }, 30));
@@ -27656,7 +27681,7 @@ void main(){
           g.computeBoundingSphere();
           const ctr = g.boundingSphere.center.clone(); g.translate(-ctr.x, -ctr.y, -ctr.z);   // the LOD cull measures to the mesh origin
           const m = new THREE.Mesh(g, mat); m.position.copy(ctr); m.name = 's4p4RoofDetailCell'; root.add(m); meshes.push(m);
-          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(m, { cull: 230 + g.boundingSphere.radius });
+          if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(m, { cull: 170 + g.boundingSphere.radius });
           api.stats.tris += b.p.length / 9; api.stats.cells++;
         }
         cells.clear();
