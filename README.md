@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.03)
+## Current State (v1.04)
+
+Season 4 detail pass, air traffic (merged cleanly, no conflicts):
+- Depth traffic layer (new AIR-TRAFFIC DEPTH MODULE after WATER-WET, `window.__cityAirDepth` with `stats`/`root`/`rebuild`; one draw). 192 craft: 120 on free straight lanes at 6 altitudes (42-245 m), checked against about 1800 tower footprints so none fly through walls, plus 72 on long lanes over the far haze ring. Each craft is one camera-facing quad stretched along its motion: twin red tail lamps going away, white head lamps coming on (freighters amber), merging into one dash when too small. Short tapering trails, a 1-1.5 px size floor and a red blink on about 25% of craft. Fog tints them toward the mist colour (dimmed to about 30%) instead of hiding them. They only show beyond 105-160 m, so they hand over to the close craft modules. Convoy phasing makes them read as streams. Rebuilt on Generate.
+- Airship searchlight cones: a hot core near the lamp plus a wider mist-lit body. The fresnel edge still fades to zero, so they read as soft volumetric shafts.
+- Airship hulls: a cool distance rim (70-260 m) and a faint haze bounce on the belly, so envelopes read as silhouettes with panel seams at medium and far range.
+
+## Previous State (v1.03)
 
 Season 4 detail pass, water-wet (merged; the merge commit went out inside v1.02):
 - Awning drips (new WATER-WET MODULE, `window.__cityWaterWet`; `#ww0` turns it off). The facade-clutter block records each shop awning's drip lip in `window.__cityAwningLips` (1665 awnings), with 1-3 drip points each. A drop swells as a bead, falls as a short speed-blurred streak and lands with a splash ring and crown. Half the awnings have a corner dribble that breaks into drops. Tinted cool blue or warm sodium. One additive instanced draw, culled beyond about 38 m, above street level and in aerial views (40 m `__cityLOD.gate` grid).
