@@ -21915,7 +21915,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 vs += tc * smoothstep(0.25, 1.6, max(tc.r, max(tc.g, tc.b))) * (i == 3 ? 0.5 : 1.0);
               }
               c0 += vs * 0.028 * gFogK;
-              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.15 + 0.85 * smoothstep(0.08, 0.78, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
+              { float gl = max(c0.r, max(c0.g, c0.b)); float tk = min(uGlass - 1.0, 1.0); c0 *= mix(1.0, 0.15 + 0.85 * smoothstep(0.08, 0.78, gl), tk * tk * 1.3) * (1.0 - 0.45 * tk * tk * tk * tk); }   /* S4R2/B: deeper on the wettest panes (round window 0.85 -> 0.94, cabin 0.8 -> 0.83), lighter on the apartment's (0.55 -> 0.39) */   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
               c0 *= 1.0 - 0.55 * gEdge;                                                        // dark meniscus rim
               c0 += vec3(0.0035, 0.0065, 0.011) * gFogK * (0.6 + 0.8 * h12(floor(gl_FragCoord.xy * 0.5)));   // S4R2/B: condensation veil, a faint grainy bloom low on the pane
               c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
@@ -26104,7 +26104,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#76199a') }, uFogDen = { value: 0.00155 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#8a1a9c') }, uFogDen = { value: 0.00155 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -26187,7 +26187,7 @@ void main() {
           const x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 22 + rnd() * 22, d = 22 + rnd() * 22;
           if (!clear(x, z, Math.max(w, d) * 0.5)) continue;
           const h = 130 + rnd() * rnd() * 380 + (r > 500 ? 90 : 0);
-          items.push([x, z, w * 1.3, h, d * 1.3, rnd() * 0.6, rnd(), rnd() < 0.12 ? 2 : 0, 0.1 + rnd() * 0.32]);
+          items.push([x, z, w * 1.3, h, d * 1.3, rnd() * 0.6, rnd(), rnd() < 0.05 ? 2 : 0, 0.03 + rnd() * rnd() * 0.3]);
         }
         guard = 0;
         const nTow = items.length;
@@ -26255,7 +26255,7 @@ void main() {
               on = mix(on, min(1.0, lit * 1.6 + 0.12), far) * step(0.01, lit);
               float win = smoothstep(0.08, 0.16, f.x) * smoothstep(0.92, 0.84, f.x) * smoothstep(0.14, 0.22, f.y) * smoothstep(0.84, 0.74, f.y);
               win = mix(win, 0.5, far);
-              vec3 wc = mix(vec3(1.0, 0.16, 0.72), vec3(0.6, 0.22, 1.0), mh21(id * 1.3 + seed * 3.0));
+              vec3 wc = mix(vec3(1.0, 0.14, 0.7), vec3(0.8, 0.2, 1.0), mh21(id * 1.3 + seed * 3.0));
               wc = mix(wc, vec3(1.0, 0.8, 0.95), step(0.9, mh21(id + 7.7 + seed)));
               { // S4R2/B facade depth: lit rooms have a hot ceiling line and a darker sill, unlit glass mirrors the street haze
                 // (per-pane tilt, stronger at grazing angles and low on the shaft), pilaster fins every few bays, slab edges catch the glow
@@ -26286,7 +26286,7 @@ void main() {
               if (mode > 0.5 && mode < 1.5) {
                 if (vN.z > 0.5) {                                         // S4R2/B: LED media wall. Large invented characters (canvas atlas sampled per LED), running dotted lines, and a gold sparkle programme that wipes in every ~16 s (reel 2 full-03 / full-04)
                   col = vec3(0.02, 0.005, 0.03);
-                  float dp = 0.62; vec2 dg = vec2(u, v) / dp, di = floor(dg), df = fract(dg) - 0.5, dc = (di + 0.5) * dp;
+                  float dp = 0.5; vec2 dg = vec2(u, v) / dp, di = floor(dg), df = fract(dg) - 0.5, dc = (di + 0.5) * dp;
                   float dotm = mix(smoothstep(0.45, 0.18, length(df)), 0.42, smoothstep(0.4, 1.0, fwidth(dg.x)));
                   float gw = fw * 0.52, cell = gw * 1.12, top = vH - 20.0;
                   float gxc = (dc.x - (fw - gw) * 0.5) / gw, gyc = (top - dc.y) / cell;
@@ -26294,8 +26294,8 @@ void main() {
                   float gl = textureLod(tGlyph, vec2(gxc, 1.0 - gyc / 10.0), 0.0).r * inG;
                   float ph = fract(uTime / 16.0), wipe = smoothstep(0.5, 0.6, ph) * smoothstep(1.0, 0.92, ph);
                   float gold = step(dc.y / vH, wipe * 1.05 - 0.02 + 0.03 * sin(dc.x * 0.8));
-                  float run = step(0.6, mh21(vec2(di.x, 3.0))) * smoothstep(0.3, 1.0, fract(di.y * 0.035 - uTime * 0.22 + mh11(di.x) * 7.0));
-                  vec3 media = vec3(1.0, 0.62, 0.86) * gl * 1.9 * (0.92 + 0.08 * sin(uTime * 3.0 + floor(gyc))) + vec3(1.0, 0.3, 0.8) * run * 0.3 * (1.0 - gl);
+                  float run = step(0.35, mh21(vec2(di.x, 3.0))) * smoothstep(0.2, 1.0, fract(di.y * 0.028 - uTime * 0.22 + mh11(di.x) * 7.0));
+                  vec3 media = vec3(1.0, 0.55, 0.82) * gl * 2.0 * (0.92 + 0.08 * sin(uTime * 3.0 + floor(gyc))) + vec3(1.0, 0.22, 0.75) * run * 0.42 * (1.0 - gl);
                   // gold programme: dense twinkling grain, three large characters, slow bright bands rolling up
                   float tw = step(0.42, mh21(di + floor(uTime * 3.0 + mh21(di) * 5.0) * 0.31));
                   float g2x = (dc.x - fw * 0.1) / (fw * 0.8), g2y = (vH * 0.78 - dc.y) / (fw * 0.88);
@@ -26318,13 +26318,14 @@ void main() {
               }
               if (vH < 150.0 && (mode < 0.5 || (mode > 2.5 && mode < 3.5))) {             // S4R2/B: media boards on the commercial podiums (moving content, a few hues among the pink)
                 vec2 bg = vec2(u / 17.0, v / 12.0), bi = floor(bg), bf = fract(bg); float bh = mh21(bi + seed * 57.0 + fid * 1.7);
-                float bOn = step(0.58, bh) * step(0.1, bf.x) * step(bf.x, 0.9) * step(0.14, bf.y) * step(bf.y, 0.86) * step(10.0, v) * step(17.0, fw);
+                float bOn = step(0.46, bh) * step(0.1, bf.x) * step(bf.x, 0.9) * step(0.14, bf.y) * step(bf.y, 0.86) * step(10.0, v) * step(17.0, fw);
                 float hue = fract(bh * 91.0);
                 vec3 bc = hue < 0.42 ? vec3(1.0, 0.5, 0.95) : hue < 0.62 ? vec3(1.0, 0.9, 1.0) : hue < 0.76 ? vec3(0.25, 0.75, 1.0) : hue < 0.9 ? vec3(1.0, 0.5, 0.14) : vec3(1.0, 0.12, 0.3);
                 float pat = 0.55 + 0.45 * sin(bf.y * 18.0 + uTime * (0.6 + bh * 2.0) + bh * 30.0) * sin(bf.x * 7.0 - uTime * 0.4 + bh * 11.0);
                 float cut = 0.35 + 0.65 * mh21(floor(vec2(bf.x * 11.0 + uTime * (bh - 0.5) * 1.5, bf.y * 6.0)) + floor(uTime * 0.5 + bh * 7.0) * 0.37 + bi);
                 col = mix(col, bc * (0.45 + 0.8 * pat) * cut * 1.9, bOn);
               }
+              col += vec3(0.3, 0.05, 0.34) * exp(-v / 22.0) * step(vH, 150.0);   // S4R2/B: street glow climbs the podium walls
               // roof rim light + shopfront glow at street level
               col += mix(vec3(1.0, 0.3, 0.85), vec3(0.9, 0.75, 1.0), seed) * smoothstep(1.6, 0.6, vH - v) * max(step(0.45, fract(seed * 7.3)) * step(mode, 2.5), step(vH, 150.0) * step(0.3, fract(seed * 3.7))) * 0.9;
               float shop = smoothstep(16.0, 4.0, v) * (0.35 + 0.65 * mh21(vec2(floor(u / 7.0), seed * 40.0)));
@@ -26423,12 +26424,12 @@ void main() {
             win = mix(win, 0.45, far);
             vec3 wc = mix(vec3(1.0, 0.07, 0.5), vec3(0.95, 0.18, 0.9), mh21(id + 4.4)) * (0.45 + 0.55 * mh21(id * 1.7 + 0.3));
             float core = smoothstep(0.55, 0.0, length((f - vec2(0.5, 0.58)) * vec2(1.0, 1.5)));
-            vec3 col = vec3(0.012, 0.004, 0.022) + (wc * (0.55 + 0.9 * core) + vec3(1.0, 0.5, 0.8) * core * core * 0.25) * on * win * 0.8;
+            vec3 col = vec3(0.012, 0.004, 0.022) + (wc * (0.55 + 0.9 * core) + vec3(1.0, 0.5, 0.8) * core * core * 0.25) * on * win * 1.05;
             float ndv = abs(dot(n, V)), gt = mh21(id * 0.7 + 5.0), up = exp(-vL.y / 150.0);
             col += vec3(0.36, 0.07, 0.55) * (pow(1.0 - ndv, 2.5) * (0.48 + 0.2 * gt) + 0.03 * gt) * (1.0 - on) * (0.3 + 0.7 * up) * mix(win, 0.8, far);
             col *= 1.0 - 0.8 * rib;
-            col += vec3(0.3, 0.06, 0.45) * step(0.12, rb) * step(rb, 0.17) * 0.12 * (1.0 - far) * (0.3 + 0.7 * up);
-            col += vec3(0.06, 0.012, 0.1) * smoothstep(0.86, 0.9, f.y) * (1.0 - far) * (0.35 + up);
+            col += vec3(0.3, 0.06, 0.45) * step(0.12, rb) * step(rb, 0.17) * 0.05 * (1.0 - far) * (0.3 + 0.7 * up);
+            col += vec3(0.06, 0.012, 0.1) * smoothstep(0.86, 0.9, f.y) * (1.0 - far) * (0.35 + up) * 0.4;
             { float bl = step(0.9, mh11(id.y * 1.31 + 7.0)) * step(0.45, mh21(vec2(floor(id.x / 9.0), id.y)));   // detailer p3: lit balcony soffit strips
               col += vec3(1.0, 0.3, 0.6) * bl * mix(smoothstep(0.8, 0.86, f.y) * smoothstep(0.98, 0.92, f.y), 0.12, far) * 0.9; }
             ${END}
@@ -26458,20 +26459,22 @@ void main() {
             } else if (y > -32.5) {
               if (rad > 15.5) {                                           // disc rims
                 float e1 = smoothstep(0.7, 0.2, min(abs(y + 26.0), abs(y + 32.0))), e2 = smoothstep(0.6, 0.2, min(abs(y + 12.0), abs(y + 16.0)));
-                col = vec3(0.2, 0.05, 0.18) + warm * (0.4 + (e1 + e2) * 1.5);
+                float up1 = smoothstep(0.6, 0.15, min(abs(y + 26.0), abs(y + 12.0))), dn1 = smoothstep(0.6, 0.15, min(abs(y + 32.0), abs(y + 16.0)));   // S4R2/B: dark fascia outlined by neon tubes (pink-white on the top edge, orange-gold below), as in reel 2 full-03
+                col = vec3(0.05, 0.012, 0.06) + warm * 0.1 + vec3(1.0, 0.6, 0.9) * up1 * 2.2 + warm * dn1 * 2.6;
               } else {                                                    // glazed tiers
                 float ln = smoothstep(0.55, 0.8, fract(y / 1.9));
                 float px = step(0.3, fract(ang * 9.0 / 6.2832 * 4.0));
-                col = mix(pink, vec3(1.0, 0.62, 0.8), mh11(floor(y / 1.9))) * (0.12 + 0.88 * ln * ln) * (0.9 + 0.1 * px) * 0.6;
+                float upl = smoothstep(-26.0, -16.0, y) * step(y, -15.9) + smoothstep(-12.0, -2.0, y) * step(-12.1, y);   // uplight from the disc below / the cap above washes the drum
+                col = vec3(0.03, 0.008, 0.045) + mix(pink, vec3(1.0, 0.62, 0.8), mh11(floor(y / 1.9))) * ln * ln * 0.16 * (0.9 + 0.1 * px) + warm * (0.1 + 0.5 * (1.0 - upl) * (1.0 - upl)) * 0.55;
               }
             } else {                                                      // shaft: pin-stripe lights + sparse windows
-              float a = ang / 6.2832 * 28.0, fa = abs(fract(a) - 0.5);
+              float a = ang / 6.2832 * 14.0, fa = abs(fract(a) - 0.5);
               float w = fwidth(a);
               float stripe = mix(1.0 - smoothstep(0.05, 0.07 + w, fa), 0.12, smoothstep(0.4, 1.0, w));
               vec2 id = vec2(floor(a * 2.0), floor(vL.y / 3.6));
               float f2 = fract(vL.y / 3.6);
-              col += vec3(0.95, 0.75, 1.0) * stripe * 0.3 * smoothstep(-110.0, -32.0, y) + pink * 0.16 * (0.6 + 0.4 * step(0.5, fract(vL.y / 3.6))) * smoothstep(-120.0, -34.0, y);
-              col += pink * step(0.9, mh21(id)) * step(0.3, f2) * step(f2, 0.7) * 0.5;
+              col += vec3(1.0, 0.45, 0.9) * stripe * 0.75 * smoothstep(-110.0, -32.0, y) + pink * 0.16 * (0.6 + 0.4 * step(0.5, fract(vL.y / 3.6))) * smoothstep(-120.0, -34.0, y);
+              col += pink * step(0.93, mh21(id)) * step(0.35, f2) * step(f2, 0.65) * 0.35;
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
@@ -26548,12 +26551,12 @@ void main() {
             float rake = 2.7;
             if (vId < 0.5) {
               if (n.y > 0.5) {                                            // mosaic tiles under the red key
-                vec2 t = vL.xz / 0.085, ti = floor(t), tf = fract(t);
+                vec2 t = vL.xz / 0.055, ti = floor(t), tf = fract(t);   // S4R2/B: 5.5 cm mosaic (was 8.5)
                 float aa = max(fwidth(t.x), fwidth(t.y));
                 float gr = smoothstep(0.0, 0.1, tf.x) * smoothstep(1.0, 0.9, tf.x) * smoothstep(0.0, 0.1, tf.y) * smoothstep(1.0, 0.9, tf.y);
                 gr = mix(gr, 0.8, smoothstep(0.35, 1.0, aa));
                 float th = mh21(ti), th2 = mh21(ti + 3.1);
-                float key = 1.0 / (1.0 + dWall * dWall * 0.07);
+                float key = 1.0 / (1.0 + dWall * dWall * 0.035);
                 float mz = abs(fract(vL.z / 1.6 + 0.5) - 0.5) * 1.6;      // mullion shadows raked across the tiles
                 float sh = 1.0 - 0.6 * smoothstep(0.1 + dWall * 0.05, 0.02, mz) * smoothstep(7.0, 0.3, dWall);
                 sh *= 1.0 - 0.45 * smoothstep(0.5, 0.0, abs(dWall - 1.9)) ;
@@ -26571,8 +26574,8 @@ void main() {
                   float cst = smoothstep(0.34 + fp.x * 0.1, 0.12, abs(fp.y - 0.02 - fp.x * 0.05)) * smoothstep(-0.15, 0.25, fp.x) * smoothstep(3.4, 0.4, fp.x);
                   col *= ao * (1.0 - 0.62 * cst); }
                 { float wet = smoothstep(0.36, 0.62, mn21(vL.xz * 0.55 + 3.0) * 0.65 + mn21(vL.xz * 2.3) * 0.35);   // S4R2/B: irregular wet, shadowed patches + dead tiles
-                  col *= mix(1.0, 0.22, wet) * (1.0 - 0.75 * step(0.93, th2)); col += vec3(1.0, 0.05, 0.12) * spec * key * wet * 0.9; cityR *= 1.0 + 2.5 * wet; }
-                col += vec3(0.6, 0.08, 0.9) * cityR * gr * 0.22 + vec3(0.012, 0.0, 0.006);
+                  col *= mix(1.0, 0.22, wet) * (1.0 - 0.75 * step(0.93, th2)); col += vec3(1.0, 0.05, 0.12) * spec * key * wet * 0.9; cityR *= 1.0 + 0.8 * wet; }
+                col += vec3(0.6, 0.08, 0.9) * cityR * gr * 0.1 + vec3(0.012, 0.0, 0.006);
               } else { col = vec3(0.02, 0.003, 0.012) + vec3(0.2, 0.03, 0.22) * max(-n.z, 0.0); }
             } else if (vId < 1.5) {
               if (n.x > 0.5) {                                            // backlit frosted wall panels + thin dark frame
@@ -26884,15 +26887,19 @@ void main() {
             float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
             void main(){ vec2 p = vL.xz + vW.y * 3.0; vec3 tc = vW - cameraPosition; float d = length(tc);
               float n = nn(p * 0.0035 + uTime * vec2(0.012, 0.005)) * 0.55 + nn(p * 0.011 - uTime * vec2(0.016, 0.007)) * 0.3 + nn(p * 0.034 + uTime * vec2(0.02, -0.015)) * 0.15;
-              float a = smoothstep(0.38, 0.78, n) * smoothstep(1500.0, 500.0, length(vL.xz)) * smoothstep(40.0, 160.0, d) * smoothstep(0.02, 0.2, abs(tc.y) / d);
-              gl_FragColor = vec4(uFogCol * vec3(1.7, 1.25, 1.6) * a * 0.8, 1.0);
+              float fadeV = smoothstep(40.0, 160.0, d) * smoothstep(0.02, 0.2, abs(tc.y) / d);
+              float a = smoothstep(0.38, 0.78, n) * smoothstep(1500.0, 500.0, length(vL.xz)) * fadeV;
+              // light domes over the brightest plazas (the commercial canyon right of the crown, the hero tower's forecourt)
+              vec2 q1 = vL.xz - vec2(60.0, -300.0), q2 = vL.xz - vec2(-210.0, -190.0);
+              float dome = (exp(-dot(q1, q1) / 26000.0) + 0.3 * exp(-dot(q2, q2) / 12000.0)) * (0.5 + 0.5 * n) * fadeV;
+              gl_FragColor = vec4(uFogCol * vec3(1.7, 1.25, 1.6) * a * 0.8 + vec3(1.0, 0.42, 0.85) * dome * 0.55, 1.0);
               #include <colorspace_fragment>
             }` });
         for (const y of [GY + 34, GY + 92]) { const h = keep(new THREE.Mesh(hg, hm), 'mdHaze'); h.position.y = y; h.renderOrder = 4; }
       }
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#76199a', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#8a1a9c', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -26951,9 +26958,9 @@ void main() {
       // ── 10. Cameras (world coordinates; 9:16 framing first) + handheld drift ──
       const hero = LAND.hero;
       api.cams = {
-        floorRise:    { from: { pos: O([-1.3, FY + 0.17, 2.2]), look: O([-2.2, FY, 0.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5 },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
-        overShoulder: { from: { pos: O([-1.7, FY + 1.6, -3.0]), look: O([-124.8, FY - 12, -160.6]), fov: 60 }, pos: O([-1.7, FY + 1.66, -3.6]), look: O([-227, FY - 85, -245]), fov: 62, dur: 7 },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
-        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-26.6, FY + 4.0, -57]), fov: 70, dur: 8 },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
+        floorRise:    { from: { pos: O([-2.5, FY + 0.2, 1.7]), look: O([-7.6, FY - 0.55, -1.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5, drift: { pos: [0.01, 0.006, -0.05], look: [-0.7, 0.12, 0] } },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
+        overShoulder: { from: { pos: O([-1.7, FY + 1.6, -3.0]), look: O([-124.8, FY - 12, -160.6]), fov: 60 }, pos: O([-1.7, FY + 1.66, -3.6]), look: O([-227, FY - 85, -245]), fov: 62, dur: 7, drift: { pos: [0.02, 0.004, -0.02], look: [-2.9, -1.0, 2.7] } },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
+        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-26.6, FY + 4.0, -57]), fov: 70, dur: 8, drift: { pos: [0.0, 0.004, -0.045], look: [-0.8, 0.1, 0] } },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
@@ -26969,7 +26976,8 @@ void main() {
         const c = api.cams[name]; if (!c) return null;
         const tt = Math.max(0, (t || 0) / c.dur); let u = Math.min(1, tt); u = u * u * (3 - 2 * u); u = u * 0.88 + 0.12 * Math.min(tt, 3);   // S4R2/B: the move never stalls: a slow creep runs under the ease and continues past dur
         const f = c.from || c, mixv = (a, b) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-        const h = api.handheld(mixv(f.pos, c.pos), mixv(f.look, c.look), t || 0, amp);
+        const dk = (t || 0) - c.dur, dr = c.drift, addv = (v, d) => (dr ? [v[0] + d[0] * dk, v[1] + d[1] * dk, v[2] + d[2] * dk] : v);   // S4R2/B: a steady drift (m/s) rides on top of the eased move; pose(dur) is still exactly c.pos / c.look
+        const h = api.handheld(addv(mixv(f.pos, c.pos), dr && dr.pos), addv(mixv(f.look, c.look), dr && dr.look), t || 0, amp);
         h.fov = f.fov + (c.fov - f.fov) * u;
         return h;
       };
@@ -27533,7 +27541,7 @@ void main(){
           b.box([0.03, -0.585, -2.1], [0.9, 0.05, 0.001], [0, 0, Math.PI], { uv: UV_LED, em: 0.4 });
         } },
         // reel full-06 / 07: a high apartment window. Deep jambs, glossy sill, one mullion, a mug and books on the sill.
-        apartment: { key: [0.07, 0.24, 0.36], pane: 0.55, build(b) {
+        apartment: { key: [0.12, 0.36, 0.56], pane: 0.55, build(b) {   // S4R2/B: key x1.6, the frame and sill read as a lit interior edge (reel full-06), not a black mask
           const z = -1.3, xi = nx(0.95, z);   // S3R4/B: the opening fills ~90% of the frame width (full-06), was 0.84
           b.box([-xi - 0.2, 0, z + 0.14], [0.4, 3, 0.34], null, { col: DARK, gloss: 0.35, anc: -1 });
           b.box([xi + 0.2, 0, z + 0.14], [0.4, 3, 0.34], null, { col: DARK, gloss: 0.35, anc: 1 });
