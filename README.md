@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.94)
+## Current State (v0.95)
+
+Model detail pass, rooftops and skybridges (S4P4, `window.__cityRoofDetail`):
+- The 98 skybridges (block and reel) now have Warren truss diagonals and posts, chords, roof ribs and rails, a service duct, cross beams, a cable tray, hatches, portal collars and small marker lamps. Reel bridges use the window-strip shader, and its panes are now finer with a vertical falloff.
+- The 21 megatower roofs get parapet handrails, a penthouse door with a lamp and canopy, a ladder, risers, ducts and fan cowls, a dish, a guyed mast with a blinking tip, 5 water tanks on legs and crimson parapet dashes. 3 roofs get braced octagonal helipads with red/cyan perimeter lights.
+- 12 cylinder crowns get lathe caps with hatch ribs, plus a mast on the ring-lit shafts. The crown ring lights are now two thin blue bands.
+- Rooftop overlook: `pickRoof` now skips roofs with setback tiers, caps, crown kits, megatowers or infill towers, and pans up to the most open bearing, so the tank, dish and mast set is visible again.
+
+## Previous State (v0.94)
 
 Market-props detail pass on the terrace market (one branch merged, no conflicts, no console errors, magenta balcony scene enters/exits, seeded stall layout and crowd unchanged - own RNG).
 - Hero stalls: shelf boards with jars/boxes/bottles, basket step with fruit, price tags, hanging dial scale, enamel pendant lamps, till, queue mat, taped cartons, flyers
