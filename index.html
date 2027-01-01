@@ -17292,6 +17292,152 @@ void main(){
       return api;
     })();
     // ========== END S2-R3/B REEL MODULE ==========
+    // ========== BEGIN WATER-WET MODULE (model detailer season 4 pass 3: water-wet) ==========
+    // Rain water running off the street: every striped shop awning (S4P2 facade clutter publishes its
+    // drip lip in window.__cityAwningLips) sheds drops off its valance: a swelling bead on the lip, the
+    // drop falling as a short lit streak, a splash ring + crown where it lands. One additive instanced
+    // draw, analytic in the vertex shader; it collapses to nothing beyond ~38 m or above street level
+    // and is gated by a coarse grid so far / aerial views pay nothing.   '#ww0' in the URL skips it.
+    // API: window.__cityWaterWet = { stats, rebuild() }
+    window.__cityWaterWet = (() => {
+      const api = { stats: {} };
+      if (/ww0/.test(location.hash || '')) return api;
+      const root = new THREE.Group(); root.name = 'waterWet'; scene.add(root);
+      const uT = { value: 0 }, uPx = { value: 0.001 }, uRainK = { value: 1 };
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const mat = new THREE.ShaderMaterial({
+        uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT, uPx, uRainK }),
+        fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+attribute vec4 aD;   // drop point xyz (on the lip), kind (0 falling drop, 1 splash ring, 2 bead on the lip, 3 splash crown)
+attribute vec4 aE;   // period s, phase, warm (0..1), brightness
+uniform float uTime; uniform float uPx; uniform float uRainK;
+varying vec2 vUv; varying vec3 vCol; varying float vKind; varying float vPh;
+#include <fog_pars_vertex>
+void main(){
+  vUv = uv; vKind = aD.w;
+  float t = uTime / aE.x + aE.y, ph = fract(t);
+  // each cycle: 0..0.62 the bead swells on the lip, 0.62..fall the drop falls (gravity), then the splash
+  float H = aD.y - 0.06, tf = sqrt(2.0 * H / 9.8) / aE.x, f0 = 0.62, f1 = f0 + tf;
+  vec3 c = aD.xyz; vec4 mvPosition; float a = 0.0;
+  float dC = length(cameraPosition - c);
+  float near = (1.0 - smoothstep(24.0, 38.0, dC)) * (1.0 - smoothstep(14.0, 30.0, cameraPosition.y));
+  vec3 lc = mix(vec3(0.30, 0.52, 0.95), vec3(1.0, 0.62, 0.32), aE.z) * aE.w;
+  vec3 V = normalize(cameraPosition - c);
+  vec3 sd = normalize(cross(vec3(0.0, 1.0, 0.0), V) + 1e-5);
+  float pxw = dC * uPx;
+  if (aD.w < 0.5) {                                   // falling drop: a short streak stretched by its speed
+    float u = clamp((ph - f0) / max(tf, 1e-3), 0.0, 1.0);
+    float live = step(f0, ph) * step(ph, f1);
+    float y = aD.y - 0.5 * 9.8 * pow(u * tf * aE.x, 2.0);
+    float sp = 9.8 * u * tf * aE.x;                   // speed m/s
+    float L = 0.04 + sp * 0.03;                       // motion blur length (1/40 s shutter)
+    float w = max(0.008, pxw * 1.1);
+    vec3 wp = vec3(c.x, y, c.z) + sd * (uv.x - 0.5) * w + vec3(0.0, uv.y * L, 0.0);
+    a = live * min(1.0, 0.016 / w * 1.6) * 2.2;
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else if (aD.w < 1.5) {                            // splash ring on the pavement
+    float u = clamp((ph - f1) / 0.3, 0.0, 1.0);
+    float live = step(f1, ph) * step(ph, f1 + 0.3);
+    float r = 0.02 + u * 0.16;
+    vec3 wp = vec3(c.x, 0.13, c.z) + vec3((uv.x - 0.5) * 2.0 * r, 0.0, (uv.y - 0.5) * 2.0 * r);
+    a = live * (1.0 - u) * 0.7;
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else if (aD.w < 2.5) {                            // bead swelling on the lip, lets go at f0
+    float u = ph < f0 ? ph / f0 : 0.0;
+    float r = max(0.004 + 0.011 * u, pxw * 0.8);
+    vec3 wp = c + vec3(0.0, -0.01 - 0.012 * u, 0.0) + sd * (uv.x - 0.5) * 2.0 * r + vec3(0.0, (uv.y - 0.5) * 2.0 * r * 1.2, 0.0);
+    a = (0.25 + 0.75 * u * u) * min(1.0, 0.013 / r) * 0.9;
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else if (aD.w > 3.5) {                            // steady dribble off the awning corner: a thin broken stream to the ground
+    float w = max(0.01, pxw * 1.2);
+    vec3 wp = vec3(c.x, 0.13 + (aD.y - 0.13) * uv.y, c.z) + sd * (uv.x - 0.5) * w;
+    a = min(1.0, 0.016 / w * 1.6) * 1.3;
+    vPh = (aD.y - 0.13) * uv.y;                       // height along the stream for the fragment breakup
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else {                                            // splash crown: a few droplets thrown up
+    float u = clamp((ph - f1) / 0.16, 0.0, 1.0);
+    float live = step(f1, ph) * step(ph, f1 + 0.16);
+    float w = max(0.1, pxw * 2.0);
+    vec3 wp = vec3(c.x, 0.13, c.z) + sd * (uv.x - 0.5) * w * (0.5 + u) + vec3(0.0, uv.y * (0.035 + 0.05 * sin(u * 3.1416)), 0.0);
+    a = live * (1.0 - u) * 0.8;
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  }
+  vCol = lc * a * near * uRainK; if (aD.w < 3.5) vPh = ph;
+  gl_Position = projectionMatrix * mvPosition;
+  if (near <= 0.0 || a <= 0.0 || uRainK <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec2 vUv; varying vec3 vCol; varying float vKind; varying float vPh;
+#include <fog_pars_fragment>
+void main(){
+  float a;
+  if (vKind < 0.5) a = (1.0 - abs(vUv.x - 0.5) * 2.0) * smoothstep(0.0, 0.25, vUv.y) * (1.0 - 0.6 * vUv.y);   // brightest at the leading (lower) end, fading up the blur
+  else if (vKind < 1.5) { float r = length(vUv - 0.5) * 2.0; a = smoothstep(0.6, 0.85, r) * (1.0 - smoothstep(0.88, 1.0, r)); }
+  else if (vKind < 2.5) { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 4.0) * step(d, 1.0) + 0.6 * exp(-dot(q - vec2(-0.3, 0.35), q - vec2(-0.3, 0.35)) * 30.0); }
+  else if (vKind > 3.5) { float y = vPh * 7.0 - uTime * 9.0; float br = smoothstep(0.25, 0.75, fract(sin(floor(y) * 91.7) * 437.5)) * (0.5 + 0.5 * sin(fract(y) * 3.1416));
+    a = (1.0 - abs(vUv.x - 0.5) * 2.0) * mix(br, 1.0, smoothstep(0.55, 1.0, vUv.y)) * smoothstep(0.0, 0.08, vUv.y); }
+  else { float x = vUv.x * 5.0; float fx = fract(x) - 0.5; a = smoothstep(0.35, 0.0, abs(fx)) * smoothstep(1.0, 0.6, vUv.y) * step(0.3, fract(sin(floor(x) * 17.3) * 431.7)); }
+  vec3 c = vCol * a;
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  c *= exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #endif
+#endif
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+}`,
+      });
+      let mesh = null, lastN = -1, grid = null;
+      const GC = 40, gk = (x, z) => Math.floor(x / GC) + ',' + Math.floor(z / GC);
+      function build() {
+        const L = window.__cityAwningLips; if (!L || !L.length) return;
+        if (mesh) { root.remove(mesh); mesh.geometry.dispose(); if (window.__cityLOD && window.__cityLOD.ungate) window.__cityLOD.ungate(mesh); mesh = null; }
+        const pts = []; grid = new Set();
+        L.forEach((l, li) => {
+          const nd = 1 + Math.floor(hh(l[0], l[2], 1) * 2.99);   // 1..3 drip points per awning
+          for (let j = 0; j < nd; j++) {
+            const u = (hh(li, j, 2) - 0.5) * l[5];
+            const x = l[0] + l[3] * u, z = l[2] + l[4] * u;
+            const per = 0.55 + 1.3 * hh(li, j, 3), phs = hh(li, j, 4), warm = hh(li, j, 5) < 0.45 ? 0.8 : 0.0, br = 0.5 + 0.5 * hh(li, j, 6);
+            for (let k = 0; k < 4; k++) pts.push(x, l[1], z, k, per, phs, warm, br);
+          }
+          if (hh(li, 9, 7) < 0.5) { const e = hh(li, 9, 8) < 0.5 ? -0.5 : 0.5;   // half the awnings run a steady dribble off one corner
+            pts.push(l[0] + l[3] * e * l[5], l[1], l[2] + l[4] * e * l[5], 4, 1, 0, hh(li, 9, 9) < 0.45 ? 0.8 : 0.0, 0.7); }
+          grid.add(gk(l[0], l[2]));
+        });
+        const n = pts.length / 8, aD = new Float32Array(n * 4), aE = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) { aD[i * 4 + k] = pts[i * 8 + k]; aE[i * 4 + k] = pts[i * 8 + 4 + k]; } }
+        const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
+        g.setIndex(q.index); g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
+        g.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 4)); g.setAttribute('aE', new THREE.InstancedBufferAttribute(aE, 4));
+        g.instanceCount = n;
+        mesh = new THREE.Mesh(g, mat); mesh.name = 'wwAwningDrips'; mesh.frustumCulled = false; mesh.renderOrder = 7; mesh.userData.lodSkip = true;
+        root.add(mesh);
+        if (window.__cityLOD && window.__cityLOD.gate) window.__cityLOD.gate(mesh, (fr, cp) => {
+          if (uRainK.value <= 0 || cp.y > 30) return false;
+          const cx = Math.floor(cp.x / GC), cz = Math.floor(cp.z / GC);
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (grid.has((cx + a) + ',' + (cz + b))) return true;
+          return false;
+        });
+        lastN = L.length; api.stats = { awnings: L.length, instances: n };
+      }
+      api.rebuild = () => { lastN = -1; };
+      let lastTry = -10;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t;
+        const sz = renderer.getSize(window.__citySz2 || (window.__citySz2 = new THREE.Vector2()));
+        uPx.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(1, sz.y);
+        const L = window.__cityAwningLips;
+        if (L && L.length !== lastN && t - lastTry > 2) { lastTry = t; try { build(); } catch (e) { console.warn('[waterWet] build', e); lastN = L.length; } }
+        const pr = window.__cityProd, rv = pr && pr.state && typeof pr.state.rain === 'number' ? pr.state.rain : 0.5;
+        uRainK.value = Math.min(1.6, rv / 0.5);
+      });
+      return api;
+    })();
+    // ========== END WATER-WET MODULE ==========
     // ========== BEGIN FACADE-RELIEF MODULE (model detailer pass 1: facades) ==========
     // Real geometry on top of the painted facades, so slabs stop reading as flat boxes at close and
     // mid range: tower mechanical-floor ledges (on the same floors the tower shader paints its
@@ -17485,7 +17631,7 @@ void main(){
         const camPts = (window.__cityShots || []).filter((v) => !(v && v.s3)).map((v) => v.pos).filter(Boolean);
         const camIn = (x, z, w, d, H) => camPts.some((c) => Math.abs(c[0] - x) < w / 2 + 1.5 && Math.abs(c[2] - z) < d / 2 + 1.5 && c[1] < H + 3);
         const env = window.__cityscapeEnv, slum = env && env.slum;
-        const fcSites = [];
+        const fcSites = []; window.__cityAwningLips = [];   // water-wet: reset per build
         for (const o of cityGroup.children) {
           if (!o.isMesh || !o.visible || o.material !== BUILDING_MATERIAL || !o.geometry || !o.geometry.parameters || o.userData.r2SlumHidden || o.userData.facType === undefined) continue;
           const p = o.geometry.parameters; if (p.width === undefined) continue;
@@ -17669,6 +17815,8 @@ void main(){
                   pl(uc, y0 - dy, 0.02 + cx, sw - 0.24, 0.03, dep, fab, 7, 0, th);
                   pl(uc, y0 - 2 * dy - 0.09, 0.02 + 2 * cx, sw - 0.24, 0.2, 0.02, fab, 7);
                   if (a3 < 0.5) for (const e of [-1, 1]) pl(uc + e * (sw / 2 - 0.16), y0 - dy - 0.03, 0.02 + cx, 0.025, 0.025, dep, FCc.iron, 0, 0, th);   // frame arms
+                  { const uu = uc - fw / 2, oo = half + 0.04 + 2 * cx, ly = y0 - 2 * dy - 0.2;   // detailer s4 water-wet: the awning's drip lip for WATER-WET drips
+                    (window.__cityAwningLips = window.__cityAwningLips || []).push(xf ? [x + sgn * oo, ly, z - sgn * uu, 0, 1, sw - 0.3, sgn, 0] : [x + sgn * uu, ly, z + sgn * oo, 1, 0, sw - 0.3, 0, sgn]); }
                   fst.awnings++;
                 } else if (a1 > 0.8) { const lc = a2 < 0.72 ? FCc.warm : a2 < 0.9 ? FCc.cool : FCc.white;
                   pl(uc + (a3 - 0.5) * 0.6, 2.52, 0.13, 0.34, 0.05, 0.26, FCc.hood, 0, 0, 0.25);
@@ -18348,7 +18496,7 @@ void main(){
       });
       const carLightGeo = (() => {
         const g = new THREE.BufferGeometry(), pos = [], uv = [], part = [], idx = [];
-        for (let k = 0; k < 7; k++) {   // 0,1 head lamps; 2,3 tail lamps; 4 headlight pool on the road; 5 red tail glow on the road; 6 head-lamp beam in the rain (detailer s4p1)
+        for (let k = 0; k < 8; k++) {   // 0,1 head lamps; 2,3 tail lamps; 4 headlight pool on the road; 5 red tail glow on the road; 6 head-lamp beam in the rain (detailer s4p1); 7 tyre spray (detailer s4 water-wet)
           const b = k * 4;
           for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { pos.push(0, 0, 0); uv.push(x, y); part.push(k); }
           idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -18375,7 +18523,14 @@ void main(){
   vPart = aPart; vUv = uv;
   float pxw = dist * uPx;
   vec4 mvPosition;
-  if (aPart > 5.5) {                                  // detailer s4p1: the head-lamp beam lighting the rain ahead (axis billboard, soft, near only)
+  if (aPart > 6.5) {                                  // detailer s4 water-wet: tyre spray kicked up behind the car, lit red by its own tail lamps
+    vec3 o = p - dir * (hLen + 1.1) + vec3(0.0, 0.42, 0.0);
+    vec3 up = vec3(0.0, 1.0, 0.0), sp = normalize(cross(up, V) + 1e-5);
+    float sw = hZ * 2.0 + 1.6 + 0.9 * abs(dot(sp, sd));   // wider seen from the side (the plume trails along the road)
+    vec3 wp = o + sp * (uv.x - 0.5) * sw + up * (uv.y - 0.32) * 1.35;
+    vCol = mix(vec3(0.55, 0.62, 0.8), vec3(1.0, 0.1, 0.1), 0.55 + 0.35 * smoothstep(-0.2, 0.8, -facing)) * 0.22 * fade * smoothstep(2.5, 7.0, dist) * (1.0 - smoothstep(50.0, 95.0, dist));
+    mvPosition = viewMatrix * vec4(wp, 1.0);
+  } else if (aPart > 5.5) {                           // detailer s4p1: the head-lamp beam lighting the rain ahead (axis billboard, soft, near only)
     vec3 o = p + dir * hLen + vec3(0.0, hY, 0.0);
     vec3 sp = cross(dir, V); float sl = length(sp); sp /= max(sl, 1e-3);
     vec3 wp = o + dir * uv.x * 10.0 + sp * (uv.y - 0.5) * mix(1.3, 4.2, uv.x);
@@ -18409,11 +18564,15 @@ void main(){
   #include <fog_vertex>
 }`,
         fragmentShader: `
-varying vec2 vUv; varying float vPart; varying vec3 vCol;
+uniform float uTime; varying vec2 vUv; varying float vPart; varying vec3 vCol;
 #include <fog_pars_fragment>
 void main(){
   float a;
-  if (vPart > 5.5) { float q = (vUv.y - 0.5) * 2.0; float w = 1.0 - q * q; a = (1.0 - vUv.x) * (1.0 - vUv.x) * smoothstep(0.0, 0.04, vUv.x) * w * w * w; }
+  if (vPart > 6.5) { vec2 q = (vUv - vec2(0.5, 0.32)) * vec2(2.0, 1.7);                 // tyre spray: two churning plumes merging, drifting back
+    float n = fract(sin(dot(floor(vUv * vec2(9.0, 5.0) + vec2(uTime * 6.0, -uTime * 2.0)), vec2(12.9898, 78.233))) * 43758.5453);
+    float m = sin(vUv.x * 11.0 + uTime * 9.0) * sin(vUv.y * 7.0 - uTime * 5.0) * 0.5 + 0.5;
+    a = exp(-dot(q, q) * 2.2) * (0.55 + 0.3 * m + 0.15 * n) * smoothstep(0.0, 0.12, vUv.y); }
+  else if (vPart > 5.5) { float q = (vUv.y - 0.5) * 2.0; float w = 1.0 - q * q; a = (1.0 - vUv.x) * (1.0 - vUv.x) * smoothstep(0.0, 0.04, vUv.x) * w * w * w; }
   else if (vPart > 3.5) { float q = (vUv.y - 0.5) * 2.0; a = (1.0 - vUv.x) * smoothstep(0.0, 0.15, vUv.x) * (1.0 - q * q); a *= a; }
   else { vec2 q = vUv * 2.0 - 1.0; float d = dot(q, q); a = exp(-d * 9.0) + 0.2 * exp(-d * 2.5); }
   vec3 c = vCol * a;
@@ -19240,7 +19399,14 @@ vec3 r6Skyline(vec3 W, vec3 R, float rough) {
             patchMat(m, '+r6w', (fs) => fs.replace('gl_FragColor = vec4(col, 1.0);', `{
               // s2-r6/B: the city in the canal: mirrored lamps / signs / holograms + the skyline band
               float r6b = 0.35 + 0.65 * smoothstep(0.2, 0.7, env_noise(vec2(dot(vWorld.xz, pd) * 1.7, dot(vWorld.xz, vd) * 0.22 - t * 0.7)));
-              col += r6Refl(vWorld, n.xz * 9.0, 0.12, r6b) * (0.55 + 0.45 * fres) * 3.2;
+              // detailer s4 water-wet: rain rings dent the mirror too (the streaks break into ring-edged fragments) and the
+              // mirrored sources are highlight-compressed, so one bright screen no longer paints a blown cyan slab down the canal
+              vec2 rg6 = vWorld.xz * 2.1; vec2 ri6 = floor(rg6), rf6 = fract(rg6) - 0.5;
+              float rh6 = fract(sin(dot(ri6, vec2(41.7, 289.3))) * 43758.5453), rp6 = fract(t * 1.1 + rh6);
+              vec2 rd6 = rf6 - (vec2(fract(rh6 * 5.1), fract(rh6 * 9.7)) - 0.5) * 0.5; float rl6 = length(rd6);
+              vec2 rn6 = rd6 / max(rl6, 1e-3) * smoothstep(0.06, 0.0, abs(rl6 - rp6 * 0.42)) * (1.0 - rp6) * near;
+              vec3 r6c = r6Refl(vWorld, n.xz * 9.0 + rn6 * 6.0, 0.12, r6b * (1.0 - 0.45 * length(rn6))) * (0.55 + 0.45 * fres) * 2.4;
+              col += r6c / (1.0 + dot(r6c, vec3(0.3, 0.5, 0.2)) * 2.6);
               col += r6Skyline(vWorld, R, 0.35) * (0.35 + 0.65 * fres) * 1.6;
               // rain rings: expanding circles in a jittered cell grid
               vec2 rg = vWorld.xz * 1.3; vec2 ri = floor(rg), rf = fract(rg) - 0.5;
@@ -22321,13 +22487,16 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               p.x += 0.5 * step(0.5, fract(floor(p.y) * 0.5));                           // brick offset: no visible grid
               vec2 id = floor(p), f = fract(p) - 0.5;
               float hR = h12(id + float(L) * 17.0);
-              float pres = step(L == 0 ? 0.24 : L == 1 ? 0.4 : L == 2 ? 0.66 : 0.93, hR)   /* S4R2/B: more fine beads, fewer fat lenses (full-10/11 is all specks and runs) */ * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
+              // detailer s4 water-wet (full-11): fine beads gather in vertical runs (columns of beads left by old trickles), the
+              // medium / fat lenses are rarer and smaller, so the pane reads as specks and runs, not round bubbles
+              float runB = step(0.6, h12(vec2(floor(id.x * 0.5) + float(L) * 3.0, floor(id.y / 13.0)) + 3.3));
+              float pres = step(L == 0 ? mix(0.3, 0.08, runB) : L == 1 ? mix(0.5, 0.12, runB) : L == 2 ? 0.76 : 0.965, hR)   /* S4R2/B: more fine beads, fewer fat lenses (full-10/11 is all specks and runs) */ * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
               float sl = L >= 2 ? step(0.8, h12(id + 5.3)) : 0.0;
               float sp = fract(uTime * (0.012 + 0.03 * h12(id + 9.1)) + h12(id + 2.2));
               vec2 c = (vec2(h12(id + 3.1), h12(id + 7.7)) - 0.5) * (L < 2 ? 0.7 : 0.5);
               c.y += sl * (0.3 - sp * 0.6);
               float sz = h12(id + 1.3);
-              float r = mix(0.07, L < 2 ? 0.36 : 0.34, sz * sz * sz);                         // many small, few large
+              float r = mix(0.07, L < 2 ? 0.36 : L == 2 ? 0.25 : 0.3, sz * sz * sz);          // many small, few large
               vec2 d = f - c; d.y *= 0.84 + 0.3 * sl; d.x *= 1.0 + 0.22 * sin(hR * 40.0 + d.y * 14.0);
               float ln = length(d) / r;
               float m = smoothstep(1.0, 0.7, ln) * pres * (L < 2 ? 1.0 - 0.85 * wipe : 1.0);
@@ -22409,6 +22578,18 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
               c0 *= 1.0 + 0.5 * gMot + 0.15 * gStreak;                                           // rivulets mottle the lights
               c0 += (vec3(0.012, 0.021, 0.032) + acc * 1.1 + vs * 0.3) * gHi + (acc * 0.3 + vs * 0.22 + vec3(0.0012, 0.0024, 0.004)) * gStreak;                         // each bead catches the city glow
+              {   // detailer s4 water-wet (full-10/11): every bead is a little lens that gathers the light from a wide patch of the city
+                  // above it, so beads read as pale grey-blue specks even over black glass, and glint hard over the signs
+                vec3 lensC = vec3(0.0);
+                for (int i = 0; i < 3; i++) {
+                  vec2 lo = vec2((float(i) - 1.0) * 0.035, 0.05 + 0.03 * float(i)) - gOff * 5.0;
+                  vec4 t4 = texture2D(tScene, vUv + lo); lensC += max(t4.rgb, 0.0) * step(0.5, t4.a);
+                }
+                lensC /= 3.0;
+                float lumL = dot(lensC, vec3(0.3, 0.5, 0.2));
+                c0 += (vec3(0.003, 0.0055, 0.009) + lensC * 0.45) * gM * gM * (1.0 - 0.6 * gEdge) * min(uGlass - 1.0, 1.0);
+                c0 += (vec3(0.05, 0.075, 0.11) + lensC * 2.5) * gHi * gHi * smoothstep(0.02, 0.2, lumL + 0.03) * 0.8;
+              }
             }
             else {                                                                             // dry interior foreground: soft focus
               vec2 px = vec2(1.0, 1.0) / vec2(textureSize(tScene, 0)) * (float(textureSize(tScene, 0).y) / 1080.0) * 1.5;
