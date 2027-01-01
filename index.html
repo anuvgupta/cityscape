@@ -11403,9 +11403,9 @@ void main(){
     float tag = step(abs(cf.x - 0.5), 0.2) * step(abs(cf.y - 0.86), 0.07) * step(0.4, tmHash(vec2(ci + 5.0, vK.y)));
     c = mix(c, vC * vec3(1.0, 0.97, 0.9), tag);
   } else if (vK.x > 1.5) {                       // stocked shelf wall / display case: rows of goods against the light
-    float rows = vK.y > 100.0 ? 2.0 : 5.0;                                // display cases carry two rows, shelf walls five
+    float rows = vK.y > 100.0 ? 2.0 : 7.0;                                // display cases carry two rows, shelf walls seven (S4R1/B: was five; full-08 is a wall of small packets)
     float ry = vUv.y * rows, row = floor(ry), fy = fract(ry);
-    float nx = floor(13.0 + 9.0 * tmHash(vec2(row, vK.y)));
+    float nx = floor(22.0 + 16.0 * tmHash(vec2(row, vK.y)));
     float gx = vUv.x * nx + tmHash(vec2(row * 3.1, vK.y)) , ix = floor(gx), fx = fract(gx);
     float h = tmHash(vec2(ix, row) + vK.y * 17.0), run = tmHash(vec2(floor(ix / 4.0), row) + vK.y * 5.0);
     float top = 0.5 + 0.38 * tmHash(vec2(floor(ix / 4.0), row) + 3.1 + vK.y) + 0.06 * h;
@@ -11420,12 +11420,14 @@ void main(){
     c = mix(c, vC * vec3(0.95, 0.9, 0.8), label * 0.55);
     c *= 1.0 - 0.9 * step(fy, 0.08);                                      // shelf boards
     c *= 0.72 + 0.4 * vUv.y;
+    c *= 0.8 + 0.9 * exp(-(vUv.x - 0.5) * (vUv.x - 0.5) * 5.0 - (vUv.y - 0.62) * (vUv.y - 0.62) * 6.0);   // S4R1/B: over-exposed core under the tubes, falling off to the corners
     c *= 0.9 + 0.1 * sin(uT * 31.0 + vK.y * 5.0) * step(0.86, fract(vK.y * 0.731));   // one tired tube
   } else if (vK.x > 0.5) {                // backlit sign box (canvas atlas)
     vec3 t = texture2D(uSign, vUv).rgb;
     c = t * vC * (0.94 + 0.06 * sin(uT * 23.0 + vK.y * 9.0) * step(0.8, fract(vK.y * 1.37)));
     float sl = dot(t, vec3(0.34));                                   // S4R1/B (full-08): backlit boxes over-expose to a pink-white core, they are not flat red cards
-    c = c * 1.2 + vec3(1.0, 0.5, 0.36) * sl * sl * 0.5 * max(vC.r, 0.25);
+    float hot = exp(-pow((vUv.y - 0.5) * 2.6, 2.0)) * (0.72 + 0.28 * cos(vUv.x * 18.85 + vK.y));        // tube hot spots behind the diffuser
+    c = c * (1.0 + 0.45 * hot) + vec3(1.0, 0.56, 0.42) * (sl * sl * 0.5 + 0.2 * hot) * max(vC.r, 0.25);
   }
   c = mix(c, uFogC, 1.0 - exp(-uFogD * uFogD * vFogZ * vFogZ));
   gl_FragColor = vec4(c, 1.0);${OUT}
@@ -11636,7 +11638,7 @@ void main(){
   // S4R1/B: the puddles carry the cyan city as well as the warm stalls: a sky mirror in the standing water (long, streaked
   // toward the viewer, broken by the ripple normal), over the grazing-angle sheen
   float skyR = smoothstep(0.02, 0.28, R.y) * (1.0 - smoothstep(0.45, 0.9, R.y));
-  c += vec3(0.004, 0.009, 0.018) * (0.6 + 0.8 * n9) + vec3(0.02, 0.06, 0.15) * fr * (0.3 + 0.7 * puddle)
+  c += vec3(0.004, 0.009, 0.018) * (0.6 + 0.8 * n9) + vec3(0.013, 0.04, 0.1) * fr * (0.25 + 0.75 * puddle)
      + vec3(0.006, 0.026, 0.05) * puddle * skyR * (0.35 + 0.65 * tmNoise(vec2(vW.x * 3.0 + R.x * 9.0, vW.z * 0.35)));
   vec2 e = abs(vLoc) / uHalf;
   float a = (1.0 - smoothstep(0.7, 1.0, e.x)) * (1.0 - smoothstep(0.78, 1.0, e.y));
@@ -11942,6 +11944,13 @@ void main(){
         const GAL = (() => { const lx = (p.x0 + p.x1) / 2 - st.cx, lz = (p.z0 + p.z1) / 2 - st.cz, uC = st.rot ? -lz : lx; return uC > 0 ? -1 : 1; })();
         const stalls = [], heroV = { '-1': 0, '1': 0 }, RC = [-GAL * 3.6, 10.3];      // RC = the 'reel' camera (u, v): kept clear of tables and sitters
         let signRow = 0;
+        // S4R1/B: slatted produce crate (was a plain box): dark inner body, three plank courses with gaps, corner posts
+        const crate = (x, y, z, w, h, d, col, ry) => {
+          const c2 = Math.cos(ry || 0), s2 = Math.sin(ry || 0);
+          add(S, G.box, x, y, z, w * 0.94, h * 0.96, d * 0.94, col, { ry, g: 0.32 });
+          for (let k = 0; k < 3; k++) add(S, G.box, x, y - h / 2 + h * (0.17 + k * 0.33), z, w, h * 0.25, d, col, { ry, g: 0.85 + 0.25 * rnd() });
+          for (const ex of [-1, 1]) for (const ez of [-1, 1]) { const lx2 = ex * (w / 2 - 0.012), lz2 = ez * (d / 2 - 0.012); add(S, G.box, x + c2 * lx2 + s2 * lz2, y, z - s2 * lx2 + c2 * lz2, 0.03, h * 1.02, 0.03, col, { ry, g: 0.6 }); }
+        };
         for (const s of [-1, 1]) for (let j = 0; j < 5; j++) {
           const v = -5.4 + j * PITCH;
           if (!freeAt(s * 3.65, v, 0.9)) continue;
@@ -11958,7 +11967,7 @@ void main(){
             for (const e of [-1, 1]) add(S, G.box, s * (XB - 0.1), 0.8, v + e * (SW / 2 - 0.03), 0.07, 1.6, 0.07, 0x0e0f13);
             for (const yb of [0.45, 0.95]) add(S, G.box, s * (XB - 0.1), yb, v, 0.04, 0.05, SW, 0x2a2e38);                // barrier rails at the deck edge
             add(S, G.box, s * (XB - 0.1), 0.7, v, 0.02, 0.44, SW * 0.5, 0x8a7a2a, { g: 0.5 });                               // a hazard board on the barrier
-            for (let i = 0; i < 2; i++) add(S, G.box, s * (XF + rr(0.3, 1.0)), 0.11 + i * 0.22, v + rr(-0.8, 0.8), 0.34, 0.2, 0.28, pick([0x5a4630, 0x2a4a6a, 0x3a3c46]), { ry: rr(-0.4, 0.4) });
+            for (let i = 0; i < 2; i++) crate(s * (XF + rr(0.3, 1.0)), 0.11 + i * 0.22, v + rr(-0.8, 0.8), 0.34, 0.2, 0.28, pick([0x5a4630, 0x2a4a6a, 0x3a3c46]), rr(-0.4, 0.4));
             add(E, G.box, s * (XF + 0.7), 1.5, v, 0.03, 0.02, 0.5, 0x7fb8ff, { g: 0.35 });                                   // one cold work light under the slab
             continue;
           }
@@ -11970,8 +11979,16 @@ void main(){
             add(S, G.box, s * (XF + 0.03), 0.76, v + e * (SW / 2 - 0.03), 0.06, 1.52, 0.06, FRAME);       // front posts
           }
           add(S, G.box, s * (XF + 0.7), 1.54, v, 1.5, 0.06, SW + 0.1, FRAME);                             // roof
-          add(S, G.box, s * (XF - 0.33), 1.38, v, 0.78, 0.03, SW + 0.24, tarp, { rz: s * 0.3 });          // sloped tarp awning
-          add(S, G.box, s * (XF - 0.7), 1.2, v, 0.02, 0.13, SW + 0.24, tarp, { g: 0.8 });                 // its valance
+          {                                                                                               // S4R1/B: the tarp awning SAGS between its three poles and carries rainwater (was one flat plank + a straight valance)
+            const AW = SW + 0.24, NS = 8, sw = AW / NS;
+            for (let k = 0; k < NS; k++) {
+              const t0 = k / NS, t1 = (k + 1) / NS, sg = (t) => -0.055 * Math.abs(Math.sin(t * Math.PI * 2)) - 0.012 * Math.sin(t * 17 + sd), y0 = sg(t0), y1 = sg(t1);
+              const vk = v - AW / 2 + (k + 0.5) * sw, tone = 0.86 + 0.28 * Math.abs(Math.sin((t0 + t1) * Math.PI)) + rr(-0.05, 0.05);
+              add(S, G.box, s * (XF - 0.33), 1.38 + (y0 + y1) / 2, vk, 0.78, 0.014, Math.hypot(sw, y1 - y0) + 0.004, tarp, { rz: s * 0.3, rx: Math.atan2(y0 - y1, sw), g: tone });
+              add(S, G.box, s * (XF - 0.705), 1.215 + (y0 + y1) / 2 - (k % 2 ? 0.012 : 0), vk, 0.012, 0.1 + (k % 2 ? 0.03 : 0), sw - 0.006, tarp, { g: 0.62 + 0.14 * (k % 2) });   // scalloped valance
+            }
+            for (const e of [-1, 0, 1]) add(S, G.cyl, s * (XF - 0.33), 1.385, v + e * (AW / 2 - 0.01), 0.016, 0.8, 0.016, 0x2a2c34, { rz: s * (0.3 + Math.PI / 2) });   // ribs
+          }
           // lit interior: stocked shelf wall, display case in the counter front, fluorescent tubes
           if (hero) {
             add(E, G.plane, s * (XB - 0.04), 0.88, v, SW - 0.14, 1.16, 1, 0xffd9a0, { ry: -s * Math.PI / 2, kind: 2, seed: sd, g: 1.1 });
@@ -11995,21 +12012,53 @@ void main(){
           const red = s === GAL ? true : rnd() < 0.4, sh = 0.5, sy = 1.62 + sh / 2 + (s === GAL ? 0 : rr(0, 0.1));
           const sx = s === GAL ? XF - 0.16 : XF + 0.14, hasSign = hero || sign2, redS = hero ? s === GAL : true;
           add(S, G.box, s * sx, sy, v, 0.12, sh + 0.06, SW + 0.06, FRAME);
+          if (hasSign) {                                                                                   // S4R1/B: a real light box: rain hood, bottom lip, end caps, wall brackets (was a flat card on a slab)
+            add(S, G.box, s * (sx - 0.075), sy + sh / 2 + 0.035, v, 0.2, 0.02, SW + 0.1, 0x30343e, { rz: -s * 0.12 });
+            add(S, G.box, s * (sx - 0.078), sy - sh / 2 - 0.02, v, 0.045, 0.03, SW + 0.02, 0x30343e);
+            for (const e of [-1, 1]) add(S, G.box, s * (sx - 0.075), sy, v + e * (SW / 2 - 0.005), 0.05, sh + 0.04, 0.03, 0x30343e);
+            for (const e of [-0.32, 0.32]) add(S, G.box, s * (sx + 0.1), sy - sh / 2 - 0.1, v + e * SW, 0.1, 0.16, 0.02, FRAME);
+          }
           if (hasSign) add(E, G.plane, s * (sx - 0.065), sy, v, SW - 0.04, sh, 1, redS ? SIGN_R : SIGN_W, { ry: -s * Math.PI / 2, kind: 1, seed: sd * 2.3, uvr: signUV(signRow++ % SIGN_ROWS, redS), g: (redS ? 0.95 : 0.85) * (hero ? 1 : 0.6) });
           else add(S, G.box, s * (sx - 0.066), sy, v, 0.01, sh, SW - 0.04, 0x4a4640, { g: 0.6 });                      // unlit board
           void red;
           // goods on the counter, hanging lanterns under the awning lip, crates beside the stall
-          for (let i = 0, ng = hero || shut ? 0 : 9; i < ng; i++) {
-            const gh = rr(0.05, 0.17);
-            add(S, rnd() < 0.4 ? G.cyl : G.box, s * (XF + rr(0.08, 0.3)), 0.55 + gh / 2, v - SW / 2 + 0.2 + i * (SW - 0.4) / (ng - 1), rr(0.08, 0.15), gh, rr(0.08, 0.15), pick([0xd8793a, 0xe8d2a0, 0xc23a3a, 0x4a9aa8, 0xe0b040, 0xf0e8dc, 0x6a8a4a]), { ry: rr(0, 1.5) });
+          // S4R1/B: the counter carries real stock (was nine plain coloured cubes / cans): bottle clusters, stacked bamboo
+          // steamers, bowl stacks, shallow produce trays, tin rows; muted, so they read by the tube light and not as paint
+          if (!hero && !shut) for (let i = 0; i < 72; i++) rnd();                                 // (keeps the seeded layout: the old cubes drew 72 numbers here)
+          let gs = (Math.floor(sd * 9973) ^ 0x9e3779b9) >>> 0;
+          const gr = () => { gs = (gs + 0x6d2b79f5) >>> 0; let t = Math.imul(gs ^ (gs >>> 15), 1 | gs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+          const gR = (lo, hi) => lo + gr() * (hi - lo), gP = (arr) => arr[Math.floor(gr() * arr.length)];
+          for (let i = 0, ng = hero || shut ? 0 : 7; i < ng; i++) {
+            const gx = s * (XF + gR(0.1, 0.28)), gz = v - SW / 2 + 0.22 + i * (SW - 0.44) / (ng - 1) + gR(-0.03, 0.03), y0 = 0.55, t = gr();
+            if (t < 0.26) {                                                                       // bottles: body, shoulder, neck, a paper label
+              for (let k = 0, nb = 3 + Math.floor(gr() * 3); k < nb; k++) {
+                const bx = gx + gR(-0.05, 0.05), bz = gz + gR(-0.06, 0.06), bh = gR(0.085, 0.13), bc = gP([0x1c3a2a, 0x3a2414, 0x16283c, 0x4a1a16, 0x5a5a4a]);
+                add(S, G.cyl, bx, y0 + bh / 2, bz, 0.034, bh, 0.034, bc, { g: 0.9 }); add(S, G.tap, bx, y0 + bh + 0.012, bz, 0.034, 0.024, 0.034, bc, { rx: Math.PI, g: 0.9 });
+                add(S, G.cyl, bx, y0 + bh + 0.04, bz, 0.013, 0.04, 0.013, bc, { g: 1.1 }); add(S, G.cyl, bx, y0 + bh * 0.5, bz, 0.036, bh * 0.34, 0.036, 0xcfc4a8, { g: gR(0.5, 0.9) });
+              }
+            } else if (t < 0.46) {                                                                // bamboo steamers, stacked, lid on top
+              const n = 2 + Math.floor(gr() * 3), d = gR(0.13, 0.17);
+              for (let k = 0; k < n; k++) { add(S, G.cyl16, gx, y0 + 0.02 + k * 0.042, gz, d, 0.036, d, 0x8a6a3c, { g: gR(0.7, 0.95) }); add(S, G.cyl16, gx, y0 + 0.04 + k * 0.042, gz, d + 0.008, 0.007, d + 0.008, 0x4a3820); }
+              add(S, G.sph, gx, y0 + n * 0.042 + 0.004, gz, d * 0.96, 0.03, d * 0.96, 0x7a5c34);
+            } else if (t < 0.64) {                                                                // bowl stacks
+              for (let q = 0, nq = 1 + Math.floor(gr() * 2); q < nq; q++) { const bx = gx + q * 0.03, bz = gz + (q - 0.5) * 0.11, n = 3 + Math.floor(gr() * 5), bc = gP([0xd8d2c4, 0x9ab0c0, 0xc8b89a]); for (let k = 0; k < n; k++) add(S, G.tapI, bx, y0 + 0.012 + k * 0.013, bz, 0.1, 0.022, 0.1, bc, { rx: Math.PI, g: 0.55 + 0.1 * (k % 2) }); }
+            } else if (t < 0.86) {                                                                // shallow tray of produce
+              const ry = gR(-0.25, 0.25), pc = gP([0xd8793a, 0xc23a3a, 0xe0b040, 0x8a9a3a, 0xe8d2a0]);
+              add(S, G.box, gx, y0 + 0.014, gz, 0.17, 0.028, 0.24, 0x3a2c1e, { ry }); add(S, G.box, gx, y0 + 0.03, gz, 0.155, 0.006, 0.225, 0x18140e, { ry });
+              for (let a = 0; a < 3; a++) for (let c = 0; c < 4; c++) if (gr() < 0.9) add(S, G.sphS, gx + (a - 1) * 0.048 + gR(-0.006, 0.006), y0 + 0.05 + gR(0, 0.01), gz + (c - 1.5) * 0.054 + gR(-0.006, 0.006), 0.048, gR(0.04, 0.05), 0.048, pc, { g: gR(0.6, 1.0) });
+            } else {                                                                              // a row of tins with a pale band
+              for (let k = 0, nk = 3 + Math.floor(gr() * 3); k < nk; k++) { const bz = gz + (k - (nk - 1) / 2) * 0.052, th = gR(0.05, 0.075), tc = gP([0x6a2a2a, 0x2a4a5a, 0x7a6a30, 0x3a3c46]); add(S, G.cyl, gx, y0 + th / 2, bz, 0.046, th, 0.046, tc); add(S, G.cyl, gx, y0 + th * 0.55, bz, 0.048, th * 0.4, 0.048, 0xd8cfb8, { g: 0.6 }); }
+            }
           }
           for (let i = 0; i < 4; i++) {                                                           // paper lanterns under the awning lip: unlit but for one or two
             const lv = v - SW / 2 + 0.3 + i * (SW - 0.6) / 3, lh = rr(0.09, 0.14), on = !hero && !shut && rnd() < 0.18;
             add(S, G.box, s * (XF - 0.42), 1.2, lv, 0.008, 0.16, 0.008, FRAME);
             if (on) add(E, G.cyl, s * (XF - 0.42), 1.1 - lh / 2, lv, 0.085, lh, 0.085, pick([0xff7a30, 0xff3a2a, 0xffa040, 0xff7a30]), { g: 0.5 });
             else add(S, G.cyl, s * (XF - 0.42), 1.1 - lh / 2, lv, 0.085, lh, 0.085, 0x5a2a22);
+            for (const e of [-1, 1]) add(S, G.cyl, s * (XF - 0.42), 1.1 - lh / 2 + e * (lh / 2 + 0.006), lv, 0.05, 0.014, 0.05, 0x14100c);
+            for (const e of [-0.25, 0, 0.25]) add(S, G.cyl, s * (XF - 0.42), 1.1 - lh / 2 + e * lh, lv, 0.088, 0.005, 0.088, 0x2a0e0a);     // S4R1/B: lantern end caps (the paper cylinder read as a flat orange card)
           }
-          if (rnd() < 0.7) { const cv = v + (rnd() < 0.5 ? -1 : 1) * (SW / 2 + 0.14), n = 1 + Math.floor(rnd() * 3); for (let i = 0; i < n; i++) add(S, G.box, s * (XF - 0.15 + rr(-0.05, 0.05)), 0.11 + i * 0.22, cv, 0.3, 0.2, 0.24, pick([0x5a4630, 0x2a4a6a, 0x6a2a2a]), { ry: rr(-0.2, 0.2) }); }
+          if (rnd() < 0.7) { const cv = v + (rnd() < 0.5 ? -1 : 1) * (SW / 2 + 0.14), n = 1 + Math.floor(rnd() * 3); for (let i = 0; i < n; i++) crate(s * (XF - 0.15 + rr(-0.05, 0.05)), 0.11 + i * 0.22, cv, 0.3, 0.2, 0.24, pick([0x5a4630, 0x2a4a6a, 0x6a2a2a]), rr(-0.2, 0.2)); }
           lights.push([s * (XF + 0.3), 1.05, v, hero ? 1.25 : dimK * 1.6, hero ? 0xffd090 : lc]);
           if (hasSign) lights.push([s * (sx - 0.5), sy, v, hero ? 0.85 : 0.4, redS ? 0xff3a20 : 0xffc880]);
           // outward face of the row (what the open deck sees): service hatch, a board on the roof edge, plant, crates
@@ -12147,12 +12196,12 @@ void main(){
         // monobloc plastic chairs + small round tables at both ends of the aisle (human scale: seat 0.25, table 0.4)
         let chairs = 0;
         const seats = [];
-        const chair = (cx, cz, a, col) => {
+        const chair = (cx, cz, a, col, gn) => {
           // a = direction the sitter faces; the back is behind (-a)
           const ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca, ry = -a + Math.PI / 2;
           // S4R1/B: moulded monobloc chair (full-08: pale blue plastic, rounded, slatted back, dim and soft). Round dished seat,
           // splayed tapered legs (the front pair runs up into the arm loops), a concave back of slats leaning away, curved top rail.
-          const gg = 0.8;
+          const gg = gn || 0.8;
           const at = (f, l, y, w, h, d, o, geo) => add(S, geo || G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: gg }, o || {}));
           at(0.005, 0, 0.243, 0.29, 0.02, 0.29, null, G.cyl16);                              // seat pan
           for (const l of [-1, 1]) {
@@ -12177,13 +12226,15 @@ void main(){
           for (let c = 0; c < nc; c++) { const a = a0 + (c * 6.283) / nc + rr(-0.3, 0.3), r = rr(0.36, 0.44); chair(tx + Math.cos(a) * r, tz + Math.sin(a) * r, a + Math.PI, c % 3 === 2 ? 0x6f8fb6 : c % 3 === 1 ? 0x8fa9c6 : 0x7f9cc0); }
         }
         // S4R1/B (full-08): two empty pale chairs low in the 'reel' camera's foreground (soft, out of focus), turned away from it
-        { const fu = GAL * 0.78, fv = -0.63; chair(RC[0] + fu * 1.7 + fv * 0.42, RC[1] + fv * 1.7 - fu * 0.42, Math.atan2(fv, fu) + 0.5, 0x8fa9c6); chair(RC[0] + fu * 2.3 - fv * 0.55, RC[1] + fv * 2.3 + fu * 0.55, Math.atan2(fv, fu) - 2.2, 0x7f9cc0); seats.length -= 2; }
+        { const fu = GAL * 0.78, fv = -0.63; chair(RC[0] + fu * 1.55 + fv * 0.2, RC[1] + fv * 1.55 - fu * 0.2, Math.atan2(fv, fu) + 0.5, 0x9fb6d0, 1.5); chair(RC[0] + fu * 2.3 - fv * 0.42, RC[1] + fv * 2.3 + fu * 0.42, Math.atan2(fv, fu) - 2.2, 0x8fa9c6, 1.3); seats.length -= 2; }
         // planters (gap 24): boxed broad-leaf plants at the stall-row ends and between tables, one palm by the gallery
         let planters = 0;
         const planter = (u, v, big) => {
           if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.25) || Math.hypot(u - RC[0], v - RC[1]) < 2.8) return;   // S4R1/B: no dark box in front of the 'reel' camera
           const bw = big ? 0.5 : 0.36, bh = big ? 0.3 : 0.24;
-          add(S, G.box, u, bh / 2, v, bw, bh, bw, 0x2c2e36); add(S, G.box, u, bh + 0.01, v, bw + 0.03, 0.03, bw + 0.03, 0x3a3c46);
+          // S4R1/B: a round tapered concrete tub with a rolled rim and dark soil (was a black box: 'a black planter in the foreground')
+          add(S, G.tapT, u, bh / 2, v, bw * 0.96, bh, bw * 0.96, 0x6a7280, { g: 0.8 }); add(S, G.cyl16, u, bh + 0.004, v, bw * 1.02, 0.022, bw * 1.02, 0x7c8494, { g: 0.8 }); add(S, G.cyl16, u, bh + 0.012, v, bw * 0.86, 0.01, bw * 0.86, 0x0e0c0a);
+          add(S, G.cyl16, u, 0.008, v, bw * 0.84, 0.016, bw * 0.84, 0x23262c);
           const nl = big ? 16 : 11;
           for (let i = 0; i < nl; i++) {
             const a = rr(0, 6.28), tilt = rr(0.25, 1.15), len = rr(0.22, 0.42) * (big ? 1.35 : 1), g = pick([0x1e4a2a, 0x18402a, 0x2a5a30, 0x143424]);
@@ -12196,7 +12247,7 @@ void main(){
         for (const [u, v, big] of [[-2.5, 7.15, 1], [2.55, 7.2, 0], [-3.9, 7.3, 0], [-2.4, -7.3, 0], [2.4, -7.3, 1], [4.2, 9.0, 1], [-4.1, 11.2, 0]]) planter(u, v, big);   // S4R1/B: the last one stood 0.8 m in front of the aisle camera (a black block in the foreground)
         const palm = (u, v, hgt) => {
           if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.2)) return;
-          add(S, G.box, u, 0.12, v, 0.42, 0.24, 0.42, 0x2c2e36);
+          add(S, G.tapT, u, 0.12, v, 0.44, 0.24, 0.44, 0x6a7280, { g: 0.8 }); add(S, G.cyl16, u, 0.244, v, 0.47, 0.022, 0.47, 0x7c8494, { g: 0.8 });
           for (let i = 0; i < 6; i++) add(S, G.cyl, u + Math.sin(i * 0.5) * 0.03, 0.24 + ((i + 0.5) * (hgt - 0.24)) / 6, v, 0.085 - i * 0.006, (hgt - 0.24) / 6 + 0.01, 0.085 - i * 0.006, 0x2a2420);
           for (let i = 0; i < 11; i++) {
             const a = (i / 11) * 6.283 + rr(-0.2, 0.2), L = rr(0.55, 0.8);
@@ -12251,6 +12302,8 @@ void main(){
         // S3R4/B: walkers on the open terrace between the canopy and the stalls, so one or two always cross close to the
         // 'reel' camera (full-08: a figure passes within 2-3 m), at varied depths
         for (let k = 0; k < 3; k++) person(rr(-0.3, 0.3), 7.5 + rr(-0.1, 0.1), Math.PI / 2, 1, true, { keepRy: true, a: rr(0.3, 0.6) * (k % 2 ? -1 : 1), b: rr(0.4, 0.7), sp: rr(0.36, 0.62), ph: (k + rnd() * 0.7) / 3 });   // circuits run ACROSS the terrace (clear of the tables and of the aisle / crowd cameras)
+        for (const q of ppl.slice(-3)) { q.top = TOPS[Math.floor(rnd() * 4)]; q.gain = 1.15; }                                 // S4R1/B: the figures nearest the 'reel' camera wear the reel's pale shirts
+        for (const [cv, aw] of [[6.4, 1.6], [5.3, 2.4], [8.8, 2.9]]) person(rr(-0.4, 0.4), cv, Math.PI / 2, 1, true, { keepRy: true, a: rr(0.25, 0.4) * (rnd() < 0.5 ? -1 : 1), b: aw, sp: rr(0.34, 0.58), ph: rnd() });   // and more cross the terrace at other depths
         uRowC.value.set(heroV[1], heroV[-1]);
         // the plaza's own pacing figures would walk through the stalls: fold away the ones based inside the footprint
         scene.traverse((o) => {
@@ -24872,6 +24925,56 @@ void main(){
       return api;
     })();
     // ========== END PARK + STREET-LIFE MODULE (S3R2) ==========
+    // ========== BEGIN S4R1/B STREET WALK-ONS MODULE ==========
+    // Season 4 round 1, fixer B-people: shot '01 Canyon street' had nobody within 40 m of the lens and a parked car filling
+    // the lower third. This module raises that camera clear of the car roof and gives the shot walk-ons: a pair strolling
+    // past the lens, a second pair on the far kerb, a trio crossing ahead and two standing under an umbrella, using the
+    // terrace market's lofted figure (full-detail geometry, lit-cloth shader, walk cycle with arm swing).
+    // One instanced draw call (11 figures), registered with window.__cityLOD, culled beyond 90 m.
+    // API: window.__cityStreetWalkOns = { root, stats, rebuild(), enabled }
+    window.__cityStreetWalkOns = (() => {
+      const WALKONS_ON = true;
+      const api = { stats: {}, enabled: WALKONS_ON };
+      const root = new THREE.Group(); root.name = 's4WalkOns'; api.root = root;
+      if (!WALKONS_ON) { api.rebuild = () => {}; return api; }
+      scene.add(root);
+      let mesh = null, mat = null, done = false;
+      function rebuild() {
+        const tm = window.__cityTerraceMarket, kit = tm && tm.kit, shot = (window.__cityShots || []).find((x) => /^01 Canyon street/.test(x.name));
+        if (!kit || !shot) return false;
+        if (mesh) { root.remove(mesh); mesh.geometry.dispose(); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(mesh); mesh = null; }
+        if (shot.pos[1] < 1.3) shot.pos[1] = 1.42;                                   // over the parked car's roof (it was an out-of-focus black blob across the lower third)
+        let sd = 4107; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; }, rr = (a, b) => a + rnd() * (b - a);
+        const px = shot.pos[0], pz = shot.pos[2]; let dx = shot.look[0] - px, dz = shot.look[2] - pz; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+        const rx = -dz, rz = dx, ry0 = Math.atan2(dx, dz), Y = 0.08, ppl = [];
+        const at = (f, l) => [px + dx * f + rx * l, pz + dz * f + rz * l];
+        const put = (f, l, o) => { const [u, v] = at(f, l); ppl.push(Object.assign(kit.outfitOf(rnd), { u, y: Y, v, ph: rnd(), gain: 1.0 }, o)); };
+        for (const [f, l, b, n] of [[9.5, -1.7, 7.2, 2], [15, 2.3, 9, 2]]) {         // pairs strolling along the street, one passing close to the lens
+          const sp = rr(0.42, 0.56), ph = rnd(), Pm = 4 * b + 6.2832 * 0.24;
+          for (let i = 0; i < n; i++) put(f, l, { ry: ry0, pose: 1, ph: ph + (i * 0.36 + rr(-0.05, 0.05)) / Pm, sp, a: (0.24 + i * 0.03) * (l < 0 ? 1 : -1), b });
+        }
+        { const sp = rr(0.44, 0.58), ph = rnd(), b = 4.6, Pm = 4 * b + 6.2832 * 0.3; for (let i = 0; i < 3; i++) put(12.5 + i * 0.1, 0, { ry: ry0 + Math.PI / 2, pose: 1, ph: ph + (i * 0.42 + rr(-0.06, 0.06)) / Pm, sp, a: 0.3 + i * 0.03, b }); }   // a trio crossing ahead
+        put(6.4, 2.7, { ry: ry0 + 2.2, pose: 0 }); put(6.75, 3.1, { ry: ry0 - 1.1, pose: 0 }); ppl[ppl.length - 1].bits |= 128;                            // two waiting at the kerb, one under an umbrella
+        put(7.6, -2.9, { ry: ry0 + 0.4, pose: 0 }); put(19, -2.6, { ry: ry0 + 2.9, pose: 0 });
+        mat = mat || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.1, 0.19, 0.36) });
+        mesh = kit.peopleMesh(ppl, mat, false); mesh.name = 's4WalkOnPeople'; mesh.userData.reelKeep = true; mesh.renderOrder = 88;
+        const c = mesh.geometry.boundingSphere.center.clone(), _m4 = new THREE.Matrix4();
+        for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, _m4); _m4.elements[12] -= c.x; _m4.elements[13] -= c.y; _m4.elements[14] -= c.z; mesh.setMatrixAt(i, _m4); }
+        mesh.instanceMatrix.needsUpdate = true; mesh.geometry.boundingSphere.center.sub(c); if (mesh.boundingSphere) mesh.boundingSphere.center.sub(c); mesh.position.copy(c);
+        root.add(mesh);
+        if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(mesh, { near: mesh.geometry, cull: 90 });
+        api.stats = { people: ppl.length, drawCalls: 1 };
+        return true;
+      }
+      api.rebuild = rebuild;
+      let frame = 0;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push(() => {
+        if (done || frame++ % 30) return;
+        try { done = rebuild(); } catch (e) { console.warn('[walkOns]', e); done = true; }
+      });
+      return api;
+    })();
+    // ========== END S4R1/B STREET WALK-ONS MODULE ==========
     // ========== BEGIN S3R1/A-LIGHT HERO-LIGHTS MODULE ==========
     // Season 3 round 1, fixer A-light (gaps 4 + 6): the reel is built around 3-4 huge lit elements per
     // wide frame. This module adds
