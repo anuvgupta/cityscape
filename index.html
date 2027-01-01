@@ -11170,7 +11170,7 @@ float p8H(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx +
         }
 
         S = { F, PL, STAIRS, trainZ: TZ, RAIL_Y, EXT, hidden };
-        api.deckQuery = { F, PL, deckFree, isTaken };   // terrace-market module: free-deck queries in the layout frame
+        api.deckQuery = { F, PL, deckFree, isTaken, tube };   // terrace-market module: free-deck queries in the layout frame
         api.site = { origin: { x: F.ox, z: F.oz }, k: F.k, plazas: PL.map((p) => ({ name: p.name, y: p.y, cx: F.wx((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2), cz: F.wz((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2), w: p.x1 - p.x0, d: p.z1 - p.z0 })),
           monolith: { x: F.ox, z: F.oz, half: MONO, h: 246 }, clockTower: { x: F.wx(CLOCK.x, CLOCK.z), z: F.wz(CLOCK.x, CLOCK.z), h: 139 }, trainZ: TZ, railY: RAIL_Y, tube, bridgeSpots };
         const W3 = (lx, y, lz) => [+F.wx(lx, lz).toFixed(1), y, +F.wz(lx, lz).toFixed(1)];
@@ -11391,7 +11391,7 @@ void main(){
   if (vK.x > 3.5) {                       // S3R4/B produce display: a row of crates of fruit / packets under the tubes
     vec2 g = vUv * vec2(7.0, 1.0); float ci = floor(g.x); vec2 cf = fract(g);
     float hs = tmHash(vec2(ci, vK.y));
-    vec3 fruit = hs < 0.2 ? vec3(1.0, 0.45, 0.08) : hs < 0.38 ? vec3(0.8, 0.08, 0.06) : hs < 0.55 ? vec3(1.0, 0.8, 0.15) : hs < 0.7 ? vec3(0.3, 0.6, 0.12) : hs < 0.85 ? vec3(1.0, 0.4, 0.55) : vec3(0.95, 0.9, 0.8);
+    vec3 fruit = hs < 0.2 ? vec3(1.0, 0.45, 0.08) : hs < 0.38 ? vec3(0.8, 0.08, 0.06) : hs < 0.55 ? vec3(1.0, 0.72, 0.15) : hs < 0.7 ? vec3(0.62, 0.5, 0.1) : hs < 0.85 ? vec3(1.0, 0.42, 0.3) : vec3(0.95, 0.88, 0.76);   // S4R1/B: warm produce only (the rainbow read as a texture)
     float nx = 3.0 + floor(hs * 17.0 - floor(hs * 17.0 / 3.0) * 3.0);
     vec2 q = cf * vec2(nx, nx * 1.25); q.x += 0.5 * mod(floor(q.y), 2.0);
     vec2 qi = floor(q), qf = fract(q) - 0.5; qf += (vec2(tmHash(qi + vK.y), tmHash(qi + 7.0 + vK.y)) - 0.5) * 0.18;
@@ -11424,6 +11424,8 @@ void main(){
   } else if (vK.x > 0.5) {                // backlit sign box (canvas atlas)
     vec3 t = texture2D(uSign, vUv).rgb;
     c = t * vC * (0.94 + 0.06 * sin(uT * 23.0 + vK.y * 9.0) * step(0.8, fract(vK.y * 1.37)));
+    float sl = dot(t, vec3(0.34));                                   // S4R1/B (full-08): backlit boxes over-expose to a pink-white core, they are not flat red cards
+    c = c * 1.2 + vec3(1.0, 0.5, 0.36) * sl * sl * 0.5 * max(vC.r, 0.25);
   }
   c = mix(c, uFogC, 1.0 - exp(-uFogD * uFogD * vFogZ * vFogZ));
   gl_FragColor = vec4(c, 1.0);${OUT}
@@ -11443,11 +11445,13 @@ attribute vec2 aK; attribute vec2 aK2;
 attribute vec4 aA; attribute vec4 aPath; attribute vec3 aC1; attribute vec3 aC2; attribute vec4 aC3;
 uniform float uT;
 varying vec3 vN; varying vec3 vW; varying vec3 vM; varying vec3 vAlb; varying float vGain; varying float vFogZ; varying float vSkin;
+varying vec3 vL; varying vec3 vId; varying vec3 vNL;
 vec3 rotX(vec3 p, float py, float a){ float c = cos(a), s = sin(a); vec2 q = vec2(p.y - py, p.z); return vec3(p.x, py + c * q.x + s * q.y, -s * q.x + c * q.y); }
 vec3 rotN(vec3 n, float a){ float c = cos(a), s = sin(a); return vec3(n.x, c * n.y + s * n.z, -s * n.y + c * n.z); }
 void main(){
   vec3 p = position, n = normal;
   float part = aK.x, side = aK.y, pose = aA.x, ph = aA.y * 6.2832, bits = aA.w;
+  vL = position; vNL = normal; vId = vec3(aK2.x, fract(aA.y * 13.7 + aA.w * 0.137), part);
   float hid = (aK2.y > 0.5 && mod(floor(bits / aK2.y + 0.001), 2.0) < 0.5) ? 1.0 : 0.0;
   vec2 off = vec2(0.0), dir = vec2(0.0, 1.0); float cyc = 0.0, walk = 0.0, sit = 0.0;
   float sc = length(instanceMatrix[1].xyz);
@@ -11494,7 +11498,7 @@ void main(){
   vM = m.xyz;
   vN = normalize(mat3(instanceMatrix) * nq);
   vec4 w = modelMatrix * m; vW = w.xyz;
-  float cid = aK2.x; vec3 skin = vec3(0.34, 0.21, 0.145) * aC3.w;
+  float cid = aK2.x; vec3 skin = vec3(0.46, 0.3, 0.215) * aC3.w;
   float shorts = mod(floor(bits / 32.0 + 0.001), 2.0), sleeves = mod(floor(bits / 64.0 + 0.001), 2.0);
   vAlb = cid < 0.5 ? aC1 : cid < 1.5 ? aC2 : cid < 2.5 ? skin : cid < 3.5 ? aC3.rgb : cid < 4.5 ? vec3(0.02, 0.02, 0.024) : cid < 5.5 ? mix(aC2, vec3(0.03), 0.6)
        : cid < 6.5 ? mix(aC2, skin, shorts) : mix(aC1, skin, sleeves);
@@ -11505,25 +11509,65 @@ void main(){
         fragmentShader: `
 uniform float uFogD; uniform vec3 uFogC; uniform vec4 uRows; uniform vec3 uFill; uniform vec2 uRowC; uniform mat4 modelMatrix;
 varying vec3 vN; varying vec3 vW; varying vec3 vM; varying vec3 vAlb; varying float vGain; varying float vFogZ; varying float vSkin;
+varying vec3 vL; varying vec3 vId; varying vec3 vNL;
+${HASH}
 void main(){
+  // S4R1/B: figures are LIT, not cut-outs (full-08: pale clothes read blue-grey under the city glow, warm spill on the
+  // stall-side shoulder, a cool edge on the other). Cloth gets folds (normal perturbation in the figure's own frame,
+  // strongest where fabric bunches), an open jacket over a lighter shirt, hems, belt and cuffs; faces get eye / mouth shadow.
   vec3 n = normalize(vN), Vw = normalize(cameraPosition - vW);
   vec3 V = normalize(transpose(mat3(modelMatrix)) * Vw);          // view vector in the market frame (root is rotation only)
-  vec3 warm = vec3(0.0); float rimW = 0.0;
+  float cid = vId.x, sd = vId.y, part = vId.z;
+  float cloth = (cid < 1.5 || cid > 4.5) ? 1.0 - vSkin : 0.0, isHair = (cid > 2.5 && cid < 3.5) ? 1.0 : 0.0, isTop = (cid < 0.5 || cid > 6.5) ? 1.0 : 0.0;
+  vec3 alb = vAlb * (1.0 + 0.25 * vSkin);
+  // folds: diagonal drape lines + bunching at waist, elbow and knee; trousers get a front crease
+  float bunch = exp(-pow((vL.y - 0.6) * 9.0, 2.0)) * isTop + exp(-pow((vL.y - 0.615) * 16.0, 2.0)) * step(2.5, part) + exp(-pow((vL.y - 0.28) * 14.0, 2.0)) * (1.0 - isTop) + exp(-pow((vL.y - 0.09) * 12.0, 2.0)) * (1.0 - isTop);
+  float fa = vL.y * (34.0 + 22.0 * sd) + sin(vL.x * 31.0 + sd * 40.0) * 2.2 + vL.z * (19.0 - 38.0 * sd) + tmNoise(vL.xy * 23.0 + sd * 9.0) * 5.0;
+  float fb = vL.y * 120.0 + vL.x * 60.0 * (sd - 0.5) + tmNoise(vL.yz * 37.0 + sd * 3.0) * 6.0;
+  float fold = cos(fa) * (0.22 + 0.5 * bunch) + cos(fb) * 0.3 * bunch;
+  vec3 tng = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-4);
+  n = normalize(n + cloth * (vec3(0.0, fold * 0.5, 0.0) + tng * fold * 0.28));
+  float crease = 0.5 + 0.5 * sin(fa);
+  alb *= mix(1.0, 0.86 + 0.2 * crease, cloth);
+  // dress: open jacket over a shirt, collar, belt, hems, cuffs (all in the figure's unit frame)
+  float jacket = step(0.45, sd) * isTop * step(part, 0.5);
+  float open = jacket * step(0.0, vNL.z) * (1.0 - smoothstep(0.0, 0.006, abs(vL.x) - 0.008 - max(vL.y - 0.56, 0.0) * 0.1)) * step(0.56, vL.y) * step(vL.y, 0.848);
+  vec3 shirt = mix(vec3(0.36, 0.38, 0.42), vec3(0.14, 0.18, 0.27), step(0.72, sd));
+  alb = mix(alb, shirt, open * 0.9);
+  alb *= 1.0 - 0.45 * jacket * step(0.0, vNL.z) * (1.0 - smoothstep(0.0, 0.004, abs(abs(vL.x) - 0.011 - max(vL.y - 0.56, 0.0) * 0.1) - 0.001)) * step(0.56, vL.y) * step(vL.y, 0.84);   // lapel edge shadow
+  alb *= 1.0 - 0.5 * isTop * step(part, 0.5) * (1.0 - smoothstep(0.0, 0.01, abs(vL.y - 0.539)));             // hem shadow over the trousers
+  alb *= 1.0 - 0.4 * (cid > 0.5 && cid < 1.5 ? 1.0 : 0.0) * (1.0 - smoothstep(0.0, 0.006, abs(vL.y - 0.56)));   // belt
+  alb *= 1.0 - 0.35 * step(3.5, part) * cloth * (1.0 - smoothstep(0.0, 0.008, abs(vL.y - 0.452)));               // cuff
+  alb *= 1.0 - 0.3 * (cid > 5.5 && cid < 6.5 ? 1.0 : 0.0) * (1.0 - smoothstep(0.0, 0.01, abs(vL.y - 0.062)));     // trouser hem
+  if (vSkin > 0.5 && vL.y > 0.86 && part < 0.5) {                                                                // face
+    float front = smoothstep(0.02, 0.05, vL.z);
+    float eye = (1.0 - smoothstep(0.004, 0.013, abs(abs(vL.x) - 0.018))) * (1.0 - smoothstep(0.003, 0.009, abs(vL.y - 0.944)));
+    float brow = (1.0 - smoothstep(0.008, 0.02, abs(abs(vL.x) - 0.019))) * (1.0 - smoothstep(0.002, 0.006, abs(vL.y - 0.955)));
+    float mouth = (1.0 - smoothstep(0.007, 0.014, abs(vL.x))) * (1.0 - smoothstep(0.0015, 0.004, abs(vL.y - 0.902)));
+    float nose = (1.0 - smoothstep(0.003, 0.009, abs(vL.x))) * (1.0 - smoothstep(0.004, 0.012, abs(vL.y - 0.918)));
+    alb *= 1.0 - front * (0.6 * eye + 0.35 * brow + 0.35 * mouth + 0.18 * nose);
+    alb *= 1.0 - 0.25 * smoothstep(0.9, 0.87, vL.y);                                                              // shadow under the chin
+  }
+  vec3 warm = vec3(0.0); float rimW = 0.0, specW = 0.0;
   for (int i = 0; i < 2; i++) {
     float s = i == 0 ? 1.0 : -1.0, rc = i == 0 ? uRowC.x : uRowC.y;
     float lv = clamp(vM.z, rc - uRows.y, rc + uRows.y);      // S3R4/B: the lit stretch of each row (uRowC = its centre)
     vec3 d = vec3(s * uRows.x, uRows.z, lv) - vM; float d2 = dot(d, d); vec3 l = d * inversesqrt(d2);
-    float I = uRows.w * vGain * 1.5 / (1.0 + d2 * 0.5);
+    float I = uRows.w * vGain * 1.5 / (1.0 + d2 * 0.4);
     float nl = dot(n, l), dif = pow(max(nl * 0.8 + 0.2, 0.0), 1.4);
-    float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0) * max(nl + 0.35, 0.0) * max(-dot(l, V) + 0.25, 0.0);   // back-light edge
+    float rim = pow(1.0 - max(dot(n, V), 0.0), 2.6) * max(nl + 0.4, 0.0) * max(-dot(l, V) + 0.35, 0.0);   // back-light edge
     warm += vec3(1.0, 0.55, 0.24) * I * dif; rimW += I * rim;
+    specW += I * pow(max(dot(n, normalize(l + V)), 0.0), 26.0);
   }
   float up = n.y * 0.5 + 0.5;
-  vec3 amb = vec3(0.012, 0.034, 0.085) * (0.25 + 0.75 * up);   // S3R4/B: the blue city is the fill; figures read as blue silhouettes, not black clay
+  vec3 amb = vec3(0.032, 0.08, 0.18) * (0.3 + 0.7 * up);          // the blue city is the fill
+  vec3 kd = normalize(vec3(-0.35, 0.8, 0.5));                      // soft cool key from the open sky side
+  amb += vec3(0.03, 0.085, 0.19) * pow(max(dot(n, kd) * 0.7 + 0.3, 0.0), 1.5);
   float fr = pow(1.0 - max(dot(n, V), 0.0), 3.0);
-  vec3 alb = vAlb * (1.0 + 0.25 * vSkin);
-  vec3 c = alb * (amb + warm) + vec3(1.0, 0.5, 0.2) * rimW * 0.45 * (0.3 + alb * 3.0)
-         + vec3(0.03, 0.09, 0.22) * fr * 0.3 * (0.35 + 0.65 * up) * (0.5 + alb * 2.0)
+  float wetS = mix(0.05, 0.3, isHair) + 0.12 * vSkin;             // damp hair and skin catch the light; cloth barely
+  vec3 c = alb * (amb + warm) + vec3(1.0, 0.5, 0.2) * rimW * 0.6 * (0.3 + alb * 3.0) + vec3(1.0, 0.62, 0.34) * specW * wetS
+         + vec3(0.03, 0.1, 0.24) * fr * 0.55 * (0.35 + 0.65 * up) * (0.4 + alb * 2.4)
+         + vec3(0.05, 0.14, 0.3) * wetS * pow(max(dot(n, normalize(kd + V)), 0.0), 18.0)
          + uFill * vGain * (alb * (0.35 + 0.65 * (1.0 - up)) + fr * 0.1 * (0.3 + alb * 3.0));     // light off the wet road, from below
   c = mix(c, uFogC, 1.0 - exp(-uFogD * uFogD * vFogZ * vFogZ));
   gl_FragColor = vec4(c, 1.0);${OUT}
@@ -11583,13 +11627,17 @@ void main(){
   for (int i = 0; i < ${NL}; i++) {
     vec4 L = uL[i]; if (L.w <= 0.0) continue;
     vec3 d = L.xyz - vW; float d2 = dot(d, d); vec3 l = d * inversesqrt(d2);
-    float pool = L.w * 0.10 / (1.0 + d2 * 0.55) * (0.35 + 0.65 * max(l.y, 0.0));
+    float pool = L.w * 0.07 / (1.0 + d2 * 0.55) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
     float dh = dot(l, Hh), dv = l.y - R.y;
     float sp = exp(-dh * dh * kH - dv * dv * kV) * step(0.0, dot(l.xz, R.xz));
-    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.15 + 0.75 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));
+    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.08 + 0.5 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.02));
   }
   float fr = pow(1.0 - max(V.y, 0.0), 5.0);
-  c += vec3(0.004, 0.009, 0.018) * (0.6 + 0.8 * n9) + vec3(0.02, 0.06, 0.15) * fr * (0.3 + 0.7 * puddle);   // S3R4/B: wet blue sheen at grazing angles
+  // S4R1/B: the puddles carry the cyan city as well as the warm stalls: a sky mirror in the standing water (long, streaked
+  // toward the viewer, broken by the ripple normal), over the grazing-angle sheen
+  float skyR = smoothstep(0.02, 0.28, R.y) * (1.0 - smoothstep(0.45, 0.9, R.y));
+  c += vec3(0.004, 0.009, 0.018) * (0.6 + 0.8 * n9) + vec3(0.02, 0.06, 0.15) * fr * (0.3 + 0.7 * puddle)
+     + vec3(0.006, 0.026, 0.05) * puddle * skyR * (0.35 + 0.65 * tmNoise(vec2(vW.x * 3.0 + R.x * 9.0, vW.z * 0.35)));
   vec2 e = abs(vLoc) / uHalf;
   float a = (1.0 - smoothstep(0.7, 1.0, e.x)) * (1.0 - smoothstep(0.78, 1.0, e.y));
   c = mix(c, uFogC, 1.0 - exp(-uFogD * uFogD * vFogZ * vFogZ));
@@ -11652,26 +11700,71 @@ void main(){
         let personGeo;
         const b = newB(), w = 0xffffff;
         const P = (geo, x, y, z, sx, sy, sz, part, side, cid, vb, o) => add(b, geo, x, y, z, sx, sy, sz, w, Object.assign({ kind: part, seed: side, k2: [cid, vb || 0] }, o || {}));
+        // S4R1/B: the figure is LOFTED (was stacked cylinders / balls, which read as a mannequin at 3-10 m): every part is a
+        // skin over elliptical cross-sections with smooth normals, so shoulders slope into the arms, the waist tucks in, calves
+        // and forearms taper, the head is an ovoid with a jaw and the hair is a cap with a fringe line. Same attributes, same
+        // joint pivots (hip 0.51, knee 0.27, shoulder 0.80, elbow 0.61), so the walk cycle and every consumer are unchanged.
+        // rings: [y, rx, rz, cx, cz, squareness 0..1]
+        const lite = G === GL;
+        const loft = (rings, seg, part, side, cid, vb, x0, capT, capB) => {
+          if (lite && rings.length > 4) rings = rings.filter((r, i) => i === 0 || i === rings.length - 1 || i % 2 === 0);   // street crowds: half the sections
+          const R = rings.length, pts = [], nrm = [];
+          const at = (i, j) => {
+            const r = rings[i], a = (j / seg) * 6.2832, ca = Math.cos(a), sa = Math.sin(a), q = r[5] || 0;
+            const k = 1 / Math.pow(Math.pow(Math.abs(ca), 2 + 4 * q) + Math.pow(Math.abs(sa), 2 + 4 * q), 1 / (2 + 4 * q));     // superellipse
+            return [(x0 || 0) + (r[3] || 0) + ca * k * r[1], r[0], (r[4] || 0) + sa * k * r[2]];
+          };
+          for (let i = 0; i < R; i++) { pts.push([]); for (let j = 0; j < seg; j++) pts[i].push(at(i, j)); }
+          for (let i = 0; i < R; i++) {
+            nrm.push([]);
+            for (let j = 0; j < seg; j++) {
+              const pa = pts[i][(j + 1) % seg], pb = pts[i][(j + seg - 1) % seg], pu = pts[Math.min(i + 1, R - 1)][j], pd = pts[Math.max(i - 1, 0)][j];
+              const ax = pa[0] - pb[0], ay = pa[1] - pb[1], az = pa[2] - pb[2], bx = pu[0] - pd[0], by = pu[1] - pd[1], bz = pu[2] - pd[2];
+              let nx = by * az - bz * ay, ny = bz * ax - bx * az, nz = bx * ay - by * ax; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+              const r = rings[i], ox = pts[i][j][0] - (x0 || 0) - (r[3] || 0), oz = pts[i][j][2] - (r[4] || 0);
+              if (nx * ox + nz * oz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+              nrm[i].push([nx, ny, nz]);
+            }
+          }
+          const up = rings[R - 1][0] > rings[0][0];
+          const V = (q, n) => { b.p.push(q[0], q[1], q[2]); b.n.push(n[0], n[1], n[2]); b.c.push(1, 1, 1); b.uv.push(0, 0); b.k.push(part, side); b.k2.push(cid, vb || 0); };
+          const tri = (a, na, c, nc, d, nd) => { if (up) { V(a, na); V(d, nd); V(c, nc); } else { V(a, na); V(c, nc); V(d, nd); } };
+          for (let i = 0; i < R - 1; i++) for (let j = 0; j < seg; j++) {
+            const j1 = (j + 1) % seg;
+            tri(pts[i][j], nrm[i][j], pts[i][j1], nrm[i][j1], pts[i + 1][j1], nrm[i + 1][j1]);
+            tri(pts[i][j], nrm[i][j], pts[i + 1][j1], nrm[i + 1][j1], pts[i + 1][j], nrm[i + 1][j]);
+          }
+          const cap = (i, flip) => {
+            const r = rings[i], c = [(x0 || 0) + (r[3] || 0), r[0], r[4] || 0], n = [0, (flip ? -1 : 1) * (up ? 1 : -1), 0];
+            for (let j = 0; j < seg; j++) { const j1 = (j + 1) % seg; if (!flip) tri(c, n, pts[i][j], nrm[i][j], pts[i][j1], nrm[i][j1]); else tri(c, n, pts[i][j1], nrm[i][j1], pts[i][j], nrm[i][j]); }
+          };
+          if (capT) cap(R - 1, false); if (capB) cap(0, true);
+        };
+        const sT = lite ? 6 : 12, sL = lite ? 5 : 7, sH = lite ? 6 : 10;
+        // proportions of a real adult: shoulder breadth 0.27 of the height, head 0.094 wide x 0.13 tall, hips 0.18
         for (const e of [-1, 1]) {
-          P(G.tap, e * 0.06, 0.385, 0, 0.118, 0.27, 0.128, 1, e, 1);                         // thigh  (hip 0.51 -> knee 0.27)
-          P(G.tap, e * 0.06, 0.155, -0.004, 0.09, 0.25, 0.098, 2, e, 6);                     // shin
-          P(G.box, e * 0.062, 0.022, 0.034, 0.07, 0.044, 0.165, 2, e, 4);                    // shoe
-          P(G.sphS, e * 0.118, 0.795, 0, 0.09, 0.085, 0.1, 3, e, 0);                          // shoulder cap
-          P(G.tap, e * 0.126, 0.705, 0, 0.072, 0.21, 0.08, 3, e, 0, 0, { rz: e * 0.03 });    // upper arm (shoulder 0.80 -> elbow 0.61)
-          P(G.tap, e * 0.13, 0.525, 0.002, 0.058, 0.2, 0.064, 4, e, 7);                      // forearm
-          P(G.sphS, e * 0.131, 0.412, 0.006, 0.044, 0.074, 0.058, 4, e, 2);                   // hand
+          const lx = e * 0.048, ax = e * 0.109;
+          loft([[0.27, 0.038, 0.042, 0, 0.002], [0.33, 0.043, 0.047], [0.42, 0.049, 0.056, 0, -0.002], [0.5, 0.051, 0.06, 0, -0.004], [0.545, 0.044, 0.053, 0, -0.004]], sL, 1, e, 1, 0, lx, true, true);   // thigh (hip 0.51 -> knee 0.27)
+          loft([[0.05, 0.025, 0.029, 0, -0.004], [0.1, 0.028, 0.032, 0, -0.006], [0.19, 0.037, 0.042, 0, -0.009], [0.245, 0.036, 0.04, 0, -0.002], [0.285, 0.038, 0.042, 0, 0.002]], sL, 2, e, 6, 0, lx, true, false);   // shin with a calf
+          if (lite) P(G.box, e * 0.05, 0.022, 0.034, 0.062, 0.044, 0.155, 2, e, 4);
+          else loft([[0.0, 0.03, 0.074, 0, 0.034, 0.25], [0.022, 0.032, 0.078, 0, 0.034, 0.25], [0.045, 0.028, 0.056, 0, 0.018], [0.064, 0.026, 0.032, 0, -0.002]], 8, 2, e, 4, 0, lx + e * 0.003, true, true);   // shoe: sole, toe box, ankle collar
+          loft([[0.6, 0.026, 0.029], [0.66, 0.03, 0.034], [0.74, 0.033, 0.038], [0.79, 0.035, 0.04, -e * 0.004], [0.812, 0.026, 0.032, -e * 0.014]], sL, 3, e, 0, 0, ax, true, true);   // upper arm with the deltoid (shoulder 0.80 -> elbow 0.61)
+          loft([[0.445, 0.018, 0.021], [0.5, 0.022, 0.025], [0.57, 0.026, 0.029], [0.62, 0.026, 0.029]], sL, 4, e, 7, 0, ax, true, true);                                              // forearm
+          P(G.sphS, ax, 0.414, 0.006, 0.034, 0.07, 0.048, 4, e, 2);                           // hand
         }
-        P(G.cylT, 0, 0.555, 0, 0.215, 0.14, 0.14, 0, 0, 1);                                  // pelvis
-        P(G.tapT, 0, 0.71, 0, 0.228, 0.2, 0.144, 0, 0, 0);                                   // chest
-        P(G.sphH, 0, 0.795, 0, 0.232, 0.085, 0.146, 0, 0, 0);                                 // upper chest / trapezius
-        P(G.cyl, 0, 0.845, 0.002, 0.05, 0.08, 0.055, 0, 0, 2);                               // neck
-        P(G.sphH, 0, 0.925, 0.008, 0.108, 0.138, 0.126, 0, 0, 2);                            // head
-        P(G.sphH, 0, 0.946, -0.014, 0.119, 0.116, 0.13, 0, 0, 3);                            // hair cap
-        P(G.sph, 0, 0.865, -0.05, 0.132, 0.19, 0.064, 0, 0, 3, 1);                           // long hair
-        P(G.sphS, 0, 0.982, -0.062, 0.06, 0.06, 0.06, 0, 0, 3, 2);                            // bun
-        P(G.tapI, 0, 0.47, 0, 0.255, 0.27, 0.175, 0, 0, 0, 4);                               // coat hem
-        P(G.tapI, 0, 0.43, 0, 0.25, 0.2, 0.17, 0, 0, 1, 8);                                  // skirt
-        P(G.box, 0, 0.7, -0.102, 0.16, 0.2, 0.07, 0, 0, 5, 16);                              // backpack
+        loft([[0.45, 0.06, 0.055], [0.485, 0.088, 0.07], [0.53, 0.09, 0.072], [0.57, 0.084, 0.066]], sT, 0, 0, 1, 0, 0, true, true);                                                    // pelvis / seat
+        loft([[0.535, 0.094, 0.076, 0, 0, 0.12], [0.58, 0.088, 0.07, 0, 0, 0.12], [0.63, 0.08, 0.063, 0, 0.002, 0.1], [0.7, 0.09, 0.07, 0, 0.004, 0.12], [0.755, 0.097, 0.075, 0, 0.005, 0.15],
+          [0.797, 0.1, 0.066, 0, 0.001, 0.2], [0.812, 0.096, 0.061, 0, 0, 0.15], [0.828, 0.078, 0.052, 0, -0.002, 0.1], [0.846, 0.04, 0.04, 0, -0.002], [0.856, 0.026, 0.028]], sT, 0, 0, 0, 0, 0, true, false);                   // torso: hem, waist, ribs, chest, shoulders, collar
+        loft([[0.84, 0.021, 0.023, 0, 0.0], [0.885, 0.02, 0.023, 0, 0.006]], lite ? 5 : 8, 0, 0, 2, 0, 0, false, false);                                                               // neck
+        loft([[0.868, 0.018, 0.022, 0, 0.02], [0.882, 0.034, 0.042, 0, 0.014], [0.905, 0.044, 0.054, 0, 0.008], [0.93, 0.047, 0.058, 0, 0.005], [0.955, 0.047, 0.059, 0, 0.002],
+          [0.975, 0.041, 0.052, 0, 0.001], [0.99, 0.028, 0.036, 0, 0], [0.998, 0.01, 0.013]], sH, 0, 0, 2, 0, 0, true, true);                                                          // head: chin, jaw, cheeks, brow, crown
+        loft([[0.9, 0.043, 0.03, 0, -0.027], [0.925, 0.05, 0.045, 0, -0.016], [0.948, 0.052, 0.06, 0, -0.003], [0.972, 0.05, 0.062, 0, -0.001], [0.992, 0.04, 0.05, 0, -0.002],
+          [1.005, 0.024, 0.03, 0, -0.004], [1.01, 0.007, 0.009, 0, -0.004]], sH, 0, 0, 3, 0, 0, true, false);                                                                          // hair: nape, sides over the ears, fringe line, crown
+        loft([[0.775, 0.034, 0.014, 0, -0.05], [0.81, 0.048, 0.024, 0, -0.048], [0.87, 0.053, 0.03, 0, -0.042], [0.93, 0.055, 0.042, 0, -0.028], [0.965, 0.05, 0.045, 0, -0.018]], sH, 0, 0, 3, 1, 0, false, true);   // long hair down the back
+        P(G.sphS, 0, 0.99, -0.054, 0.054, 0.052, 0.054, 0, 0, 3, 2);                          // bun
+        loft([[0.33, 0.114, 0.092, 0, -0.004, 0.1], [0.4, 0.108, 0.087, 0, -0.002, 0.1], [0.5, 0.098, 0.08, 0, 0, 0.12], [0.6, 0.089, 0.072, 0, 0.001, 0.12]], sT, 0, 0, 0, 4, 0, false, false);   // coat skirt (open hem)
+        loft([[0.315, 0.112, 0.088], [0.4, 0.102, 0.082], [0.5, 0.093, 0.076], [0.555, 0.087, 0.07]], sT, 0, 0, 1, 8, 0, false, false);                                                // skirt
+        loft([[0.585, 0.058, 0.032, 0, -0.098, 0.5], [0.62, 0.07, 0.042, 0, -0.102, 0.5], [0.74, 0.068, 0.04, 0, -0.1, 0.5], [0.79, 0.052, 0.028, 0, -0.093, 0.5]], lite ? 6 : 10, 0, 0, 5, 16, 0, true, true);   // backpack
         P(G.umb, 0.1, 1.2, 0.06, 0.92, 0.15, 0.92, 0, 0, 5, 128);                            // umbrella canopy
         P(G.cyl, 0.1, 0.9, 0.06, 0.016, 0.6, 0.016, 0, 0, 5, 128);                           // and shaft
         personGeo = toGeo(b, true);
@@ -11768,8 +11861,8 @@ void main(){
         sg.setAttribute('aLit', new THREE.BufferAttribute(lit, 1));
         return sg;
       }
-      const TOPS = [[0.26, 0.26, 0.25], [0.2, 0.22, 0.25], [0.04, 0.04, 0.05], [0.05, 0.065, 0.12], [0.22, 0.05, 0.045], [0.07, 0.12, 0.09], [0.3, 0.21, 0.07], [0.08, 0.17, 0.22], [0.24, 0.19, 0.18], [0.11, 0.11, 0.13], [0.32, 0.27, 0.2], [0.05, 0.05, 0.065], [0.035, 0.035, 0.045], [0.06, 0.06, 0.08]];
-      const BOTS = [[0.04, 0.05, 0.085], [0.07, 0.1, 0.18], [0.03, 0.03, 0.035], [0.11, 0.105, 0.09], [0.13, 0.17, 0.25], [0.05, 0.04, 0.038], [0.2, 0.19, 0.18]];
+      const TOPS = [[0.4, 0.42, 0.45], [0.32, 0.38, 0.46], [0.37, 0.34, 0.3], [0.27, 0.32, 0.4], [0.26, 0.26, 0.25], [0.2, 0.22, 0.25], [0.04, 0.04, 0.05], [0.05, 0.065, 0.12], [0.22, 0.05, 0.045], [0.07, 0.12, 0.09], [0.3, 0.21, 0.07], [0.08, 0.17, 0.22], [0.24, 0.19, 0.18], [0.11, 0.11, 0.13], [0.32, 0.27, 0.2], [0.05, 0.05, 0.065], [0.035, 0.035, 0.045], [0.06, 0.06, 0.08]];
+      const BOTS = [[0.17, 0.22, 0.32], [0.04, 0.05, 0.085], [0.07, 0.1, 0.18], [0.03, 0.03, 0.035], [0.11, 0.105, 0.09], [0.13, 0.17, 0.25], [0.05, 0.04, 0.038], [0.2, 0.19, 0.18]];
       const HAIRS = [[0.012, 0.01, 0.01], [0.02, 0.014, 0.01], [0.012, 0.01, 0.012], [0.07, 0.04, 0.02], [0.2, 0.14, 0.07], [0.05, 0.05, 0.055], [0.14, 0.03, 0.04]];
       // a random wardrobe: variant bits, colours, build
       function outfitOf(rnd) {
@@ -12057,28 +12150,38 @@ void main(){
         const chair = (cx, cz, a, col) => {
           // a = direction the sitter faces; the back is behind (-a)
           const ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca, ry = -a + Math.PI / 2;
-          const at = (f, l, y, w, h, d, o) => add(S, G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: 1.15 }, o || {}));
-          at(0, 0, 0.245, 0.27, 0.018, 0.27);                                              // seat
-          for (const [f, l] of [[0.115, 0.115], [0.115, -0.115], [-0.125, 0.12], [-0.125, -0.12]]) at(f * 1.12, l * 1.12, 0.122, 0.024, 0.245, 0.024);   // legs
-          for (const l of [-0.123, 0.123]) { at(-0.135, l, 0.36, 0.022, 0.25, 0.026); at(0.0, l, 0.345, 0.24, 0.018, 0.03); at(0.11, l, 0.295, 0.02, 0.1, 0.026); }   // back stiles, armrests
-          at(-0.14, 0, 0.475, 0.02, 0.05, 0.27);                                           // top rail
-          for (const l of [-0.09, -0.03, 0.03, 0.09]) at(-0.138, l, 0.365, 0.014, 0.19, 0.05);   // back slats (narrow slots between)
-          at(-0.136, 0, 0.275, 0.016, 0.03, 0.25);
+          // S4R1/B: moulded monobloc chair (full-08: pale blue plastic, rounded, slatted back, dim and soft). Round dished seat,
+          // splayed tapered legs (the front pair runs up into the arm loops), a concave back of slats leaning away, curved top rail.
+          const gg = 0.8;
+          const at = (f, l, y, w, h, d, o, geo) => add(S, geo || G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: gg }, o || {}));
+          at(0.005, 0, 0.243, 0.29, 0.02, 0.29, null, G.cyl16);                              // seat pan
+          for (const l of [-1, 1]) {
+            at(0.125, l * 0.128, 0.18, 0.03, 0.37, 0.034, { rz: -0.1, rx: -l * 0.07 }, G.tap);   // front leg, up to the arm
+            at(-0.135, l * 0.122, 0.12, 0.03, 0.25, 0.034, { rz: 0.13, rx: -l * 0.07 }, G.tap);  // back leg
+            at(-0.005, l * 0.137, 0.362, 0.25, 0.016, 0.036, { rz: 0.05 });                   // arm
+            at(0.12, l * 0.137, 0.366, 0.036, 0.02, 0.036, null, G.cyl);                    // rounded arm end
+            at(-0.148, l * 0.128, 0.39, 0.024, 0.27, 0.03, { rz: 0.17 });                     // back stile
+          }
+          for (let k = 0; k < 6; k++) { const l = -0.09 + k * 0.036, cv = 0.03 * (1 - (l / 0.12) * (l / 0.12)); at(-0.15 - cv, l, 0.395, 0.012, 0.2, 0.024, { rz: 0.17, ry: -a + l * 1.6 }); }   // back slats on a curve
+          for (const l of [-0.08, 0, 0.08]) { const cv = 0.03 * (1 - (l / 0.12) * (l / 0.12)); at(-0.176 - cv, l, 0.505, 0.028, 0.085, 0.028, { rx: Math.PI / 2, ry: -a + l * 1.6 }, G.cyl); }   // top rail (three short rounds on the curve)
+          at(-0.14, 0, 0.285, 0.014, 0.04, 0.23, { rz: 0.17 });                              // lower back web
           chairs++; seats.push([cx, cz, a]);
         };
-        const tables = [[-1.9, 8.2], [1.95, 8.6], [-3.3, 9.9], [3.2, 10.6], [-0.9, 11.6], [-1.45, -8.3], [1.7, -8.6], [0.0, -9.6]].filter((t) => freeAt(t[0], Math.min(t[1], HV), 0.5) && Math.hypot(t[0] - RC[0], t[1] - RC[1]) > 1.7);
+        const tables = [[-1.9, 8.2], [1.95, 8.6], [-3.3, 9.9], [3.2, 10.6], [-0.9, 11.6], [-1.45, -8.3], [1.7, -8.6], [0.0, -9.6]].filter((t) => freeAt(t[0], Math.min(t[1], HV), 0.5) && Math.hypot(t[0] - RC[0], t[1] - RC[1]) > 2.5);
         for (const [tx, tz] of tables) {
           add(S, G.cyl, tx, 0.2, tz, 0.035, 0.4, 0.035, 0x1a1c20);
           add(S, G.cyl, tx, 0.015, tz, 0.26, 0.02, 0.26, 0x1a1c20);
-          add(S, G.cyl16, tx, 0.405, tz, 0.44, 0.02, 0.44, 0x59606c);
+          add(S, G.cyl16, tx, 0.405, tz, 0.44, 0.016, 0.44, 0x4a5868, { g: 0.8 }); add(S, G.cyl16, tx, 0.392, tz, 0.4, 0.014, 0.4, 0x2a3038); add(S, G.tapI, tx, 0.05, tz, 0.13, 0.06, 0.13, 0x1a1c20);   // S4R1/B: thin top + under-rim + pedestal cone
           for (let i = 0; i < 3; i++) if (rnd() < 0.6) { const a = rr(0, 6.28), r = rr(0.03, 0.15); add(S, G.cyl, tx + Math.cos(a) * r, 0.445, tz + Math.sin(a) * r, 0.035, 0.06, 0.035, pick([0xd8c8a0, 0x3a6a5a, 0xc23a3a])); }
           const nc = 2 + Math.floor(rnd() * 3), a0 = rr(0, 6.28);
-          for (let c = 0; c < nc; c++) { const a = a0 + (c * 6.283) / nc + rr(-0.3, 0.3), r = rr(0.36, 0.44); chair(tx + Math.cos(a) * r, tz + Math.sin(a) * r, a + Math.PI, c % 3 === 2 ? 0x7a9ac0 : 0xe0e8f4); }
+          for (let c = 0; c < nc; c++) { const a = a0 + (c * 6.283) / nc + rr(-0.3, 0.3), r = rr(0.36, 0.44); chair(tx + Math.cos(a) * r, tz + Math.sin(a) * r, a + Math.PI, c % 3 === 2 ? 0x6f8fb6 : c % 3 === 1 ? 0x8fa9c6 : 0x7f9cc0); }
         }
+        // S4R1/B (full-08): two empty pale chairs low in the 'reel' camera's foreground (soft, out of focus), turned away from it
+        { const fu = GAL * 0.78, fv = -0.63; chair(RC[0] + fu * 1.7 + fv * 0.42, RC[1] + fv * 1.7 - fu * 0.42, Math.atan2(fv, fu) + 0.5, 0x8fa9c6); chair(RC[0] + fu * 2.3 - fv * 0.55, RC[1] + fv * 2.3 + fu * 0.55, Math.atan2(fv, fu) - 2.2, 0x7f9cc0); seats.length -= 2; }
         // planters (gap 24): boxed broad-leaf plants at the stall-row ends and between tables, one palm by the gallery
         let planters = 0;
         const planter = (u, v, big) => {
-          if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.25)) return;
+          if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.25) || Math.hypot(u - RC[0], v - RC[1]) < 2.8) return;   // S4R1/B: no dark box in front of the 'reel' camera
           const bw = big ? 0.5 : 0.36, bh = big ? 0.3 : 0.24;
           add(S, G.box, u, bh / 2, v, bw, bh, bw, 0x2c2e36); add(S, G.box, u, bh + 0.01, v, bw + 0.03, 0.03, bw + 0.03, 0x3a3c46);
           const nl = big ? 16 : 11;
@@ -12090,7 +12193,7 @@ void main(){
           }
           planters++;
         };
-        for (const [u, v, big] of [[-2.5, 7.15, 1], [2.55, 7.2, 0], [-3.9, 7.3, 0], [-2.4, -7.3, 0], [2.4, -7.3, 1], [4.2, 9.0, 1], [-0.2, 10.3, 0]]) planter(u, v, big);
+        for (const [u, v, big] of [[-2.5, 7.15, 1], [2.55, 7.2, 0], [-3.9, 7.3, 0], [-2.4, -7.3, 0], [2.4, -7.3, 1], [4.2, 9.0, 1], [-4.1, 11.2, 0]]) planter(u, v, big);   // S4R1/B: the last one stood 0.8 m in front of the aisle camera (a black block in the foreground)
         const palm = (u, v, hgt) => {
           if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.2)) return;
           add(S, G.box, u, 0.12, v, 0.42, 0.24, 0.42, 0x2c2e36);
@@ -12160,6 +12263,28 @@ void main(){
           }
           if (ch) o.instanceMatrix.needsUpdate = true;
         });
+        // S4R1/B: the plaza's ribbed tube walkway can run straight through the market footprint (its arch ribs and thick cyan
+        // floor LED then cross every market shot). When it overlaps the market, fold the whole tube away.
+        {
+          const dq0 = window.__cityscapeSteampunk && window.__cityscapeSteampunk.deckQuery, tb = dq0 && dq0.tube;
+          if (tb) {
+            const F0 = dq0.F, ax = F0.wx(tb.x0, tb.z), az = F0.wz(tb.x0, tb.z), bx = F0.wx(tb.x0 + tb.len, tb.z), bz = F0.wz(tb.x0 + tb.len, tb.z);
+            const dl = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / dl, dz = (bz - az) / dl, inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+            let hit = false;
+            for (let k = 0; k <= 10 && !hit; k++) { _v.set(ax + dx * dl * k / 10, Y, az + dz * dl * k / 10).applyMatrix4(inv); if (Math.abs(_v.x) < HU + 1.5 && _v.z > -HV - 1.5 && _v.z < CV1 + 1.5) hit = true; }
+            if (hit && Math.abs(tb.y - Y) < 1.5) scene.traverse((o) => {
+              if (!o.isInstancedMesh || !/^sp/.test(o.name) || o.name === 'spPeople') return;
+              let ch = false;
+              for (let i = 0; i < o.count; i++) {
+                o.getMatrixAt(i, _m); _v.setFromMatrixPosition(_m).applyMatrix4(o.matrixWorld);
+                if (_v.y < tb.y - 0.01 || _v.y > tb.y + 3.4) continue;
+                const t = (_v.x - ax) * dx + (_v.z - az) * dz, d = Math.abs((_v.x - ax) * dz - (_v.z - az) * dx);
+                if (t > -0.8 && t < dl + 0.8 && d < 2.45) { _m.makeScale(0, 0, 0); _m.setPosition(0, -500, 0); o.setMatrixAt(i, _m); ch = true; }
+              }
+              if (ch) o.instanceMatrix.needsUpdate = true;
+            });
+          }
+        }
         // ── bake the warm stall light into the solid geometry ─────────────
         const sg = bakeLit(toGeo(S), lights);
 
@@ -12197,7 +12322,7 @@ void main(){
           const L = fl[i];
           if (!L) { uL.value[i].set(0, 0, 0, 0); continue; }
           _v.set(L[0], L[1], L[2]).applyMatrix4(root.matrixWorld); uL.value[i].set(_v.x, _v.y, _v.z, L[3]);
-          _c.set(L[4]); uLC.value[i].set(_c.r, _c.g * 0.72, _c.b * 0.4);   // pushed to amber: the grade cools near-whites
+          _c.set(L[4]); uLC.value[i].set(_c.r * 0.8 + _c.g * 0.12, _c.g * 0.82, _c.b * 0.5);   // amber (the grade cools near-whites); S4R1/B: red signs no longer paint the floor pure red
         }
         api.site = { plaza: p.name, y: Y, center: W(0, 0, 0), rot: st.rot, halfU: HU, halfV: HV, free: +st.free.toFixed(2), trestle: st.trestle, yaw: root.rotation.y };
         api.shots = {
