@@ -11668,7 +11668,7 @@ void main(){
     float pool = L.w * 0.07 / (1.0 + d2 * 0.55) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
     float dh = dot(l, Hh), dv = l.y - R.y;
     float sp = exp(-dh * dh * kH - dv * dv * kV) * step(0.0, dot(l.xz, R.xz));
-    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.26 + 1.15 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));   // S4R3/B: glossy wet deck (was 0.08 + 0.5: read as matte)
+    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.4 + 1.5 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));   // S4R3/B: glossy wet deck (was 0.08 + 0.5: read as matte)
   }
   float fr = pow(1.0 - max(V.y, 0.0), 5.0);
   // S4R1/B: the puddles carry the cyan city as well as the warm stalls: a sky mirror in the standing water (long, streaked
@@ -26163,6 +26163,7 @@ void main() {
             if ((dx * f.n[0] + dz * f.n[1]) / l < 0.3) return false;
             for (const o of OCC) {
               if (o === f.b || o.top < y + 2 || (Math.abs(o.x - f.b.x) < 0.5 && Math.abs(o.z - f.b.z) < 0.5)) continue;
+              if (c[3] && Math.abs(o.x - c[0]) < o.w / 2 + 3 && Math.abs(o.z - c[2]) < o.d / 2 + 3) continue;   // S4R3/B: close cameras stand ON a podium / deck box
               let t0 = 0, t1 = 1;
               for (const [p, d, c0, hf] of [[ox, dx, o.x, o.w / 2], [oz, dz, o.z, o.d / 2]]) {
                 if (Math.abs(d) < 1e-6) { if (Math.abs(p - c0) > hf) { t0 = 2; break; } continue; }
@@ -26296,6 +26297,85 @@ void main() {
           for (const e of cnd) { if (nC >= 10) break; take(e); }
           api.stats.crimsonAccents = nC; api.stats.crimsonCand = cnd.length;
         }
+        // ── S4R3/B CLOSE ACCENTS ── reel full-09: from the terrace and the street the city behind carries crimson katakana
+        // at two depths (a tall vertical column and a horizontal word). The hero signs above are chosen for the wide cameras
+        // and sit at 55-140 m; these are chosen by line of sight and view cone from the close cameras (terrace market, deck,
+        // street), low enough to sit inside their frames. Same instanced batches: 0 new draw calls.
+        if (api._sees) {
+          const TMs = (window.__cityTerraceMarket && window.__cityTerraceMarket.shots) || {}, CC = [];
+          for (const k of ['crowd', 'reel', 'aisle']) if (TMs[k]) CC.push([TMs[k].p, TMs[k].t, 0.13, 0.78]);   // [pos, look, tan(elevation), min cos of the half cone]
+          CC.push([[-174.2, 1, -22.7], [30.8, 66, -23], 0.3, 0.9, 0.1], [[-52, 15.5, 10], [-90, 22, -60], 0.2, 0.86, 0.15], [[20, 0.5, 112], [70, 3.5, 113.5], 0.22, 0.9, 0.1], [[-96, 27, 12], [-42, 23, -30], 0.06, 0.9]);   // 5th: min cos between the face normal and the camera (0.1 = flank walls along a street, seen obliquely)
+          const RBo = window.__cityReelB, all = [];
+          const mk = (b, top) => { for (let k = 0; k < 4; k++) { const n = NRM[k], fw = n[0] ? b.d : b.w, off = n[0] ? b.w / 2 : b.d / 2; if (fw >= 7) all.push({ b: { x: b.x, z: b.z, top, h: b.h || top }, n, fw, fx: b.x + n[0] * off, fz: b.z + n[1] * off, clr: 45, vis: 1 }); } };
+          for (const b of B) if (b.h >= 34 && !(mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) mk(b, b.top);
+          for (const t of ((RBo && RBo.towersList) || [])) if (!t.cyl && t.top - t.y > 40) mk({ x: t.x, z: t.z, w: t.w, d: t.d, h: t.top - t.y }, t.top);
+          let nA = 0; const mine2 = [];
+          CC.forEach((cc, ci) => {
+            const c = cc[0], vx = cc[1][0] - c[0], vz = cc[1][2] - c[2], vl = Math.hypot(vx, vz) || 1, cnd = []; const dbg = [0,0,0,0]; (api.stats.ccDbg = api.stats.ccDbg || []).push(dbg);
+            for (const f of all) {
+              const dx = f.fx - c[0], dz = f.fz - c[2], l = Math.hypot(dx, dz);
+              if (l < 28 || l > 230 || (dx * vx + dz * vz) / (l * vl) < cc[3]) continue;
+              dbg[0]++;
+              if (-(dx * f.n[0] + dz * f.n[1]) / l < (cc[4] || 0.35)) continue;                       // the face must look back at the camera
+              dbg[1]++;
+              let y = Math.max(14, c[1] + l * cc[2] * (0.75 + 0.6 * hs(f.fx * 0.71, f.fz * 0.29))), ok = false;
+              for (const yTop = Math.min(f.b.top - 8, c[1] + l * 0.6); y <= yTop; y += 5) if (api._sees(f, y, [c[0], c[1], c[2], 1])) { ok = true; break; }   // the lowest height with a clear line to the camera
+              if (!ok) continue;
+              dbg[3]++;
+              if (!used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 12) || !mine2.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 18)) continue;
+              cnd.push({ f, y, l });
+            }
+            cnd.sort((a, b2) => a.l - b2.l);
+            // BLADE signs: along a street the faces that look back at the camera are hidden behind their neighbours; what the
+            // camera sees are the flanking walls, so hang the sign off a flank's near corner, perpendicular to the wall
+            if (cnd.length < 2) {
+              const ux = vx / vl, uz = vz / vl, k0 = Math.abs(ux) > Math.abs(uz) ? (ux > 0 ? 1 : 0) : (uz > 0 ? 3 : 2), n = NRM[k0];   // axis normal facing the camera
+              const bl = [];
+              for (const b of B) {
+                if (b.h < 34 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
+                const nx = b.x + n[0] * b.w / 2, nz = b.z + n[1] * b.d / 2;                       // centre of the face toward the camera
+                const al = (nx - c[0]) * ux + (nz - c[2]) * uz, lat = (nx - c[0]) * uz - (nz - c[2]) * ux;
+                const hw = n[0] ? b.d / 2 : b.w / 2, gap = Math.abs(lat) - hw;
+                if (al < 35 || al > 210 || gap < 2.5 || gap > 26) continue;
+                const gs = Math.min(Math.max(2.0, al * 0.034), 5.2, gap * 0.8), sg = lat > 0 ? -1 : 1;     // toward the view axis
+                // corner of the face nearest the axis, pushed out by 0.7 glyph
+                const tx = n[0] ? 0 : (c[0] + ux * al > nx ? 1 : -1), tz = n[0] ? (c[2] + uz * al > nz ? 1 : -1) : 0;
+                const f = { b: { x: b.x, z: b.z, top: b.top, h: b.h }, n, fw: gs * 1.6, fx: nx + tx * (hw + gs * 0.75) - n[0] * 0.5, fz: nz + tz * (hw + gs * 0.75) - n[1] * 0.5, clr: 45, vis: 1, blade: true };
+                let y = Math.max(14, c[1] + al * cc[2] * (0.8 + 0.5 * hs(b.x * 0.31, b.z * 0.77))), ok = false;
+                for (const yTop = Math.min(b.top - 8, c[1] + al * 0.6); y <= yTop; y += 5) if (api._sees(f, y, [c[0], c[1], c[2], 1])) { ok = true; break; }
+                if (ok && mine2.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 18)) bl.push({ f, y, l: al });
+              }
+              bl.sort((a, b2) => a.l - b2.l);
+              if (bl[0]) { cnd.length = 0; cnd.push(bl[0]); const fr = bl.find((e) => e.l > bl[0].l * 1.5); if (fr) cnd.push(fr); for (const e of bl) if (!cnd.includes(e)) cnd.push(e); }
+              dbg[2] = bl.length;
+            }
+            // two depths: the nearest open face and one at least 1.6x farther
+            const picks = []; if (cnd[0]) { picks.push(cnd[0]); const fr = cnd.find((e) => e.l > cnd[0].l * 1.5 && Math.hypot(e.f.fx - cnd[0].f.fx, e.f.fz - cnd[0].f.fz) > 25); if (fr) picks.push(fr); }
+            picks.forEach((e, pi) => {
+              if (nA >= 12) return;
+              const f = e.f, row = [0, 1, 3, 2, 5, 4, 7, 6][(ci * 2 + pi) % 8], nG = [...WORDS[row]].length, vert = pi === 0 || !!f.blade;
+              const gs = f.blade ? f.fw / 1.6 : vert ? Math.min(Math.max(2.4, e.l * 0.045), 5.5, f.fw * 0.42) : Math.min((f.fw - 0.6) / (nG + 0.8), Math.max(2.0, e.l * 0.022), 5);
+              if (gs < 1.6) return;
+              const y = vert ? Math.min(f.b.top - gs * (nG + 1) / 2 - 3, e.y + gs * nG * 0.25) : e.y;
+              signs.push({ f, row, n: nG, vert: vert ? 1 : 0, gs, y, lat: vert && !f.blade ? Math.max(0, f.fw / 2 - gs * 0.72) * (hs(f.fx, 6.3) < 0.5 ? -1 : 1) : 0, c: f.blade ? [1.5, 0.05, 0.15] : [1.15, 0.04, 0.12], seed: hs(f.fx + ci, 27.7 + pi) });
+              used.push(f); mine2.push(f); nA++;
+            });
+          });
+          // the street canyon of the 'jellyfish axis' camera ([-174, 1, -23] looking east): its flank walls are seen obliquely, so
+          // two tall crimson columns go flat on them at two depths (full-09: イネーション on the near tower). Only when the
+          // towers of the default layout are there.
+          {
+            const BBo = window.__cityBlocksB, T = ((RBo && RBo.towersList) || []).concat((BBo && BBo.infill) || []);
+            const onFlank = (x, zf, sgn) => T.find((t) => Math.abs(t.z + sgn * t.d / 2 - zf) < 0.8 && Math.abs(t.x - x) < t.w / 2 - 2.5 && t.top > 60);
+            for (const [x, zf, sgn, y, gs, row] of [[-144, -9.9, -1, 21, 2.7, 1], [-134.5, -9.9, -1, 41, 3.4, 0], [-152, -36.5, 1, 19, 2.4, 3]]) {
+              const t = onFlank(x, zf, sgn); if (!t) continue;
+              const nG = [...WORDS[row]].length;
+              signs.push({ f: { b: { x: t.x, z: t.z, top: t.top, h: t.top - (t.y || 0) }, n: [0, sgn], fw: t.w, fx: t.x, fz: zf, clr: 45, vis: 1 }, row, n: nG, vert: 1, gs, y, lat: x - t.x, c: [1.5, 0.05, 0.15], seed: hs(x, 31.7) });
+              nA++;
+            }
+          }
+          api.stats.closeAccents = nA;
+        }
         const rotY = (n) => Math.atan2(n[0], n[1]);
         const inst = (geo, mat, count, name, order) => { const im = new THREE.InstancedMesh(geo, mat, count); im.name = name; im.renderOrder = order; im.frustumCulled = false; im.userData.reelKeep = true; return im; };
         const add = (im, cull) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; root.add(im); meshes.push(im); if (LOD) LOD.register(im, { near: im, cull }); };
@@ -26416,7 +26496,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#8a1a9c') }, uFogDen = { value: 0.00155 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#76158c') }, uFogDen = { value: 0.00155 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -27216,7 +27296,7 @@ void main() {
       }
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#8a1a9c', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#76158c', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -29219,6 +29299,19 @@ void main(){
         const jg = scene.getObjectByName('reelJellyGlow'); if (jg) { if (dimState.jelly < 0.99) jg.layers.set(7); else jg.layers.set(0); }
         const bl = window.__cityBloom, fg = bl && bl.mist && bl.mist.mat && bl.mist.mat.uniforms.uFg;
         if (fg) { if (jfog0 == null) jfog0 = fg.value.w; fg.value.w = jfog0 * dimState.jelly; }
+        // S4R3/B (full-05): behind the cabin's tinted glass the line-drawn bell sank to a faint grey-blue; the reel's is a
+        // saturated electric blue, the brightest thing in the frame. In the close jellyfish shots the bell's own lines are
+        // boosted and pushed to blue (runtime patch of the jellyfish material: one uniform, 1 everywhere else).
+        const jm = scene.getObjectByName('reelJellyfish'), jmat = jm && jm.material;
+        if (jmat && jmat.uniforms) {
+          if (!jmat.uniforms.uKitGain && jmat.fragmentShader.indexOf('gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0), 1.0);') >= 0) {
+            jmat.uniforms.uKitGain = { value: 1 };
+            jmat.fragmentShader = jmat.fragmentShader.replace('uniform float uTime;', 'uniform float uTime; uniform float uKitGain;')
+              .replace('gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0), 1.0);', '{ float jk = max(jc.r, max(jc.g, jc.b)); jc = mix(jc, vec3(0.05, 0.3, 1.0) * jk, clamp((uKitGain - 1.0) * 0.7, 0.0, 0.88)) * uKitGain; }\n  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0 / uKitGain), 1.0);');
+            jmat.needsUpdate = true;
+          }
+          if (jmat.uniforms.uKitGain) jmat.uniforms.uKitGain.value = dimState.jelly < 0.99 ? 2.6 : 1;
+        }
       }
 
       // ── shots: kit / dim / portrait flags ────────────────────────────────
