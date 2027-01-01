@@ -27197,7 +27197,7 @@ void main(){
         [196, -130, 15, 15, 106, 1, 10], [172, -176, 17, 15, 176, 0, 8], [150, -100, 11, 11, 300, 2, 6], [230, -160, 13, 14, 124, 0, 10], [160, -214, 13, 12, 96, 0, 10],
         [108, -104, 12, 12, 220, 0, 10], [230, -118, 12, 13, 185, 0, 10],
         [150, 58, 14, 14, 230, 0, 25], [190, 165, 14, 13, 210, 0, 25], [102, 172, 13, 14, 240, 0, 12], [140, 190, 13, 13, 150, 1, 25],
-        [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16]];
+        [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16], [198, -88, 12, 12, 64, 1, 14]];
       const POOLS0 = [[201, -152, 27, 1.0]];   // x, z, radius, strength (canyon floor of the hero set)
       const HERO = /Megatower canyon look-down|Balcony rail, canyon look-down/;
       const ZONES = [[118, -130, 8], [99, 47, 8], [-93, -62, 8], [172.7, -72.7, 12], [35.5, 61, 8], [-65.2, -1, 12], [-45.2, -1, 12],
@@ -27412,7 +27412,7 @@ void main(){
   float pocket = smoothstep(0.58, 0.86, kn) * smoothstep(0.3, 0.62, kn2);
   float colOn = step(0.9, rh(vec2(cid.x, seed * 5.3 + fid))) * step(0.45, rh(vec2(cid.x * 0.37 + seed, floor(cid.y / 11.0 + rh(vec2(cid.x, 2.0)) * 3.0))));
   float rowOn = step(rh(vec2(cid.y, seed * 3.1 + fid)), 0.035) * step(0.5, rh(vec2(floor(cid.x / 13.0), cid.y + seed)));
-  float prob = 0.02 + 0.36 * pocket + 0.55 * colOn * step(0.35, rh(cid + 4.1)) + 0.62 * rowOn;
+  float prob = 0.018 + 0.28 * pocket + 0.55 * colOn * step(0.35, rh(cid + 4.1)) + 0.62 * rowOn;
   float lit = step(rh(cid + seed * 31.7 + fid * 3.0), prob) * step(5.0, hy) * step(hy, H - 3.0) * (1.0 - plant) * (1.0 - roof);
   float pk = rh(cid + 7.7 + seed);
   vec3 wc = pk < 0.62 ? vec3(0.62, 0.86, 1.0) : pk < 0.9 ? vec3(0.28, 0.56, 1.0) : vec3(1.0, 0.7, 0.42);
@@ -27430,7 +27430,7 @@ void main(){
     shape *= mix(1.0, room * 0.75, nearK); }
   float bright = 0.3 + 0.7 * rh(cid + 2.3) + 0.35 * rowOn;
   float flick = 1.0 - 0.7 * step(0.988, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.96, rh(cid + 1.9));
-  col += wc * lit * shape * bright * flick * 2.3;
+  col += wc * lit * shape * bright * flick * 2.0;
   col += wc * prob * 0.02 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
   // broken vertical edge LEDs (slabs)
   if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5) {
@@ -27477,6 +27477,34 @@ void main(){
 }`,
       });
       megaMat.extensions = { derivatives: true };
+      // roof plant: dark metal that only catches the haze from above
+      const roofMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+varying vec3 vN; varying vec3 vW; varying float vSd;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vSd = fract(instanceMatrix[3].x * 0.173 + instanceMatrix[3].z * 0.291);
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vN; varying vec3 vW; varying float vSd;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN);
+  vec3 col = vec3(0.0045, 0.006, 0.009) * (0.5 + 0.7 * vSd) * (0.45 + 0.55 * max(n.y, 0.0));
+  col += vec3(0.006, 0.02, 0.038) * max(n.y, 0.0) + vec3(0.003, 0.009, 0.018) * smoothstep(-0.2, 1.0, dot(n, vec3(-0.55, 0.0, 0.83)));
+  col *= 0.8 + 0.2 * step(0.5, fract(vW.y * 2.2));
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
       // blue LED-spine tower: stacked drums wrapped in lit floor bands (reel full-04, behind the black slab)
       const spineMat = new THREE.ShaderMaterial({
         uniforms: fogUni(), fog: true,
@@ -27812,15 +27840,47 @@ void main(){
 
         // 1. megatowers in the reel tower skin (slabs + drums), spine drums in their own band skin
         const slabs = T.filter((t) => t.kind === 0), drums = T.filter((t) => t.kind === 1), spines = T.filter((t) => t.kind === 2);
+        // some slabs step back to a penthouse crown (reel full-04: the black slab's notched head)
+        const slabInst = [];
+        for (const t of slabs) {
+          slabInst.push({ x: t.x, z: t.z, w: t.w, d: t.d, y: 0, h: t.top, seed: t.seed, led: hh(t.x, t.z, 21) < 0.55 ? 1 : 0 });
+          if (hh(t.x, t.z, 22) < 0.62) {
+            const cw = t.w * (0.5 + 0.2 * hh(t.x, t.z, 23)), cd = t.d * (0.55 + 0.2 * hh(t.x, t.z, 24)), ch = 7 + 11 * hh(t.x, t.z, 25);
+            const cx = t.x + (t.w - cw) * 0.5 * (hh(t.x, t.z, 26) < 0.5 ? -0.7 : 0.7), cz = t.z + (t.d - cd) * 0.5 * (hh(t.x, t.z, 27) - 0.5) * 1.2;
+            t.crown = { x: cx, z: cz, hw: cw / 2, hd: cd / 2, top: t.top + ch };
+            slabInst.push({ x: cx, z: cz, w: cw, d: cd, y: t.top, h: ch, seed: t.seed + 1.5, led: 0 });
+          }
+        }
         const mk = (geo, list, name, cyl) => {
           if (!list.length) return;
           const g = geo.clone(), m = new THREE.InstancedMesh(g, megaMat, list.length), aT = new Float32Array(list.length * 4);
-          list.forEach((t, i) => { _m.makeScale(t.w, t.top, t.d).setPosition(t.x, 0, t.z); m.setMatrixAt(i, _m); aT.set([cyl, t.seed, cyl ? 0 : (hh(t.x, t.z, 21) < 0.55 ? 1 : 0), 0], i * 4); });
+          list.forEach((t, i) => { _m.makeScale(t.w, t.h, t.d).setPosition(t.x, t.y, t.z); m.setMatrixAt(i, _m); aT.set([cyl, t.seed, t.led, 0], i * 4); });
           g.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 4));
           m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, name); lod(m);
         };
-        mk(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), slabs, 'lkdMegaSlabs', 0);
-        mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 48, 1).translate(0, 0.5, 0), drums, 'lkdMegaDrums', 1);
+        mk(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), slabInst, 'lkdMegaSlabs', 0);
+        mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 48, 1).translate(0, 0.5, 0), drums.map((t) => ({ x: t.x, z: t.z, w: t.w, d: t.d, y: 0, h: t.top, seed: t.seed, led: 0 })), 'lkdMegaDrums', 1);
+        // roof plant on every megatower: chillers, tanks on legs, duct runs, masts with a red tip (dark silhouettes, 2 draws)
+        const rBox = [], rCyl = [];
+        for (const t of T) {
+          if (t.kind === 2) continue;
+          const n = 7 + Math.floor(hh(t.x, t.z, 100) * 5);
+          for (let k = 0; k < n; k++) {
+            const r1 = hh(t.x + k, t.z, 101), r2 = hh(t.x, t.z + k, 102), r3 = hh(t.x + k, t.z - k, 103);
+            let x, z;
+            if (t.kind === 1) { const a = r1 * 6.283, rr = Math.sqrt(r2) * (t.hw - 3.5); x = t.x + Math.cos(a) * rr; z = t.z + Math.sin(a) * rr; }
+            else { x = t.x + (r1 - 0.5) * (t.w - 6); z = t.z + (r2 - 0.5) * (t.d - 6); }
+            const c = t.crown; if (c && Math.abs(x - c.x) < c.hw + 2.2 && Math.abs(z - c.z) < c.hd + 2.2) continue;
+            if (r3 < 0.38) { const w = 2 + 2.6 * r1, d = 1.6 + 3 * r2, h = 1 + 1.1 * r3 * 2.6; rBox.push([x, t.top + h / 2, z, w, h, d]); }
+            else if (r3 < 0.62) { const rad = 1.1 + 1.0 * r1, h = 1.8 + 2 * r2; rCyl.push([x, t.top + 1.1 + h / 2, z, rad, h]); for (const [sx, sz] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) rBox.push([x + sx * rad * 0.6, t.top + 0.55, z + sz * rad * 0.6, 0.16, 1.1, 0.16]); }
+            else if (r3 < 0.8) { const L = 5 + 9 * r1, ax = r2 < 0.5; rBox.push([x, t.top + 0.45, z, ax ? Math.min(L, t.w - 4) : 0.5, 0.5, ax ? 0.5 : Math.min(L, t.d - 4)]); }
+            else { const h = 7 + 10 * r1; rBox.push([x, t.top + h / 2, z, 0.18, h, 0.18], [x, t.top + 0.5, z, 0.9, 1.0, 0.9]); light(x, t.top + h + 0.2, z, RED, 2.6, 0.45, 0.82 + 0.002 * k, 0); }
+          }
+        }
+        if (rBox.length) { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), roofMat, rBox.length); rBox.forEach((q, i) => { _m.makeScale(q[3], q[4], q[5]).setPosition(q[0], q[1], q[2]); m.setMatrixAt(i, _m); }); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdRoofBoxes'); lod(m, 700); }
+        if (rCyl.length) { const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), roofMat, rCyl.length); rCyl.forEach((q, i) => { _m.makeScale(q[3], q[4], q[3]).setPosition(q[0], q[1], q[2]); m.setMatrixAt(i, _m); }); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdRoofTanks'); lod(m, 700); }
+        // red sparkles on the crowns of the existing colossal towers too (the reel's look-downs are dotted with them)
+        for (const t of ((RB && RB.towersList) || [])) { if (T.some((q) => Math.abs(t.x - q.x) < q.hw && Math.abs(t.z - q.z) < q.hd)) continue; light(t.x, t.top + 1.4, t.z, RED, 3.0, 0.6, hh(t.x, t.z, 110), hh(t.x, t.z, 111) < 0.55); }
         if (spines.length) {
           const secs = [];
           for (const t of spines) { const r = t.hw; secs.push([t.x, t.z, r, 0, t.top * 0.46], [t.x, t.z, r * 0.84, t.top * 0.46, t.top * 0.76], [t.x, t.z, r * 0.66, t.top * 0.76, t.top]); }
@@ -27844,7 +27904,8 @@ void main(){
         for (const t of slabs) {
           const cs = [[1, 1], [-1, -1], [1, -1], [-1, 1]];
           cs.forEach(([sx, sz], k) => { if (hh(t.x + sx, t.z + sz, 51) < 0.5) return; light(t.x + sx * (t.hw - 0.8), t.top + 0.9, t.z + sz * (t.hd - 0.8), RED, 3.2, 0.7, hh(t.x + k, t.z - k, 52), hh(t.x + sx, t.z + sz, 53) < 0.45); });
-          light(t.x + (hh(t.x, t.z, 54) - 0.5) * t.hw, t.top + 6, t.z + (hh(t.x, t.z, 55) - 0.5) * t.hd, RED, 3.4, 0.85, hh(t.x, t.z, 56), 1);
+          if (t.crown) light(t.crown.x + t.crown.hw - 0.6, t.crown.top + 0.8, t.crown.z - t.crown.hd + 0.6, RED, 3.4, 0.85, hh(t.x, t.z, 56), 1);
+          else light(t.x + (hh(t.x, t.z, 54) - 0.5) * t.hw, t.top + 6, t.z + (hh(t.x, t.z, 55) - 0.5) * t.hd, RED, 3.4, 0.85, hh(t.x, t.z, 56), 1);
           for (let k = 0; k < 4; k++) light(t.x - t.hw * 0.5 + k * 2.2, t.top + 0.5, t.z + t.hd - 1.6, RED, 1.6, 0.42, 0.82 + k * 0.001, 0);   // steady dash row inside the parapet
           if (hh(t.x, t.z, 57) < 0.55) {
             const face = hh(t.x, t.z, 58) < 0.5 ? 1 : -1, onX = hh(t.x, t.z, 59) < 0.5, y0 = t.top * (0.42 + 0.3 * hh(t.x, t.z, 60)), c = BLUE[Math.floor(hh(t.x, t.z, 61) * 3) % 3];
@@ -28001,7 +28062,8 @@ void main(){
           m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; keep(m, 'lkdFogDecks', 12);
         }
         api.stats.decks = decks.length;
-        if (mist) { const src = mist.poolSrc || [], mine = POOLS.map((p) => [p[0], p[1], p[2], p[3]]); mist.pools = mine.concat(src.filter((q) => mine.every((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 70))).slice(0, 8); }
+        // (the pools that were already there stay, a little tighter and hotter: the review called them a broad flat wash)
+        if (mist) { const src = mist.poolSrc || [], mine = POOLS.map((p) => [p[0], p[1], p[2], p[3]]); mist.pools = mine.concat(src.filter((q) => mine.every((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 70)).map((q) => [q[0], q[1], q[2] * 0.8, q[3] * 1.08])).slice(0, 8); }
         api.stats.draws = root.children.length;
         console.log('LD: megatowers ' + T.map((t) => [t.id, Math.round(t.x), Math.round(t.z), t.top, t.kind].join('/')).join(' ') + ' rejected ' + api.stats.rejected.join(' ') + ' ' + JSON.stringify(api.stats));
         return true;
