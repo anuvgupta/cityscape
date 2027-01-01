@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.90)
+## Current State (v0.91)
+
+Season 4 model detail pass: street vehicles (merged from the detailer branch; aerial/canyon/kerb/poster draw calls +0 to +3, triangles +1 to +6%).
+- Van: its own one-box body (short hood, raked windscreen, tall box, wheel arches, mirrors) instead of the car scaled up. Shader glass with rain beads, panel seams, roof ribs, livery band, grille, headlamps with DRL strip, stacked tail lamps
+- City bus: new 10.4 m flat-front low-floor body with roof HVAC pods. Lit saloon behind pillared glazing (ceiling tubes, seat backs, seated and standing riders), door leaves, dim cab, amber dot-matrix destination blind, marker and tail lamps, two liveries
+- Taxi: lit amber roof sign with glyph bars, checker belt on the doors, stronger amber paint
+- Far LOD (45-180 m): van and bus get their own profiles with a lit bus window band and baked head/tail lenses; big flat faces dimmed
+- Shared: instance kind maps to a variant (car/taxi/van/bus) in one GLSL helper; per-vertex variant attribute drops the other variants' parts in the vertex shader, so no extra draw calls. `window.__cityR4B` gains `root`, `src`, `setHeroR()` and `freezeT` for close-up stills
+
+## Previous State (v0.90)
 
 Season 3 wrap-up (deadline 21:00 UTC Dec 25). No scene changes besides the version label.
 - Re-shot the two weakest clips. `s3v02` is now a 50-degree look-down into a blue fog canyon with skybridges, rated 7 (was 5.5). `s3c04` is now the city framed behind a thin sill and mullion, with screens, the jellyfish and the amber avenue, rated 7 (was 5.5). Take 1 of each is kept locally as `*-take1.mp4`. The new paths are in `docs/handoff/s3-clips/s3-clips.json`, plus `s3c04-kit.js`
