@@ -21833,7 +21833,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               p.x += 0.5 * step(0.5, fract(floor(p.y) * 0.5));                           // brick offset: no visible grid
               vec2 id = floor(p), f = fract(p) - 0.5;
               float hR = h12(id + float(L) * 17.0);
-              float pres = step(L == 0 ? 0.3 : L == 1 ? 0.46 : L == 2 ? 0.58 : 0.8, hR) * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
+              float pres = step(L == 0 ? 0.24 : L == 1 ? 0.4 : L == 2 ? 0.66 : 0.93, hR)   /* S4R2/B: more fine beads, fewer fat lenses (full-10/11 is all specks and runs) */ * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
               float sl = L >= 2 ? step(0.8, h12(id + 5.3)) : 0.0;
               float sp = fract(uTime * (0.012 + 0.03 * h12(id + 9.1)) + h12(id + 2.2));
               vec2 c = (vec2(h12(id + 3.1), h12(id + 7.7)) - 0.5) * (L < 2 ? 0.7 : 0.5);
@@ -21841,13 +21841,12 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               float sz = h12(id + 1.3);
               float r = mix(0.07, L < 2 ? 0.36 : 0.34, sz * sz * sz);                         // many small, few large
               vec2 d = f - c; d.y *= 0.84 + 0.3 * sl; d.x *= 1.0 + 0.22 * sin(hR * 40.0 + d.y * 14.0);
-              d *= 1.0 + 0.28 * sin(atan(d.y, d.x) * 3.0 + hR * 50.0) * step(1.5, float(L));   // S4R2/B: the larger beads are lumpy, not discs
               float ln = length(d) / r;
               float m = smoothstep(1.0, 0.7, ln) * pres * (L < 2 ? 1.0 - 0.85 * wipe : 1.0);
-              gOff += (-d / r) * m * (L == 0 ? 0.0028 : L == 1 ? 0.0056 : L == 2 ? 0.017 : 0.036);
+              gOff += (-d / r) * m * (L == 0 ? 0.0034 : L == 1 ? 0.0064 : L == 2 ? 0.014 : 0.028);
               gM = max(gM, m * (L == 0 ? 0.45 : L == 1 ? 0.6 : 1.0));
               gEdge = max(gEdge, m * smoothstep(0.62, 1.0, ln) * (L < 2 ? 0.5 : 1.0));
-              gHi = max(gHi, m * (smoothstep(0.5, 0.0, length(d / r - vec2(-0.28, 0.32))) + 0.5 * smoothstep(0.1, 0.9, -d.y / r) * smoothstep(0.4, 0.9, ln)) * (L == 0 ? 0.55 : L == 1 ? 0.8 : 1.0));
+              gHi = max(gHi, m * (smoothstep(0.5, 0.0, length(d / r - vec2(-0.28, 0.32))) + 0.5 * smoothstep(0.1, 0.9, -d.y / r) * smoothstep(0.4, 0.9, ln)) * (L == 0 ? 0.75 : L == 1 ? 0.95 : 1.0));
             }
             {   // sheeting water: fine vertical rivulet texture in drifting patches; it mottles every light behind it
               float nz[3];
@@ -21916,7 +21915,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 vs += tc * smoothstep(0.25, 1.6, max(tc.r, max(tc.g, tc.b))) * (i == 3 ? 0.5 : 1.0);
               }
               c0 += vs * 0.028 * gFogK;
-              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.2 + 0.8 * smoothstep(0.06, 0.62, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
+              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.15 + 0.85 * smoothstep(0.08, 0.78, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
               c0 *= 1.0 - 0.55 * gEdge;                                                        // dark meniscus rim
               c0 += vec3(0.0035, 0.0065, 0.011) * gFogK * (0.6 + 0.8 * h12(floor(gl_FragCoord.xy * 0.5)));   // S4R2/B: condensation veil, a faint grainy bloom low on the pane
               c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
@@ -26105,7 +26104,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#64167a') }, uFogDen = { value: 0.0012 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#76199a') }, uFogDen = { value: 0.00155 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -26195,6 +26194,7 @@ void main() {
         while (items.length < nTow + 18 && guard++ < 4000) {                        // low blocks / podiums
           const az = (rnd() - 0.5) * 3.2, r = 60 + rnd() * 520, x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 30 + rnd() * 40, d = 26 + rnd() * 36;
           if (z > -44 && Math.abs(x) < 70) continue;
+          if (r < 230 && az < -0.25) continue;
           let ok = true; for (const k in LAND) { const L = LAND[k]; if (Math.hypot(x - L[0], z - L[1]) < Math.max(w, d) * 0.6 + L[2]) ok = false; }
           for (const it of items) if (Math.hypot(x - it[0], z - it[1]) < (Math.max(w, d) + Math.max(it[2], it[4])) * 0.5) ok = false;
           if (!ok) continue;
@@ -26277,7 +26277,7 @@ void main() {
               } else if (mode > 2.5 && mode < 3.5) {                      // terraced podium: lit floor edges
                 float e = smoothstep(0.74, 0.82, f.y) * step(0.25, mh11(id.y * 3.7 + seed * 9.0));
                 e = mix(e, 0.2, far);
-                col += mix(vec3(1.0, 0.22, 0.85), vec3(0.85, 0.55, 1.0), mh11(id.y + seed)) * e * 1.5 + wc * on * win * 0.14;   // S3R4/B: floor-edge light lines carry the podiums (the big pink squares read as programmer art)
+                col += mix(vec3(1.0, 0.22, 0.85), vec3(0.85, 0.55, 1.0), mh11(id.y + seed)) * e * 1.05 + wc * on * win * 0.2;   // S3R4/B: floor-edge light lines carry the podiums (the big pink squares read as programmer art)
               } else if (mode > 3.5) {
                 col += wc * on * win * 0.5;
               } else {
@@ -26288,14 +26288,14 @@ void main() {
                   col = vec3(0.02, 0.005, 0.03);
                   float dp = 0.62; vec2 dg = vec2(u, v) / dp, di = floor(dg), df = fract(dg) - 0.5, dc = (di + 0.5) * dp;
                   float dotm = mix(smoothstep(0.45, 0.18, length(df)), 0.42, smoothstep(0.4, 1.0, fwidth(dg.x)));
-                  float gw = fw * 0.62, cell = gw * 1.06, top = vH - 18.0;
+                  float gw = fw * 0.52, cell = gw * 1.12, top = vH - 20.0;
                   float gxc = (dc.x - (fw - gw) * 0.5) / gw, gyc = (top - dc.y) / cell;
                   float inG = step(0.0, gxc) * step(gxc, 1.0) * step(0.0, gyc) * step(gyc, 10.0);
                   float gl = textureLod(tGlyph, vec2(gxc, 1.0 - gyc / 10.0), 0.0).r * inG;
                   float ph = fract(uTime / 16.0), wipe = smoothstep(0.5, 0.6, ph) * smoothstep(1.0, 0.92, ph);
                   float gold = step(dc.y / vH, wipe * 1.05 - 0.02 + 0.03 * sin(dc.x * 0.8));
                   float run = step(0.6, mh21(vec2(di.x, 3.0))) * smoothstep(0.3, 1.0, fract(di.y * 0.035 - uTime * 0.22 + mh11(di.x) * 7.0));
-                  vec3 media = vec3(1.0, 0.7, 0.9) * gl * 2.3 * (0.92 + 0.08 * sin(uTime * 3.0 + floor(gyc))) + vec3(1.0, 0.3, 0.8) * run * 0.3 * (1.0 - gl);
+                  vec3 media = vec3(1.0, 0.62, 0.86) * gl * 1.9 * (0.92 + 0.08 * sin(uTime * 3.0 + floor(gyc))) + vec3(1.0, 0.3, 0.8) * run * 0.3 * (1.0 - gl);
                   // gold programme: dense twinkling grain, three large characters, slow bright bands rolling up
                   float tw = step(0.42, mh21(di + floor(uTime * 3.0 + mh21(di) * 5.0) * 0.31));
                   float g2x = (dc.x - fw * 0.1) / (fw * 0.8), g2y = (vH * 0.78 - dc.y) / (fw * 0.88);
@@ -26385,10 +26385,10 @@ void main() {
               float flick = step(0.02, mh21(vec2(ci, r) + floor(uTime * 2.0) * 0.13));
               float sweep = smoothstep(0.75, 1.0, sin(y * 0.021 + vUv.x * 2.2 - uTime * 0.45));
               float skirt = smoothstep(0.0, 2.5, y - (0.075 + (vUv.x - 0.5) * 0.02) * uDim.y);   // S3R4/B: the media skin runs down to the podium (was 20% dark base)
-              vec3 led = mix(vec3(0.92, 0.5, 1.0), vec3(1.0, 0.8, 1.0), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));   // S4R2/B: near-white strokes that bloom (were dim lavender)
+              vec3 led = mix(vec3(0.95, 0.42, 1.0), vec3(1.0, 0.72, 1.0), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));   // S4R2/B: near-white strokes that bloom (were dim lavender)
               float face = 0.72 + 0.28 * abs(vN.z);
-              col = vec3(0.13, 0.02, 0.22) * (0.6 + 0.4 * skirt) * (0.45 + 0.55 * rev);         // the skin itself glows violet between the strokes (bloom into the haze)
-              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 3.7 * tb * (0.2 + 0.8 * rev) + 0.03 * wave) * skirt * face;
+              col = vec3(0.13, 0.02, 0.22) * (0.6 + 0.4 * skirt) * (0.82 + 0.18 * rev);         // the skin itself glows violet between the strokes (bloom into the haze)
+              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 3.1 * tb * (0.72 + 0.28 * rev) + 0.03 * wave) * skirt * face;
               // dark glazed base under the media skin
               vec2 g = vec2(vUv.x * 64.0, y / 3.4), id = floor(g), f = fract(g);
               col += (1.0 - skirt) * (vec3(1.0, 0.25, 0.85) * step(0.8, mh21(id)) * step(0.2, f.x) * step(0.3, f.y) * 0.4 + vec3(0.9, 0.5, 1.0) * smoothstep(0.8, 0.9, f.y) * step(0.6, mh11(id.y)) * 0.5);
@@ -26458,11 +26458,11 @@ void main() {
             } else if (y > -32.5) {
               if (rad > 15.5) {                                           // disc rims
                 float e1 = smoothstep(0.7, 0.2, min(abs(y + 26.0), abs(y + 32.0))), e2 = smoothstep(0.6, 0.2, min(abs(y + 12.0), abs(y + 16.0)));
-                col = vec3(0.2, 0.05, 0.18) + warm * (e1 + e2) * 1.5;
+                col = vec3(0.2, 0.05, 0.18) + warm * (0.4 + (e1 + e2) * 1.5);
               } else {                                                    // glazed tiers
                 float ln = smoothstep(0.55, 0.8, fract(y / 1.9));
                 float px = step(0.3, fract(ang * 9.0 / 6.2832 * 4.0));
-                col = mix(pink, vec3(1.0, 0.62, 0.8), mh11(floor(y / 1.9))) * (0.3 + 0.7 * ln) * (0.75 + 0.25 * px) * 0.6;
+                col = mix(pink, vec3(1.0, 0.62, 0.8), mh11(floor(y / 1.9))) * (0.12 + 0.88 * ln * ln) * (0.9 + 0.1 * px) * 0.6;
               }
             } else {                                                      // shaft: pin-stripe lights + sparse windows
               float a = ang / 6.2832 * 28.0, fa = abs(fract(a) - 0.5);
@@ -26470,8 +26470,8 @@ void main() {
               float stripe = mix(1.0 - smoothstep(0.05, 0.07 + w, fa), 0.12, smoothstep(0.4, 1.0, w));
               vec2 id = vec2(floor(a * 2.0), floor(vL.y / 3.6));
               float f2 = fract(vL.y / 3.6);
-              col += vec3(0.95, 0.75, 1.0) * stripe * 0.55 * smoothstep(-110.0, -32.0, y) + pink * 0.16 * (0.6 + 0.4 * step(0.5, fract(vL.y / 3.6))) * smoothstep(-120.0, -34.0, y);
-              col += pink * step(0.86, mh21(id)) * step(0.25, f2) * step(f2, 0.75) * 0.9;
+              col += vec3(0.95, 0.75, 1.0) * stripe * 0.3 * smoothstep(-110.0, -32.0, y) + pink * 0.16 * (0.6 + 0.4 * step(0.5, fract(vL.y / 3.6))) * smoothstep(-120.0, -34.0, y);
+              col += pink * step(0.9, mh21(id)) * step(0.3, f2) * step(f2, 0.7) * 0.5;
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
@@ -26562,7 +26562,9 @@ void main() {
                 vec3 Lw = normalize(vec3(-dWall, 1.7, 0.0)), Hh = normalize(Lw + V);
                 float spec = pow(max(dot(tn, Hh), 0.0), 36.0);
                 vec3 Rr = reflect(-V, tn); float cityR = smoothstep(0.0, 0.5, -Rr.z) * pow(1.0 - max(dot(tn, V), 0.0), 3.0);
-                col = red * (0.35 + 0.65 * th) * key * sh * gr * wear * 0.74;
+                { vec2 lq = abs(fract(vL.xz / vec2(0.51, 0.51) + 0.25) - 0.5);   // S4R2/B: a trellis overhead throws a soft lattice of shadow across the tiles (reel 2 full-02/03)
+                  sh *= 1.0 - 0.5 * max(smoothstep(0.14, 0.04, lq.x), smoothstep(0.14, 0.04, lq.y)) * smoothstep(0.2, 0.6, mn21(vL.xz * 0.8 + 5.0)); }
+                col = red * (0.72 + 0.28 * th) * key * sh * gr * wear * 0.48;
                 col += vec3(1.0, 0.06, 0.14) * spec * key * sh * gr * 1.1;
                 { vec2 fp = vL.xz - vec2(-3.2, -4.5);                       // detailer p3: figure contact + cast shadow (key is the wall at -X)
                   float ao = 1.0 - 0.8 * exp(-dot(fp * vec2(1.0, 1.15), fp * vec2(1.0, 1.15)) / 0.16);
@@ -26593,7 +26595,7 @@ void main() {
             } else {
               float kr = 1.0 / (1.0 + dWall * dWall * 0.05);                // brushed cap rail: red key on top, violet city on the outer face
               float br = 0.75 + 0.25 * mn21(vec2(vL.x * 60.0, vL.z * 3.0));
-              col = vec3(0.012, 0.002, 0.008) + red * (0.5 * max(n.y, 0.0) + 0.18 * max(n.z, 0.0)) * kr * br + vec3(0.45, 0.1, 0.7) * max(-n.z, 0.0) * 0.3;
+              col = vec3(0.012, 0.002, 0.008) + red * (0.14 * max(n.y, 0.0) + 0.07 * max(n.z, 0.0)) * kr * br + vec3(0.45, 0.1, 0.7) * max(-n.z, 0.0) * 0.3;
               col += vec3(1.0, 0.25, 0.3) * pow(clamp(1.0 - abs(dot(n, V)), 0.0, 1.0), 4.0) * 0.25 * kr;
             }
             ${END}
@@ -26793,7 +26795,7 @@ void main() {
               float sp = pow(max(dot(n, normalize(Lk + V)), 0.0), 26.0) * 0.16;
               float hairSh = 1.0 - 0.5 * smoothstep(1.16, 1.36, vB.y) * smoothstep(0.02, 0.1, vB.z) * smoothstep(0.19, 0.1, abs(vB.x));   // the hair shades the back
               col = (skin * vec3(1.0, 0.36, 0.42) * (0.03 + 0.95 * w2) + sss + vec3(1.0, 0.3, 0.35) * sp * wrap) * hairSh;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.12 + fres * 0.14) + skin * vec3(1.0, 0.3, 0.38) * 0.26;
+              col += cityC * (max(dot(n, Lc), 0.0) * 0.12 + fres * 0.14) + skin * vec3(1.0, 0.3, 0.38) * 0.1;
             } else {
               // hair: Kajiya-Kay strands along each lock, per-lock tone, light blonde under the red key
               float lr = clamp((vId - 2.06) / 0.9, 0.0, 1.0), shell = step(vId, 2.03);
@@ -26808,17 +26810,17 @@ void main() {
               float tH2 = dot(normalize(tg + n * 0.25), Hh), sinTH2 = sqrt(max(1.0 - tH2 * tH2, 0.0));
               float spec = pow(sinTH, 60.0) * 0.55 + pow(sinTH2, 14.0) * 0.4;
               float depth = 0.45 + 0.55 * smoothstep(1.02, 1.5, vB.y);                // tips thin out and darken
-              vec3 hc = mix(vec3(1.0, 0.05, 0.09), vec3(1.0, 0.17, 0.15), lr) * 0.95;   // S4R2/B: warm blonde under the red key (was pale pink-grey)      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
+              vec3 hc = mix(vec3(1.0, 0.035, 0.10), vec3(1.0, 0.11, 0.19), lr) * 0.72;   // S4R2/B: saturated, under the clip point: pink-lit blonde, not a white shell   // S4R2/B: warm blonde under the red key (was pale pink-grey)      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
               col = hc * (0.05 + 0.95 * wrap * wrap) * (0.5 + 0.5 * st) * (0.7 + 0.3 * lr);
-              col += vec3(1.0, 0.45, 0.28) * spec * (0.15 + 0.85 * wrap * wrap) * (0.4 + 0.6 * st) * 0.6;
+              col += vec3(1.0, 0.15, 0.24) * spec * (0.15 + 0.85 * wrap * wrap) * (0.4 + 0.6 * st) * 0.3;   // S4R2/B: the broad strand lobe was washing the hair to beige
               col += vec3(1.0, 0.14, 0.36) * fres * (0.35 + 0.65 * st) * 0.4;               // red-pink rim: the back-lit halo of loose strands
               float tc = sqrt(max(1.0 - pow(dot(tg, normalize(Lc + V)), 2.0), 0.0));
               col += cityC * (pow(tc, 20.0) * 0.03 + max(dot(n, Lc), 0.0) * 0.02 + fres * 0.02) * (0.5 + 0.5 * st);
-              col += hc * vec3(1.0, 0.6, 0.7) * 0.2 * (0.45 + 0.55 * st);                      // S4R2/B: red floor bounce, the shadow side stays hot pink (was a pale beige shell from the right)
+              col += hc * vec3(1.0, 0.6, 0.7) * 0.09 * (0.45 + 0.55 * st);                      // S4R2/B: red floor bounce, the shadow side stays hot pink (was a pale beige shell from the right)
               col *= mix(depth, 0.62, shell);
             }
             { vec3 L2 = normalize(vec3(0.95, 0.2, 0.25)); float k2 = pow(max(dot(n, L2), 0.0), 1.5);   // S4R2/B: the red-lit room behind the camera fills the side that faces it (she was a dark violet mannequin from her right)
-              col += (sat ? vec3(0.24, 0.003, 0.016) : vId < 1.5 ? vec3(0.5, 0.03, 0.055) : vec3(0.6, 0.04, 0.075)) * k2 * 0.5; }
+              col += (sat ? vec3(0.24, 0.003, 0.016) : vId < 1.5 ? vec3(0.5, 0.03, 0.055) : vec3(0.5, 0.03, 0.07)) * k2 * 0.26; }
             ${END}
           }`, null, { side: THREE.DoubleSide });
         keep(new THREE.Mesh(geo, m), 'mdFigure');
@@ -26890,7 +26892,7 @@ void main() {
       }
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#5c1482', background: '#330b3f', skyTop: '#260838', density: 0.0012, bloom: 0.34, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#76199a', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -26950,8 +26952,8 @@ void main() {
       const hero = LAND.hero;
       api.cams = {
         floorRise:    { from: { pos: O([-1.3, FY + 0.17, 2.2]), look: O([-2.2, FY, 0.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5 },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
-        overShoulder: { from: { pos: O([-1.2, FY + 1.6, -2.6]), look: O([-129, FY - 10, -156.5]), fov: 60 }, pos: O([-2.0, FY + 1.66, -3.9]), look: O([-256.6, FY - 85, -214]), fov: 62, dur: 7 },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
-        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.4, FY + 1.62, -2.0]), look: O([-24.6, FY + 4.4, -57]), fov: 70, dur: 8 },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
+        overShoulder: { from: { pos: O([-1.7, FY + 1.6, -3.0]), look: O([-124.8, FY - 12, -160.6]), fov: 60 }, pos: O([-1.7, FY + 1.66, -3.6]), look: O([-227, FY - 85, -245]), fov: 62, dur: 7 },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
+        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-26.6, FY + 4.0, -57]), fov: 70, dur: 8 },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
@@ -27775,8 +27777,8 @@ void main(){
         {name: 'S3-08 Sign canyon, hero screen', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: {holo: 0, clock: 0.3}, still: 'shots/s3-08.png', s3: true},
         {name: 'S3-09 Terrace market, eye level (reel)', pos: [-41.8, 22.84, -24.11], look: [-42.4, 22.92, -34.01], fov: 55, dim: {holo: 0, clock: 0.3}, focus: 9, aperture: 0.45, still: 'shots/s3-09.png', s3: true},
         {name: 'S3-10 Rainy skyway deck (ref 3)', pos: [-62, 15.4, 4], look: [-80, 19, -37], fov: 58, dim: {holo: 0, clock: 0.3}, focus: 22, aperture: 1.2, still: 'shots/s3-10.png', s3: true},
-        {name: 'S3-11 Magenta balcony, floor rise (reel 2, 9:16)', pos: [2599.1, 1061.5, -2598.8], look: [2590.5, 1058.5, -2657], fov: 64, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-11.png', s3: true},
-        {name: 'S3-12 Magenta balcony, wide ledge (reel 2, 9:16)', pos: [2598.3, 1061.5, -2601], look: [2582.3, 1055, -2656.8], fov: 58, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-12.png', s3: true},
+        {name: 'S3-11 Magenta balcony, floor rise (reel 2, 9:16)', pos: [2598.5, 1061.6, -2601.2], look: [2584.4, 1063.4, -2657], fov: 72, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-11.png', s3: true},
+        {name: 'S3-12 Magenta balcony, wide ledge (reel 2, 9:16)', pos: [2598.5, 1061.62, -2602.6], look: [2573.4, 1064, -2657], fov: 70, portrait: true, scene: 'magentaBalcony', still: 'shots/s3-12.png', s3: true},
       ];
       if (Array.isArray(window.__cityShots)) window.__cityShots.unshift(...S3);
       window.__cityShotsS3 = S3;
