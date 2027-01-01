@@ -16735,18 +16735,19 @@ void main(){
         for (const m of meshes) { root.remove(m); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(m); m.geometry.dispose(); if (m.dispose) m.dispose(); }
         meshes = [];
         const B = { m: [], c: [] }, Y = { m: [], c: [] };
-        // small near-range detail (condensers, downpipes, roof clutter) goes into a 3 x 3 grid of cell
+        // small near-range detail (condensers, downpipes, roof clutter, s4p2 facade clutter) goes into a 4 x 4 grid of cell
         // batches that are only drawn within ~110 units of the camera (tier-scaled), see update()
         const SC = new Map();
-        const sm = (x, z) => { const k = Math.min(2, Math.max(0, Math.floor((x + 260) / 174))) * 3 + Math.min(2, Math.max(0, Math.floor((z + 260) / 174)));
-          let L = SC.get(k); if (!L) SC.set(k, L = { m: [], c: [], x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y1: 0 });
+        const sm = (x, z) => { const k = Math.min(3, Math.max(0, Math.floor((x + 260) / 130))) * 4 + Math.min(3, Math.max(0, Math.floor((z + 260) / 130)));   // s4p2: 4 x 4 (was 3 x 3) now the cells carry the facade clutter
+          let L = SC.get(k); if (!L) SC.set(k, L = { m: [], c: [], x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, y1: 0, ex: { m: [], c: [] } }); L.ex.par = L;   // ex: s4p2 short-range extras, appended after the base instances
           return L; };
         const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3(0, 1, 0), EU = new THREE.Euler();
         const put = (L, x, y, z, sx, sy, sz, col, kind, ry, rx, rz) => {
           if (rx || rz) Q.setFromEuler(EU.set(rx || 0, ry || 0, rz || 0)); else Q.setFromAxisAngle(AX, ry || 0); M.compose(P.set(x, y, z), Q, S.set(sx, sy, sz));
           for (let i = 0; i < 16; i++) L.m.push(M.elements[i]);
           L.c.push(col[0], col[1], col[2], kind || 0);
-          if (L.x0 !== undefined) { L.x0 = Math.min(L.x0, x); L.x1 = Math.max(L.x1, x); L.z0 = Math.min(L.z0, z); L.z1 = Math.max(L.z1, z); L.y1 = Math.max(L.y1, y + sy); }
+          const Lb = L.par || L;
+          if (Lb.x0 !== undefined) { Lb.x0 = Math.min(Lb.x0, x); Lb.x1 = Math.max(Lb.x1, x); Lb.z0 = Math.min(Lb.z0, z); Lb.z1 = Math.max(Lb.z1, z); Lb.y1 = Math.max(Lb.y1, y + sy); }
         };
         const st = { ledges: 0, crowns: 0, masts: 0, parapets: 0, canopies: 0, pipes: 0, ac: 0 };
         // ── colossal towers ──
@@ -16971,9 +16972,10 @@ void main(){
               const q = (k) => hh(x + face * 5.3 + k * 0.71, z - face * 2.9 + k * 1.37, 60 + k);
               // place in face space: u along the face from its left edge (FACADE's u), out = centre distance off the wall,
               // su / sy / so = size along / up / out, rn = roll about the wall normal (rises with +u), rt = tilt down going outward
+              let T = null;
               const pl = (u, y, out, su, sy, so, col, kind, rn, rt) => { const uu = u - fw / 2;
-                if (xf) put(SL, x + sgn * (half + out), y, z - sgn * uu, so, sy, su, col, kind, 0, sgn * (rn || 0), -sgn * (rt || 0));
-                else put(SL, x + sgn * uu, y, z + sgn * (half + out), su, sy, so, col, kind, 0, sgn * (rt || 0), sgn * (rn || 0)); };
+                if (xf) put(T || SL.ex, x + sgn * (half + out), y, z - sgn * uu, so, sy, su, col, kind, 0, sgn * (rn || 0), -sgn * (rt || 0));
+                else put(T || SL.ex, x + sgn * uu, y, z + sgn * (half + out), su, sy, so, col, kind, 0, sgn * (rt || 0), sgn * (rn || 0)); };
               // FACADE's shop bays
               const nS = Math.max(Math.floor((fw - 0.5) / 2.1), 1), sw = (fw - 0.5) / nS;
               // ── shop awnings + valance, hooded lamps, meter cabinets at the bay piers ──
@@ -16983,42 +16985,54 @@ void main(){
                   const cx = Math.cos(th) * dep / 2, dy = Math.sin(th) * dep / 2;
                   pl(uc, y0 - dy, 0.02 + cx, sw - 0.24, 0.03, dep, fab, 7, 0, th);
                   pl(uc, y0 - 2 * dy - 0.09, 0.02 + 2 * cx, sw - 0.24, 0.2, 0.02, fab, 7);
-                  for (const e of [-1, 1]) pl(uc + e * (sw / 2 - 0.16), y0 - dy - 0.03, 0.02 + cx, 0.025, 0.025, dep, FCc.iron, 0, 0, th);   // frame arms
+                  if (a3 < 0.5) for (const e of [-1, 1]) pl(uc + e * (sw / 2 - 0.16), y0 - dy - 0.03, 0.02 + cx, 0.025, 0.025, dep, FCc.iron, 0, 0, th);   // frame arms
                   fst.awnings++;
                 } else if (a1 > 0.8) { const lc = a2 < 0.72 ? FCc.warm : a2 < 0.9 ? FCc.cool : FCc.white;
                   pl(uc + (a3 - 0.5) * 0.6, 2.52, 0.13, 0.34, 0.05, 0.26, FCc.hood, 0, 0, 0.25);
                   pl(uc + (a3 - 0.5) * 0.6, 2.46, 0.10, 0.2, 0.06, 0.12, lc, 8);
-                  pl(uc + (a3 - 0.5) * 0.6, 2.62, 0.03, 0.1, 0.16, 0.06, FCc.iron, 0);
                   fst.lamps++; }
                 if (sc > 0 && q(90 + sc) < 0.16) { const ub = 0.25 + sc * sw;
                   pl(ub, 1.25 + 0.3 * a3, 0.08, 0.26, 0.52 + 0.2 * a2, 0.16, FCc.box, 2);
                   pl(ub, 0.55 + 0.15 * a3, 0.035, 0.035, 1.1 + 0.3 * a3, 0.035, FCc.cable, 0);
                   fst.cabinets++; }
               }
+              // ── thin LED strip along the canopy edge (reel: blue edge LEDs on the slab edges, a few crimson) ──
+              if (s.canopy && q(110) < 0.24) { const r2c = hh(x, z, 42), oc = 0.18 + 0.15 * r2c + 0.012, lc = q(111) < 0.14 ? [2.3, 0.16, 0.22] : q(111) < 0.6 ? [0.16, 0.6, 2.4] : [0.2, 1.5, 2.2];
+                const nSeg = 1 + Math.floor(q(112) * 2.99), a0 = 0.25 + q(113) * fw * 0.15, a1 = fw - 0.25 - q(114) * fw * 0.15, sl = (a1 - a0) / nSeg;
+                for (let i = 0; i < nSeg; i++) if (q(115 + i) < 0.85) pl(a0 + (i + 0.5) * sl, 2.2, oc, sl - 0.5, 0.03, 0.02, lc, 8);
+                fst.ledStrips = (fst.ledStrips || 0) + 1; }
               // ── service pipe run over the shop fronts, on brackets, with a valve box and a drop ──
               if (q(20) < 0.45 && fw > 6) { const py = 2.72 + 0.5 * q(21), u0 = 0.4 + q(22) * fw * 0.2, u1 = fw - 0.4 - q(23) * fw * 0.2, pr = 0.07 + 0.05 * q(24);
                 pl((u0 + u1) / 2, py, pr / 2 + 0.05, u1 - u0, pr, pr, type === 2 ? C.rust : FCc.steel, 0);
                 if (q(25) < 0.5) pl((u0 + u1) / 2, py + pr * 1.6, pr / 2 + 0.05, u1 - u0 - 0.6, pr * 0.6, pr * 0.6, FCc.iron, 0);
-                for (let u = u0 + 0.5; u < u1; u += 2.6) pl(u, py, pr / 2 + 0.05, 0.05, pr + 0.1, pr + 0.1, FCc.iron, 0);
+                for (let u = u0 + 0.5; u < u1; u += 3.8) pl(u, py, pr / 2 + 0.05, 0.05, pr + 0.1, pr + 0.1, FCc.iron, 0);
                 pl(u0 + (u1 - u0) * q(26), py, 0.13, 0.3, 0.3, 0.22, FCc.box, 2);
                 pl(q(27) < 0.5 ? u0 : u1, py / 2, pr / 2 + 0.05, pr, py, pr, type === 2 ? C.rust : FCc.steel, 0);
                 fst.pipes++; }
               // ── sagging cable runs between wall brackets (two straight halves per span) ──
-              const nCab = q(30) < 0.55 ? 1 + Math.floor(q(31) * 2.6) : 0;
-              for (let c = 0; c < nCab; c++) { const cy = Math.min(3.1 + c * 1.7 + 2.5 * q(32 + c), H - 1.2), span = 3.4 + 2.2 * q(35 + c), th2 = 0.028 + 0.014 * q(38 + c);
+              const nCab = q(30) < 0.42 ? 1 + Math.floor(q(31) * 1.8) : 0;
+              for (let c = 0; c < nCab; c++) { const cy = Math.min(3.1 + c * 1.7 + 2.5 * q(32 + c), H - 1.2), span = 4.2 + 2.6 * q(35 + c), th2 = 0.028 + 0.014 * q(38 + c);
                 let u = 0.3 + 1.5 * q(40 + c); const uEnd = fw - 0.3 - 1.5 * q(41 + c), out = 0.07 + 0.04 * c;
                 pl(u, cy + 0.02, out, 0.07, 0.12, 0.1, FCc.iron, 0);
                 for (let i = 0; u + 1.2 < uEnd && i < 14; i++) { const e = Math.min(u + span * (0.8 + 0.4 * q(44 + i + c * 3)), uEnd), L2 = (e - u) / 2, sag = 0.05 + 0.035 * (e - u) * (0.6 + 0.8 * q(60 + i + c * 5));
                   const ang = Math.atan2(sag, L2), ln = Math.hypot(L2, sag) + 0.02;
                   pl(u + L2 / 2, cy - sag / 2, out, ln, th2, th2, FCc.cable, 0, -ang); pl(u + L2 * 1.5, cy - sag / 2, out, ln, th2, th2, FCc.cable, 0, ang);
-                  pl(e, cy + 0.02, out, 0.07, 0.12, 0.1, FCc.iron, 0); u = e; }
+                  if (i % 2) pl(e, cy + 0.02, out, 0.07, 0.12, 0.1, FCc.iron, 0); u = e; }
                 fst.cables++; }
               // ── conduit riser: two or three pipes up the wall to a junction box ──
               if (q(50) < 0.4) { const ur = 0.25 + Math.floor(q(51) * nS * 0.999 + 1) * sw - (q(52) < 0.5 ? 0.1 : -0.1), rh2 = Math.min(H - 1, 4 + 9 * q(53)), nP = 2 + Math.floor(q(54) * 1.99);
                 if (ur > 0.3 && ur < fw - 0.3) { for (let i = 0; i < nP; i++) pl(ur + i * 0.075, rh2 * (1 - 0.12 * i) / 2 + 0.1, 0.045, 0.04, rh2 * (1 - 0.12 * i), 0.04, i ? FCc.cable : FCc.steel, 0);
                   pl(ur + 0.07, rh2 + 0.1, 0.07, 0.3, 0.36, 0.13, FCc.box, 0);
-                  for (let yb = 1.2; yb < rh2; yb += 2.4) pl(ur + 0.07, yb, 0.05, 0.26, 0.04, 0.06, FCc.iron, 0);
+                  for (let yb = 1.4; yb < rh2; yb += 4.2) pl(ur + 0.07, yb, 0.05, 0.26, 0.04, 0.06, FCc.iron, 0);
                   fst.risers++; } }
+              // ── condenser racks on a bracket shelf with a drain line (towers' lower floors, office blocks) ──
+              if (tall || type === 1 || type === 3 || type === 4) { const nFl = Math.min(Math.floor((H - 4) / 1.9), tall ? 11 : 6);
+                for (let fl = 1; fl <= nFl; fl++) { const r = q(100 + fl * 3); if (r > (tall ? 0.17 : 0.15)) continue;
+                  const nA = 1 + Math.floor(q(101 + fl * 3) * 3.99), rw = nA * 0.5 + 0.16, u = 0.6 + rw / 2 + q(102 + fl * 3) * Math.max(fw - 1.2 - rw, 0), y = 2.75 + fl * 1.9;
+                  pl(u, y, 0.2, rw, 0.035, 0.38, FCc.iron, 0);
+                  for (let i = 0; i < nA; i++) pl(u + (i - (nA - 1) / 2) * 0.5, y + 0.17, 0.17, 0.42, 0.3, 0.25, C.ac, 2);
+                  pl(u + rw / 2 + 0.05, y - 0.8, 0.03, 0.025, 1.9, 0.025, FCc.cable, 0);
+                  fst.racks = (fst.racks || 0) + 1; } }
               if (tall || nF < 2) continue;
               // ── fire escape (masonry / brick / mixed walk-ups): landings, railings, flights, drop ladder ──
               const bayA = 1.10 + 0.25 * hB, nBa = Math.max(Math.floor((fw - 1.0) / bayA), 0), bwA = nBa ? (fw - 1.0) / nBa : 1;
@@ -17028,20 +17042,20 @@ void main(){
               if (type !== 1 && type !== 4 && fw > 6.5 && q(70) < 0.42) {
                 const Lw = 2.5, D = 0.82; let u0 = 1.6 + q(71) * (fw - 3.2);
                 if (Math.abs(u0 - ub) < Lw / 2 + 0.9) u0 = ub + (u0 > ub ? 1 : -1) * (Lw / 2 + 1.0);
-                if (u0 > Lw / 2 + 0.2 && u0 < fw - Lw / 2 - 0.2) { feU = u0;
+                if (u0 > Lw / 2 + 0.2 && u0 < fw - Lw / 2 - 0.2) { feU = u0; T = SL;                       // fire escapes read from further: base range
                   const nE = Math.min(nF - 1, 9);
                   for (let fl = 1; fl <= nE; fl++) { const y = gH + fl * fhh + 0.02;
                     pl(u0, y, D / 2 + 0.02, Lw, 0.035, D, FCc.iron, 6);
-                    pl(u0, y - 0.05, D + 0.0, Lw, 0.07, 0.04, FCc.steel, 0);                                 // edge channel
+                    T = null; pl(u0, y - 0.05, D + 0.0, Lw, 0.07, 0.04, FCc.steel, 0); T = SL;                // edge channel (short range)
                     pl(u0, y + 0.5, D + 0.01, Lw, 0.96, 0.022, FCc.steel, 5);
                     for (const e of [-1, 1]) { pl(u0 + e * (Lw / 2), y + 0.5, D / 2 + 0.02, 0.022, 0.96, D, FCc.steel, 5);
-                      pl(u0 + e * (Lw / 2 - 0.03), y - 0.3, D / 2, 0.03, 0.03, D * 1.15, FCc.iron, 0, 0, -0.62); }   // raking brackets
+                      T = null; pl(u0 + e * (Lw / 2 - 0.03), y - 0.3, D / 2, 0.03, 0.03, D * 1.15, FCc.iron, 0, 0, -0.62); T = SL; }   // raking brackets (short range)
                     if (fl < nE) { const dir = fl % 2 ? 1 : -1, run = Lw - 1.0, th = Math.atan2(fhh, run), ln = Math.hypot(fhh, run);
                       pl(u0, y + fhh / 2, D * 0.58, ln, 0.035, 0.34, FCc.iron, 6, dir * th);
-                      pl(u0, y + fhh / 2 + 0.5, D * 0.58 + 0.17, ln, 0.03, 0.03, FCc.steel, 0, dir * th); }
+                      T = null; pl(u0, y + fhh / 2 + 0.5, D * 0.58 + 0.17, ln, 0.03, 0.03, FCc.steel, 0, dir * th); T = SL; }
                   }
                   const y1 = gH + fhh; pl(u0 + (q(72) < 0.5 ? 1 : -1) * (Lw / 2 - 0.32), (y1 + 2.75) / 2, D - 0.06, 0.38, y1 - 2.75, 0.022, FCc.steel, 6);
-                  fst.escapes++; (api.escapeAt = api.escapeAt || []).push([x, z, face, u0, fw, w, d, H, type]); } }
+                  fst.escapes++; T = null; } }
               // ── window hoods and drying rods with laundry (apartments) ──
               if (type === 0 && nBa) { const ww = hB > 0.6 ? 0.78 : 0.62;
                 for (let fl = 0; fl < Math.min(nF, 9); fl++) for (let col = 0; col < nBa; col++) {
@@ -17056,6 +17070,14 @@ void main(){
                       pl(u + (i - (nC - 1) / 2) * (rl / nC), y + 0.43 - chh / 2, 0.42, cw, chh, 0.012, FCc.cloth[Math.floor(hh(col + i * 3, fl, 78) * 4.999)], 7); }
                     fst.laundry++; }
                 }
+                // louvred shutter leaves folded back beside some windows; barred cages over first-floor windows
+                for (let fl = 0; fl < Math.min(nF, 9); fl++) for (let col = 0; col < nBa; col++) {
+                  const r = hh(x - col * 1.9 + face * 6.7, z + fl * 2.7, 81), u = 0.5 + (col + 0.5) * bwA, y = gH + fl * fhh;
+                  if (col === bc || Math.abs(u - feU) < 1.7) continue;
+                  if (fl === 0 && r < 0.3) { pl(u, y + 0.99, 0.07, ww + 0.1, 1.04, 0.02, FCc.iron, 5); fst.cages = (fst.cages || 0) + 1; }
+                  else if (r > 0.93) { const sc2 = r > 0.965 ? C.rust : [0.09, 0.14, 0.13];
+                    for (const e of [-1, 1]) pl(u + e * (ww / 2 + 0.17), y + 0.99, 0.03, 0.3, 1.0, 0.035, sc2, 2); fst.shutters = (fst.shutters || 0) + 1; }
+                }
                 // balcony clutter on the pass-1 balcony stack: rail cap, a line of washing or a planter
                 if (bc >= 0) { const bl = Math.min(bwA - 0.08, ww + 0.34);
                   for (let fl = 1; fl < Math.min(nF, 10); fl++) { const y = gH + fl * fhh + 0.27, r = hh(x + fl * 1.7, z + face * 2.9, 79);
@@ -17067,7 +17089,33 @@ void main(){
               }
             }
           }
-          Object.assign(st, { clutter: fst }); api.sites = fcSites;
+          for (const t of towers || []) { if (t.cyl || t.top - t.y < 40) continue;
+            const SLp = sm(t.x, t.z), SL = { ex: { m: SLp.ex.m, c: SLp.ex.c } }, x = t.x, z = t.z, w = t.w, d = t.d;   // (no bounds: the podium towers must not lift the cell box into aerial range)
+            for (let face = 0; face < 4; face++) { const xf = face < 2, sgn = face & 1 ? -1 : 1, fw = xf ? d : w, half = xf ? w / 2 : d / 2; if (fw < 5) continue;
+              const q = (k) => hh(x + face * 5.3 + k * 0.71, z - face * 2.9 + k * 1.37, 130 + k);
+              const pl = (u, y, out, su, sy, so, col, kind, rn, rt) => { const uu = u - fw / 2;
+                if (xf) put(SL.ex, x + sgn * (half + out), y, z - sgn * uu, so, sy, su, col, kind, 0, sgn * (rn || 0), -sgn * (rt || 0));
+                else put(SL.ex, x + sgn * uu, y, z + sgn * (half + out), su, sy, so, col, kind, 0, sgn * (rt || 0), sgn * (rn || 0)); };
+              const y0 = Math.max(t.y, 0);
+              for (let k = 0; k < 2; k++) { if (q(k) > 0.7) continue; const u = 0.5 + q(3 + k) * (fw - 1), ph = 18 + 24 * q(5 + k), n = 2 + Math.floor(q(7 + k) * 2.99);   // pipe stacks
+                for (let i = 0; i < n; i++) pl(u + i * 0.13, y0 + ph * (1 - 0.1 * i) / 2, 0.07, 0.085, ph * (1 - 0.1 * i), 0.085, i === 1 ? C.rust : FCc.steel, 0);
+                for (let yb = 2; yb < ph * 0.8; yb += 3.6) pl(u + 0.13 * (n - 1) / 2, y0 + yb, 0.08, 0.13 * n + 0.14, 0.06, 0.12, FCc.iron, 0); }
+              let gy = y0 + 5.4 + 3 * q(10);
+              for (let k = 0; k < 3; k++, gy += 7.2) { if (q(11 + k) > 0.55) continue; const Lw = Math.min(3 + 4 * q(14 + k), fw - 1), u = 0.5 + Lw / 2 + q(17 + k) * Math.max(fw - 1 - Lw, 0), D = 0.8;   // service gantry
+                pl(u, gy, D / 2 + 0.02, Lw, 0.035, D, FCc.iron, 6); pl(u, gy - 0.05, D, Lw, 0.07, 0.04, FCc.steel, 0); pl(u, gy + 0.5, D + 0.01, Lw, 0.96, 0.022, FCc.steel, 5);
+                for (const e of [-1, 1]) { pl(u + e * Lw / 2, gy + 0.5, D / 2 + 0.02, 0.022, 0.96, D, FCc.steel, 5); pl(u + e * (Lw / 2 - 0.03), gy - 0.3, D / 2, 0.03, 0.03, D * 1.15, FCc.iron, 0, 0, -0.62); }
+                pl(u + (q(20 + k) - 0.5) * (Lw - 0.6), gy - 3.6, D - 0.06, 0.38, 7.2, 0.022, FCc.steel, 6);                                       // cage ladder to the next level
+                if (q(23 + k) < 0.5) pl(u + (q(26 + k) - 0.5) * (Lw - 1), gy + 2.1, 0.09, 0.26, 0.07, 0.12, q(29 + k) < 0.75 ? FCc.warm : FCc.cool, 8);   // work light over the gantry
+                fst.gantries = (fst.gantries || 0) + 1; }
+              for (let fl = 1; fl <= 14; fl++) { if (q(40 + fl * 3) > 0.24) continue;                                                                  // condenser racks
+                const nA = 2 + Math.floor(q(41 + fl * 3) * 3.99), rw = nA * 0.5 + 0.16, u = 0.6 + rw / 2 + q(42 + fl * 3) * Math.max(fw - 1.2 - rw, 0), y = y0 + 3.2 + fl * 1.8;
+                pl(u, y, 0.2, rw, 0.035, 0.38, FCc.iron, 0);
+                for (let i = 0; i < nA; i++) pl(u + (i - (nA - 1) / 2) * 0.5, y + 0.17, 0.17, 0.42, 0.3, 0.25, C.ac, 2);
+                pl(u + rw / 2 + 0.05, y - 0.8, 0.03, 0.025, 1.9, 0.025, FCc.cable, 0);
+                fst.racks = (fst.racks || 0) + 1; }
+            }
+          }
+          Object.assign(st, { clutter: fst }); api.sites = fcSites; api.towerSites = (towers || []).filter((t) => !t.cyl).map((t) => [t.x, t.y, t.z, t.w, t.d, t.top]);
         } catch (e) { console.warn('[facadeClutter] build', e); }
         // ──────────── END S4P2 FACADE-CLUTTER ────────────
         const mk = (geo, L, name) => {
@@ -17082,12 +17130,13 @@ void main(){
         mk(boxG, B, 'facReliefBox'); mk(cylG, Y, 'facReliefCyl');
         cells = []; let nSmall = 0;
         for (const L of SC.values()) {
+          const nBase = L.c.length / 4; if (L.ex && L.ex.c.length) { L.m = L.m.concat(L.ex.m); L.c = L.c.concat(L.ex.c); }
           const n = L.c.length / 4; if (!n) continue; nSmall += n;
           const g = boxG.clone(); g.setAttribute('aRC', new THREE.InstancedBufferAttribute(new Float32Array(L.c), 4));
           const m = new THREE.InstancedMesh(g, mat, n); m.name = 'facReliefSmall';
           m.instanceMatrix.array.set(L.m); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.userData.lodSkip = true;
           root.add(m); meshes.push(m);
-          cells.push({ m, box: new THREE.Box3(new THREE.Vector3(L.x0 - 1, 0, L.z0 - 1), new THREE.Vector3(L.x1 + 1, L.y1 + 1, L.z1 + 1)) });
+          cells.push({ m, n, nBase, full: true, box: new THREE.Box3(new THREE.Vector3(L.x0 - 1, 0, L.z0 - 1), new THREE.Vector3(L.x1 + 1, L.y1 + 1, L.z1 + 1)) });
         }
         st.small = nSmall; st.smallCells = cells.length;
         api.stats = Object.assign(st, { boxes: B.c.length / 4, cyls: Y.c.length / 4, tris: B.c.length / 4 * 12 + Y.c.length / 4 * 80 });
@@ -17101,7 +17150,8 @@ void main(){
         if (rb && rb.towersGen !== undefined && rb.towersGen !== gen) { gen = rb.towersGen; api.rebuild(); }
         // near-range cells: on within 110 units (scaled by the LOD tier), off beyond (10% hysteresis)
         const lod = window.__cityLOD, lim = 110 * (lod && lod.settings && lod.settings.dist ? lod.settings.dist : 1), on = !lod || lod.enabled !== false;
-        for (const c of cells) { const dd = c.box.distanceToPoint(camera.position); c.m.visible = !on || dd < (c.m.visible ? lim * 1.1 : lim); }
+        for (const c of cells) { const dd = c.box.distanceToPoint(camera.position); c.m.visible = !on || dd < (c.m.visible ? lim * 1.1 : lim);
+          c.full = !on || dd < lim * (c.full ? 0.42 : 0.37); c.m.count = c.full || !c.nBase ? c.n : c.nBase; }   // s4p2: the fine facade clutter only within ~45 units of the cell
       });
       return api;
     })();
