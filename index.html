@@ -29497,6 +29497,73 @@ void main(){
       return api;
     })();
     // ========== END S3R3/B CAMERA-KIT MODULE ==========
+    // ========== BEGIN S4R3/B-CLOSE WINDOW-SIGNS MODULE ==========
+    // Reel full-10 (rain on the round window): the city behind the glass is near black, lit by a FEW small coloured
+    // signs: a warm orange-red light box, a blue brand strip, big green letters low on a deck. The rain-window shot had
+    // only blue / crimson. Three backlit boards (one merged mesh, one canvas atlas, 1 draw call) are fixed to whatever
+    // facade the shot's view rays hit at three screen points, so they sit ON walls for any seed; rebuilt on Generate.
+    // API: window.__cityWindowSigns = { root, rebuild(), stats }
+    window.__cityWindowSigns = (() => {
+      const api = { root: new THREE.Group(), stats: {} };
+      api.root.name = 'wsSigns'; scene.add(api.root);
+      const SHOT = { pos: [-96, 27, 12], look: [-42, 23, -30], fov: 42 };
+      // [ndc x, ndc y, width, height, atlas row, colour gain]
+      const SPOTS = [[0.46, 0.2, 5.6, 3.4, 0, 1.0], [-0.38, 0.17, 5.2, 1.1, 1, 0.9]];   // (a third, green board was tried: every facade low in this view sits behind the deck or deep in the mist)
+      const tex = (() => {
+        const W = 512, H = 384, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        const row = (i, bg, fg, txt, font, glow) => {
+          const y0 = i * 128;
+          if (bg) { const gr = g.createRadialGradient(W / 2, y0 + 64, 10, W / 2, y0 + 64, 300); gr.addColorStop(0, bg[0]); gr.addColorStop(1, bg[1]); g.fillStyle = gr; g.fillRect(8, y0 + 8, W - 16, 112); }
+          g.save(); g.shadowColor = glow; g.shadowBlur = 18; g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText(txt, W / 2, y0 + 66); g.restore();
+        };
+        row(0, ['#ff6a3a', '#b8180c'], '#fff2e0', 'ラーメン', 'bold 76px sans-serif', '#ffd0a0');   // warm light box
+        row(1, null, '#3a8cff', 'NAGAMI', 'bold 92px sans-serif', '#2a6cff');                    // blue brand strip (letters only)
+        row(2, null, '#9cff3a', 'JTGL', 'bold 118px monospace', '#6cff20');                      // big green letters
+        const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+      })();
+      const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      let mesh = null;
+      api.rebuild = () => {
+        if (mesh) { api.root.remove(mesh); mesh.geometry.dispose(); mesh = null; }
+        const bl = []; scene.traverse((o) => { if (o.name === 'lodBuildingChunk' && o.isMesh) bl.push(o); });
+        if (!bl.length) return false;
+        const cam = new THREE.PerspectiveCamera(SHOT.fov, 16 / 9, 0.5, 2000);
+        cam.position.fromArray(SHOT.pos); cam.lookAt(new THREE.Vector3().fromArray(SHOT.look)); cam.updateMatrixWorld();
+        const rc = new THREE.Raycaster(), P = [], UV = [], I = [], nm = new THREE.Vector3(), rt = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), m3 = new THREE.Matrix3(), im = new THREE.Matrix4();
+        let n = 0;
+        for (const [x, y, w, h, r, k] of SPOTS) {
+          rc.setFromCamera(new THREE.Vector2(x, y), cam);
+          const hit = rc.intersectObjects(bl, false)[0]; if (!hit || !hit.face || hit.distance > 260) continue;
+          nm.copy(hit.face.normal);
+          if (hit.instanceId !== undefined && hit.object.isInstancedMesh) { hit.object.getMatrixAt(hit.instanceId, im); nm.applyMatrix3(m3.getNormalMatrix(im)); }
+          nm.transformDirection(hit.object.matrixWorld); nm.y = 0; if (nm.lengthSq() < 0.1) continue; nm.normalize();
+          rt.crossVectors(up, nm).normalize();
+          const c = hit.point.clone().addScaledVector(nm, 0.25);
+          const v0 = P.length / 3;
+          for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+            P.push(c.x + rt.x * a * w / 2, c.y + b * h / 2, c.z + rt.z * a * w / 2);
+            UV.push((a + 1) / 2, 1 - (r + (1 - (b + 1) / 2)) / 3);
+          }
+          I.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3); n++;
+          void k;
+        }
+        if (!n) return false;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); geo.setIndex(I);
+        mesh = new THREE.Mesh(geo, mat); mesh.name = 'wsWindowSigns'; mesh.renderOrder = 3; api.root.add(mesh);
+        mesh.userData.lodSkip = true;   // 1 draw, 12 tris: not registered (the LOD prop cull hid it from the shot camera)
+        api.stats = { boards: n };
+        return true;
+      };
+      const tryBuild = (k) => { try { if (!api.rebuild() && k < 6) setTimeout(() => tryBuild(k + 1), 2000); } catch (e) { console.warn('[windowSigns]', e); } };
+      setTimeout(() => tryBuild(0), 3500);
+      const gb = document.getElementById('generate-btn');
+      if (gb) gb.addEventListener('click', () => setTimeout(() => tryBuild(0), 4000));
+      return api;
+    })();
+    // ========== END S4R3/B-CLOSE WINDOW-SIGNS MODULE ==========
     // ========== BEGIN S3 CINEMATOGRAPHER SHOTS ==========
     // Season 3 top 12 (shots/s3-NN.png), listed FIRST in window.__cityShots and in the Shots menu. They are added here,
     // after every module has built, and carry s3: true so the generators that keep shot sightlines open skip them
