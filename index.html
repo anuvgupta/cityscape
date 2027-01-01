@@ -10407,6 +10407,17 @@ void main() {
               lbox(B.neon, lx2, y + 1.08, lz2, alongX ? w + 0.3 : 0.03, 0.03, alongX ? 0.03 : w + 0.3, 0, red ? COL.red : c, 0, n);
               for (const e of [-0.6, 0, 0.6]) { const [hx, hz] = U(e * w / 2, fs * (dd / 2 + 0.1)); lbox(B.neon, hx, y + 1.14, hz, 0.07, 0.1, 0.07, 0, 0xd99a55, 0, e); }
             }
+            // S4R3/B-close: the closed back of the stall was a plain black box at deck-cam range (close-15). A dim
+            // backlit menu board + price strip, an LED kick strip along both long sides and a small vending panel
+            // on one end, so every side carries a few small lights (reel full-09: small lit boxes, not blank slabs)
+            { const [mx, mz] = U(-w * 0.12, -fs * (dd / 2 + 0.012));
+              lbox(B.neon, mx, y + 0.98, mz, alongX ? w * 0.46 : 0.02, 0.4, alongX ? 0.02 : w * 0.46, 0, _c.set(0xffd2a0).multiplyScalar(0.32).getHex(), 0, n + 3);
+              const [px2, pz2] = U(w * 0.3, -fs * (dd / 2 + 0.012));
+              lbox(B.neon, px2, y + 1.06, pz2, alongX ? w * 0.18 : 0.02, 0.1, alongX ? 0.02 : w * 0.18, 0, _c.set(red ? COL.red : c).multiplyScalar(0.5).getHex(), 0, n + 5);
+              for (const v of [-1, 1]) { const [kx, kz] = U(0, v * (dd / 2 + 0.01)); lbox(B.neon, kx, y + 0.04, kz, alongX ? w - 0.1 : 0.015, 0.025, alongX ? 0.015 : w - 0.1, 0, _c.set(red ? COL.red : c).multiplyScalar(0.45).getHex(), 0, n + v); }
+              const [vx, vz] = U((w / 2 + 0.012) * ((n & 1) ? 1 : -1), 0);
+              lbox(B.neon, vx, y + 0.62, vz, alongX ? 0.02 : dd * 0.55, 0.5, alongX ? dd * 0.55 : 0.02, 0, _c.set(0x7fd8ff).multiplyScalar(0.28).getHex(), 0, n + 7);
+            }
             const sw = w + 0.3, shh = sw / 4;
             lsign(x, y + 1.36 + shh / 2 + 0.06, z, sw, shh, alongX ? 'z' : 'x', red ? COL.red : c, false, chance(0.2));
             lglow(U(0, fs * 0.5)[0], y + 0.95, U(0, fs * 0.5)[1], 0xffb060, 2.0);   // s2-r6/B: 1.2 -> 2.0, the stall lights its patch of wet deck
@@ -26515,7 +26526,7 @@ void main() {
           return mix(mix(mh21(i), mh21(i + vec2(1.0, 0.0)), f.x), mix(mh21(i + vec2(0.0, 1.0)), mh21(i + vec2(1.0, 1.0)), f.x), f.y); }
         vec3 mFog(vec3 c){ float d = length(vW - cameraPosition); float f = 1.0 - exp(-uFogDen * uFogDen * d * d);
           float low = exp(-max(vL.y, 0.0) * 0.008);                       // haze pools over the streets
-          return mix(c, uFogCol * (1.0 + 0.9 * low), clamp(f * (1.0 + 0.35 * low), 0.0, 1.0)); }   // S3R4/B: thinner street haze (the city floor has to glitter through it)
+          return mix(c, uFogCol * (1.0 + 0.45 * low), clamp(f * (1.0 + 0.15 * low), 0.0, 1.0)); }   /* S4R3/B-close: half the base haze (reel 2 keeps the city floor saturated purple with dark roofs) */   // S3R4/B: thinner street haze (the city floor has to glitter through it)
       `;
       const VERT_STD = `
         varying vec3 vW; varying vec3 vL; varying vec3 vN; varying vec2 vUv;
@@ -27288,7 +27299,7 @@ void main() {
               // light domes over the brightest plazas (the commercial canyon right of the crown, the hero tower's forecourt)
               vec2 q1 = vL.xz - vec2(60.0, -300.0), q2 = vL.xz - vec2(-210.0, -190.0);
               float dome = (exp(-dot(q1, q1) / 26000.0) + 0.3 * exp(-dot(q2, q2) / 12000.0)) * (0.5 + 0.5 * n) * fadeV;
-              gl_FragColor = vec4(uFogCol * vec3(1.7, 1.25, 1.6) * a * 0.8 + vec3(1.0, 0.42, 0.85) * dome * 0.55, 1.0);
+              gl_FragColor = vec4(uFogCol * vec3(1.6, 1.0, 1.6) * a * 0.45 + vec3(1.0, 0.3, 0.85) * dome * 0.3, 1.0);   // S4R3/B-close: thinner, less white haze sheets
               #include <colorspace_fragment>
             }` });
         for (const y of [GY + 34, GY + 92]) { const h = keep(new THREE.Mesh(hg, hm), 'mdHaze'); h.position.y = y; h.renderOrder = 4; }
