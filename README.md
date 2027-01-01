@@ -36,7 +36,16 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.92)
+## Current State (v0.93)
+
+Season 4 round 1 fixers: darker city with light concentrated in a few places, and a believable terrace market (two branches merged, no conflicts, no console errors, magenta balcony scene enters/exits).
+- Darker overall: surface haze and ground mist sheets are a dark navy veil, mist ambient and light-atlas wash cut, patchy cyan floor carpet removed, jellyfish fog glow tightened
+- Turquoise fog pools (`window.__cityBloom.mist.pools` / `.poolSrc`): up to 7 slowly turning plumes, 3 under the steep look-down views and the rest on the hottest intersections, with a turquoise wet-floor term
+- Screen hierarchy: a few blown-out hero screens, the rest at 30-60% with readable picture; up to 10 extra crimson katakana tube signs that survive at 400 m; most roof/corner edge LEDs dropped to a faint rim
+- Ground lamp halos fold onto dimmer cyan or crimson; park lamps amber
+- Terrace market: lofted people with lit-cloth shading and more walkers; counters hold bottles, steamers, bowls, produce and tins; slatted crates, sagging tarp awnings, hooded sign boxes with hot tube cores, ribbed paper lanterns, round concrete planters, monobloc chairs; calmer wet-floor sheen
+
+## Previous State (v0.92)
 
 Season 4 model detail pass: facade clutter (merged from the detailer branch, no conflicts, no console errors; fine clutter only drawn within ~45 m of each facade cell).
 - Fire escapes on masonry/brick walk-ups up to 30 m: grating landings, cut-out bar railings (fade to a dim panel at distance), alternating tread flights with handrails, raking brackets, drop ladders; kept clear of the balcony stack
