@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v1.05</div>
+    <div class="title">Cityscape · v1.06</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -9430,6 +9430,9 @@ void main() {
         dynGeo.attributes.aSize.setX(i, size);
       };
       root.add(shipMesh, propMesh, beamMesh, poolMesh, trainMesh, dynPts);
+      // perf audit s4: the 3 airship hulls (~14k tris each, frustumCulled = false, CPU-placed each frame) were drawn at
+      // every camera; exact per-instance frustum gate (hull sphere + 20% margin; beams / props / pools untouched)
+      if (window.__cityLOD && window.__cityLOD.gateInstanced) { const bs = GEO.ship.boundingSphere || (GEO.ship.computeBoundingSphere(), GEO.ship.boundingSphere); window.__cityLOD.gateInstanced(shipMesh, (bs.center.length() + bs.radius) * 1.2 + 1); }
 
       // ── Clock tower (realistic rebuild) ───────────────────────────────
       // A slender Gothic-revival tower built as ONE merged mesh (masonry, copper roofs, iron, windows,

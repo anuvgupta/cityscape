@@ -36,7 +36,12 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.05)
+## Current State (v1.06)
+
+Season 4 performance / LOD audit, part 2:
+- Airship hulls (`spAirships`, 3 x ~14k tris, `frustumCulled = false`, placed on the CPU every frame) now have an exact per-instance `__cityLOD.gateInstanced` frustum gate (hull sphere + 20% margin; beams, propellers and light pools are untouched). They are skipped whenever no ship can be on screen: -42k tris at the street and market cameras. Pixel-identical against the ungated batch at 8 cameras (aerial, skyline, market, S3-01/05/08 and a close fly-by).
+
+## Previous State (v1.05)
 
 Season 4 performance / LOD audit, part 1 (deck occluders; no visible change, pixel-identical A/B in deterministic capture). The occluder code itself went out inside the v1.04 merge commit; this entry documents it and removes a stray index.html.orig that commit picked up:
 - `__cityLOD` deck occluders: `setOccluders(key, [{x0,x1,z0,z1,y}])`, `occluded(sphere)`, `occluderStats()`, `occlusionOn = false` for A/B. When the camera stands on a solid, hole-free slab, anything whose bounds lie wholly below the slab top inside the cone hidden by the slab edge is skipped: chunked instance batches (chunks now keep the top of their highest instance, actors bounded by body height instead of wander radius) and every `gate()` (gates get a frustum whose `intersectsSphere` also rejects hidden spheres).
