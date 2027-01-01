@@ -24337,9 +24337,19 @@ void main() {
         if (holoRoofs.length) {
           const hm = new THREE.InstancedMesh(figureGeo, holoMat, holoRoofs.length); hm.name = 'skyHolograms'; hm.renderOrder = 12;
           const cm = new THREE.InstancedMesh(coneGeo, coneMat, holoRoofs.length); cm.name = 'skyHoloProjectors'; cm.renderOrder = 11;
+          // detailer s4p6: a pyramid cap on the roof buried the robe hem and the projector (the figure sank into a dark
+          // tent). The figure and its beam now stand on the highest cap / tier under them.
+          const capTop = (x, z, y0) => { let y = y0; let sc = hm; try { sc = window.__cityCam.scene; } catch (e) { }
+            if (!sc || !sc.traverse) return y;
+            sc.traverse((o) => { if (!o.isInstancedMesh || !/^bld(Tiers|Pyramids)$/.test(o.name)) return;
+              const e = o.instanceMatrix.array;
+              for (let k = 0; k < o.count; k++) { const q = k * 16, sx = Math.hypot(e[q], e[q + 1], e[q + 2]), sy = Math.hypot(e[q + 4], e[q + 5], e[q + 6]), sz = Math.hypot(e[q + 8], e[q + 9], e[q + 10]);
+                if (Math.abs(e[q + 12] - x) < sx * 0.5 && Math.abs(e[q + 14] - z) < sz * 0.5) y = Math.max(y, e[q + 13] + sy * 0.5); } });
+            return y; };
           holoRoofs.forEach((b, i) => {
             const s = Math.min(26, Math.min(b.w, b.d) * (2.4 + 0.8 * H(b.x, b.z, 2)));
             _q.setFromEuler(_e.set(0, H(b.x, b.z, 3) * 6.28, 0));
+            const by = capTop(b.x, b.z, b.top); b = { x: b.x, z: b.z, top: by };
             _m.compose(_p.set(b.x, b.top + 0.6, b.z), _q, _s.set(s, s, s)); hm.setMatrixAt(i, _m);
             const col = new THREE.Color(HOLO_COLS[i % HOLO_COLS.length]);
             hm.setColorAt(i, col.clone().multiplyScalar(0.3));   // S3R4/A: a faint glow, not a toy figure (no counterpart in the reel)
