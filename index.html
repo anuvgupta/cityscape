@@ -26976,11 +26976,11 @@ void main() {
             vec3 col = vec3(0.016, 0.005, 0.024);
             if (n.y > 0.6) {                                              // terraces: warm wash, brightest at the wall foot
               float ring = 0.5 + 0.5 * sin(rad * 2.4);
-              col = warm * (0.14 + 0.1 * ring) + pink * 0.03;               // dark decks: only the wall foot catches light
+              col = mix(warm, pink, 0.5) * (0.11 + 0.08 * ring) + pink * 0.03;   /* S4R3/B-close: the tan decks read off-palette; reel 2's crown decks glow pink-orange */               // dark decks: only the wall foot catches light
               col *= 0.3 + 1.6 * smoothstep(3.0, 0.3, min(min(abs(rad - 14.5), abs(rad - 9.0)), abs(rad - 12.0)));
               col += vec3(0.02, 0.004, 0.03);
             } else if (n.y < -0.6) {
-              col = warm * 0.6;                                          // lit soffits
+              col = mix(warm, pink, 0.4) * 0.55;                         // lit soffits (S4R3/B-close: pinker)
             } else if (y > -32.5) {
               if (rad > 15.5) {                                           // disc rims
                 float e1 = smoothstep(0.7, 0.2, min(abs(y + 26.0), abs(y + 32.0))), e2 = smoothstep(0.6, 0.2, min(abs(y + 12.0), abs(y + 16.0)));
@@ -27487,7 +27487,7 @@ void main() {
       api.cams = {
         floorRise:    { from: { pos: O([-2.5, FY + 0.2, 1.7]), look: O([-7.6, FY - 0.55, -1.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5, drift: { pos: [0.01, 0.006, -0.05], look: [-0.7, 0.12, 0] } },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
         overShoulder: { from: { pos: O([-1.7, FY + 1.6, -3.0]), look: O([-124.8, FY - 12, -160.6]), fov: 60 }, pos: O([-1.7, FY + 1.66, -3.6]), look: O([-227, FY - 85, -245]), fov: 62, dur: 7, drift: { pos: [0.02, 0.004, -0.02], look: [-2.9, -1.0, 2.7] } },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
-        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-26.6, FY + 4.0, -57]), fov: 70, dur: 8, drift: { pos: [0.0, 0.004, -0.045], look: [-0.8, 0.1, 0] } },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
+        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-19.5, FY + 4.0, -57]), fov: 70,   /* S4R3/B-close: end pan stops earlier, the red wall was a third of the frame (reel 2 full-03/04: a narrow strip at the left) */ dur: 8, drift: { pos: [0.0, 0.004, -0.045], look: [-0.8, 0.1, 0] } },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
