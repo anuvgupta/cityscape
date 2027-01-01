@@ -27713,6 +27713,923 @@ void main(){
       return api;
     })();
     // ========== END S4P4 ROOFTOP / SKYBRIDGE DETAIL MODULE ==========
+    // ========== BEGIN S4R2/A LOOK-DOWN SET MODULE ==========
+    // Season-4 round-2 fixer A (look-downs and wides vs reel full-02 / 03 / 04). The base towers are 5-18 units
+    // across, so from above they read as needles; the reel's look-downs are framed by a handful of BULKY towers.
+    //   * Megatowers: a dozen 26-36 unit wide slabs and drums (reel tower skin, 2 draws) standing over whole groups
+    //     of lots around the look-down hero views and the default wide. Sites are searched on the lot plan: never on
+    //     a traffic avenue, a named shot's sightline, the monolith / clock / market / skyway / park / overlooks / medusas.
+    //   * Ring lights: detached hoop bands on the drums (crown, double crown, mid bands) (1 draw).
+    //   * Blue LED-spine tower: three stacked drums wrapped in blue floor bands (reel full-04 background) (1 draw).
+    //   * Skybridges at several levels between the megatowers: dark decks with a dotted window strip and
+    //     green / white / red pinpoints (1 draw) + hoop and bridge lights.
+    //   * Star flares: crimson beacons and a few white lamps with a four-point glint (1 draw, Points).
+    //   * Craft: small hulls with white head lamps, red tail dashes and a fading trail on lanes through the
+    //     megatower canyons at several depths (2 draws, analytic in time).
+    //   * Fog decks: horizontal drifting noise layers between the megatowers (1 draw), plus one tight turquoise
+    //     pool on the canyon floor under the set (fed to the mist march: __cityBloom.mist.pools).
+    // API: window.__cityLookdown = { root, stats, towers, cams, enabled, rebuild() }
+    window.__cityLookdown = (() => {
+      const api = { stats: {}, towers: [], enabled: true,
+        cams: { lookdown: { pos: [242.6, 205, -256.3], look: [127.6, 0, -41.3], fov: 58 } } };
+      const root = new THREE.Group(); root.name = 'lookdownSet'; scene.add(root);
+      const uT = { value: 0 }, uPx = { value: 1 };
+      const hh = (a, b, c) => { const s = Math.sin(a * 12.9898 + b * 78.233 + (c || 0) * 37.719) * 43758.5453; return s - Math.floor(s); };
+      const fogUni = (extra) => Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: uT }, extra || {});
+      const keep = (o, name, order) => { o.name = name; o.userData.reelKeep = true; if (order !== undefined) o.renderOrder = order; root.add(o); return o; };
+      const RH = 'float rh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }';
+
+      // ── site search ───────────────────────────────────────────────────────
+      // wanted megatowers: [x, z, half w, half d, top, kind (0 slab, 1 drum, 2 spine), search radius]
+      const WANT = [
+        [196, -130, 15, 15, 106, 1, 10], [172, -176, 17, 15, 176, 0, 8], [150, -100, 11, 11, 300, 2, 6], [230, -160, 13, 14, 124, 0, 10], [160, -214, 13, 12, 96, 0, 10],
+        [108, -104, 12, 12, 220, 0, 10], [230, -118, 12, 13, 185, 0, 10],
+        [150, 58, 14, 14, 230, 0, 25], [190, 165, 14, 13, 210, 0, 25], [102, 172, 13, 14, 240, 0, 12], [140, 190, 13, 13, 150, 1, 25],
+        [-28, 150, 13, 13, 150, 1, 16], [78, 76, 13, 13, 190, 0, 16], [-44, 82, 12, 13, 160, 0, 16], [198, -88, 12, 12, 64, 1, 14]];
+      const POOLS0 = [[201, -152, 27, 1.0]];   // x, z, radius, strength (canyon floor of the hero set)
+      const HERO = /Megatower canyon look-down|Balcony rail, canyon look-down/;
+      const ZONES = [[118, -130, 8], [99, 47, 8], [-93, -62, 8], [172.7, -72.7, 12], [35.5, 61, 8], [-65.2, -1, 12], [-45.2, -1, 12],
+        [-58.2, -70.5, 24], [-42.3, -34, 22], [-71, -16, 24], [18, -151, 18]];
+      const REVIEW = [[[250, 175, 250], [0, 0, 0]], [[30, 95, 190], [10, 30, 20]], [[-140, 120, 114], [60, 0, 114]], [[90, 150, -200], [-40, 60, 60]], [[336, 119, 89], [186, 84, -31]], [[0, 215, 160], [25, 0, 105]],
+        [[-174.2, 1, -22.7], [30.8, 66, -23]], [[20, 2, 110], [140, 30, 110]], [[71, 2, -175], [71, 140, -118]]];
+      function structures() {
+        const S = [];
+        for (const o of cityGroup.children) {
+          if (!o.isMesh || !o.geometry || !o.geometry.parameters) continue;
+          const p = o.geometry.parameters; if (p.width === undefined || p.depth === undefined) continue;
+          const h = p.height * o.scale.y; S.push([o.position.x, o.position.z, p.width * o.scale.x / 2, p.depth * o.scale.z / 2, o.position.y + h / 2]);
+        }
+        const RB = window.__cityReelB, BB = window.__cityBlocksB;
+        for (const t of ((RB && RB.towersList) || [])) S.push([t.x, t.z, t.w / 2, t.d / 2, t.top]);
+        const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+        if (BB && BB.root) BB.root.traverse((o) => { if (!o.isInstancedMesh || !/ower|nfill/.test(o.name || '')) return; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); m.decompose(p, q, s); if (s.y > 12 && s.x > 2 && s.z > 2) S.push([p.x, p.z, s.x / 2, s.z / 2, p.y + s.y]); } });
+        return S;
+      }
+      function makeValid(S) {
+        const J = window.__cityReelJelly || [], TR = (window.__cityTrafficRiver && window.__cityTrafficRiver.runs) || [];
+        const views = [];
+        for (const v of (window.__cityShots || []).concat(window.__cityShotsB || [])) { if (!v || !v.pos || v.hidden || Math.abs(v.pos[0]) > 330 || Math.abs(v.pos[2]) > 330 || /^(Reel:|Park:|Rooftop kit|Terrain|17 Megatower)/.test(v.name || '')) continue; views.push([v.pos, v.look, HERO.test(v.name || '') ? 1 : 0]); }
+        for (const v of REVIEW) views.push([v[0], v[1], 0]);
+        const rays = views.map(([p, l, hero], vi) => { const d = [l[0] - p[0], l[1] - p[1], l[2] - p[2]], L = Math.hypot(d[0], d[1], d[2]) || 1; return [p, [d[0] / L, d[1] / L, d[2] / L], Math.min(L, 340), hero, p[1] < 30, vi]; });
+        api._views = views;
+        return (x, z, hw, hd, top, why) => {
+          const R = Math.max(hw, hd), no = (w) => { if (why) why.push(w); return false; };
+          for (const c of ZONES) if (Math.abs(x - c[0]) < hw + c[2] && Math.abs(z - c[1]) < hd + c[2]) return no('zone');
+          for (const j of J) if (Math.hypot(x - j[0], z - j[2]) < R + 44) return no('jelly');
+          if (x + hw > -8 && x - hw < 68 && z + hd > -60 && z - hd < 14) return no('monolith');
+          if (Math.abs(x - 71) < hw + 4 && z - hd < -92) return no('road71');
+          for (const r of TR) {
+            const c = r.ax === 'x' ? z : x, h = r.ax === 'x' ? hd : hw, a = r.ax === 'x' ? x : z, ha = r.ax === 'x' ? hw : hd;
+            if (Math.abs(c - r.c) < h + r.w / 2 + 3 && a + ha > r.a && a - ha < r.b) return no('avenue');
+          }
+          for (const [p, d, L, hero, low, vi] of rays) for (let t = 0; t < L; t += 5) {
+            const py = p[1] + d[1] * t; if (py > top + 6) continue;
+            const m = hero ? 5 + t * 0.02 : low ? 5 + t * 0.06 : 6 + t * 0.05;
+            if (Math.abs(p[0] + d[0] * t - x) < hw + m && Math.abs(p[2] + d[2] * t - z) < hd + m) return no(String.fromCharCode(65 + vi));
+          }
+          for (const s of S) {
+            const ox = Math.min(x + hw, s[0] + s[2]) - Math.max(x - hw, s[0] - s[2]), oz = Math.min(z + hd, s[1] + s[3]) - Math.max(z - hd, s[1] - s[3]);
+            if (ox < 0.3 || oz < 0.3) continue;
+            if (s[4] > top - 8) return no('taller');
+            const inside = ox > s[2] * 2 - 0.6 && oz > s[3] * 2 - 0.6;
+            if (!inside && s[4] > top * 0.8) return no('straddle');
+          }
+          return true;
+        };
+      }
+      function pickSites() {
+        const S = structures(), valid = makeValid(S), out = [], log = [];
+        const clear = (x, z, hw, hd) => out.every((o) => Math.abs(x - o.x) > hw + o.hw + 9 || Math.abs(z - o.z) > hd + o.hd + 9);
+        WANT.forEach((w, i) => {
+          let best = null, bd = 1e9;
+          for (let dx = -w[6]; dx <= w[6]; dx += 3) for (let dz = -w[6]; dz <= w[6]; dz += 3) {
+            const d = Math.hypot(dx, dz); if (d > w[6] || d >= bd) continue;
+            const x = w[0] + dx, z = w[1] + dz;
+            if (clear(x, z, w[2], w[3]) && valid(x, z, w[2], w[3], w[4])) { best = [x, z]; bd = d; }
+          }
+          if (best) out.push({ x: best[0], z: best[1], hw: w[2], hd: w[3], w: w[2] * 2, d: w[3] * 2, top: w[4], kind: w[5], seed: hh(i, 3.3, 7) * 97, id: i });
+          else { const why = []; valid(w[0], w[1], w[2], w[3], w[4], why); log.push(i + ':' + why[0]); }
+        });
+        api.stats.rejected = log; api._S = S; api._valid = valid;
+        return out;
+      }
+      // debug: ASCII plan of valid megatower centres (# valid at 220 tall, + only when 120 tall, T chosen tower)
+      api.map = (x0, x1, z0, z1, half, step, top) => {
+        const S = api._S || structures(), valid = makeValid(S), rows = [];
+        for (let z = z0; z <= z1; z += step) { let r = ''; for (let x = x0; x <= x1; x += step) r += api.towers.some((t) => Math.abs(x - t.x) <= t.hw && Math.abs(z - t.z) <= t.hd) ? 'T' : (() => { const why = []; return valid(x, z, half, half, top || 220, why) ? '#' : why[0][0]; })(); rows.push(r + ' ' + z); }
+        return rows.join('\n');
+      };
+
+      // ── materials ─────────────────────────────────────────────────────────
+      // emissive hoops / LED bars: HDR colour per instance, a slow breathing flicker, fog eats them late
+      const ringMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+varying vec3 vCol; varying float vSd; varying vec3 vLp; varying vec3 vSc;
+#include <fog_pars_vertex>
+void main(){
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vSd = fract(instanceMatrix[3].x * 0.071 + instanceMatrix[3].y * 0.013 + instanceMatrix[3].z * 0.029);
+  vLp = position; vSc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec3 vCol; varying float vSd; varying vec3 vLp; varying vec3 vSc;
+#include <fog_pars_fragment>
+${RH}
+void main(){
+  float fl = 0.9 + 0.1 * sin(uTime * (1.1 + vSd * 2.0) + vSd * 40.0);
+  // LED modules along the longest axis: dark joints up close, a few dim / dead modules
+  float al = vSc.x > vSc.z ? vLp.x * vSc.x : vLp.z * vSc.z;
+  float ang = atan(vLp.z, vLp.x);
+  float run = max(vSc.x, vSc.z) > 3.0 * min(vSc.x, vSc.z) ? al / 2.4 : ang * 7.0;
+  float mi = floor(run + vSd * 9.0);
+  float md = rh(vec2(mi, vSd * 31.0));
+  fl *= md < 0.07 ? 0.12 : 0.72 + 0.28 * md;
+  fl *= 1.0 - 0.8 * step(0.975, md) * step(0.5, fract(uTime * 7.0 + md * 9.0));
+  gl_FragColor = vec4(vCol * fl, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float ff = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.45);
+  #else
+  float ff = smoothstep(fogNear, fogFar, vFogDepth) * 0.7;
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff);
+#endif
+}`,
+      });
+      const hoopMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, vertexColors: true,
+        vertexShader: `
+varying vec3 vCol; varying vec3 vW;
+#include <fog_pars_vertex>
+void main(){
+  vCol = color; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec3 vCol; varying vec3 vW;
+#include <fog_pars_fragment>
+${RH}
+void main(){
+  float fl = 0.9 + 0.1 * sin(uTime * 1.7 + vW.y * 0.7);
+  gl_FragColor = vec4(vCol * fl, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float ff = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.45);
+  #else
+  float ff = smoothstep(fogNear, fogFar, vFogDepth) * 0.7;
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, ff);
+#endif
+}`,
+      });
+      // megatower skin (slabs and drums): the shared reel tower skin lights whole pockets of panes, which at this
+      // size reads as a window grid. Here the wall is near-black with piers and plant floors, and the light is
+      // tiny: sparse cyan-white pinpoints in loose clusters, dotted vertical columns, a few dotted rows (full-03 / 04).
+      const megaMat = new THREE.ShaderMaterial({
+        uniforms: fogUni({ uPl: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] } }), fog: true,
+        vertexShader: `
+attribute vec4 aT;            // kind (0 slab, 1 drum), seed, edge LEDs (0 / 1), unused
+varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec4 vT; varying vec3 vS;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vW = wp.xyz; vL = position; vT = aT;
+  vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime; uniform vec4 uPl[2];   // turquoise fog pools near the set: x, z, radius, gain
+varying vec3 vW; varying vec3 vN; varying vec3 vL; varying vec4 vT; varying vec3 vS;
+#include <fog_pars_fragment>
+${RH}
+float vnz(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rh(i), rh(i + vec2(1.0, 0.0)), f.x), mix(rh(i + vec2(0.0, 1.0)), rh(i + vec2(1.0, 1.0)), f.x), f.y); }
+void main(){
+  vec3 n = normalize(vN);
+  vec3 Vv = cameraPosition - vW; float dist = length(Vv); vec3 V = Vv / dist;
+  float seed = floor(vT.y * 8.0 + 0.5) / 8.0;
+  float hy = vL.y * vS.y, H = vS.y, cyl = step(0.5, vT.x);
+  float u, e, fid;
+  if (cyl > 0.5) { float a = atan(vL.z, vL.x); u = (a + 3.14159) * 0.5 * vS.x; e = 99.0; fid = 0.0; }
+  else if (abs(n.x) > 0.5) { u = (vL.z + 0.5) * vS.z; e = (0.5 - abs(vL.z)) * vS.z; fid = n.x > 0.0 ? 1.0 : 2.0; }
+  else { u = (vL.x + 0.5) * vS.x; e = (0.5 - abs(vL.x)) * vS.x; fid = n.z > 0.0 ? 3.0 : 4.0; }
+  float roof = step(0.6, n.y);
+  float BW = 0.56, FH = 1.16;
+  vec2 gq = vec2(u / BW, hy / FH), cid = floor(gq), f = fract(gq);
+  float px = fwidth(gq.x), py = fwidth(gq.y), pix = max(px, py);
+  float mid = 1.0 - smoothstep(0.12, 0.5, pix);
+  float F = pow(1.0 - max(dot(n, V), 0.0), 4.0);
+  // wall: panel tone per 6 bays x 7 floors, pier reveals, slab lines, plant floors every 13-17 floors
+  float pv = rh(floor(vec2(u / (BW * 6.0), hy / (FH * 7.0))) + seed * 3.0 + fid);
+  vec3 col = vec3(0.0072, 0.0105, 0.017) * (0.6 + 0.8 * pv);
+  float pq = u / (BW * 6.0), pier = 1.0 - smoothstep(0.035, 0.035 + fwidth(pq) * 1.5, abs(fract(pq) - 0.5) - 0.44);
+  pier = 1.0 - smoothstep(0.03, 0.03 + fwidth(pq) * 1.5, 0.5 - abs(fract(pq) - 0.5));
+  col *= 1.0 - 0.5 * pier * (1.0 - smoothstep(0.5, 1.5, fwidth(pq) * 6.0));
+  col *= 1.0 - 0.28 * mid * (1.0 - smoothstep(0.0, 0.1 + py, f.y));
+  float mfN = 13.0 + floor(rh(vec2(seed, 5.0)) * 5.0), mfi = mod(cid.y + floor(seed * 7.0), mfN);
+  float plant = step(mfi, 0.5) * step(8.0, cid.y);
+  col = mix(col, vec3(0.0016, 0.002, 0.003), plant * 0.85);
+  col += vec3(0.012, 0.034, 0.06) * plant * (1.0 - smoothstep(0.0, 0.08 + py * 1.5, abs(f.y - 0.95))) * (0.35 + 0.65 * F) * (1.0 - smoothstep(0.5, 1.6, py));
+  // the haze fills the lower storeys with teal; the face turned to the open side takes a faint blue fill
+  col += vec3(0.002, 0.022, 0.034) * exp(-hy / 38.0) + vec3(0.006, 0.02, 0.038) * F;
+  col += vec3(0.0075, 0.02, 0.039) * smoothstep(-0.2, 1.0, dot(n, vec3(-0.55, 0.0, 0.83))) * (0.45 + 0.55 * pv);
+  // the pool lights the walls that face it (teal, strongest low down, falling off up the shaft)
+  for (int k = 0; k < 2; k++) { vec2 dq = uPl[k].xy - vW.xz; float dl = length(dq) + 0.001;
+    float fc = max(dot(n.xz, dq / dl), 0.0) * (1.0 - roof);
+    col += vec3(0.004, 0.075, 0.095) * uPl[k].w * fc * exp(-dl * dl / (uPl[k].z * uPl[k].z * 7.0)) * exp(-hy / 55.0) * (0.55 + 0.45 * pv); }
+  // weather streaks from the crown and from every plant floor
+  float below = min(H - hy, mfi * FH + (1.0 - f.y) * FH);
+  col *= 1.0 - 0.45 * smoothstep(0.55, 0.95, rh(vec2(floor(u * 1.3), seed * 9.0 + fid))) * exp(-below / (6.0 + 16.0 * rh(vec2(floor(u * 1.3), seed)))) * (0.4 + 0.6 * mid);
+  // pinpoint windows
+  float kn = vnz(cid * vec2(0.13, 0.075) + seed * 3.7 + fid * 11.0), kn2 = vnz(cid * vec2(0.031, 0.045) + seed * 9.1 + fid * 5.0);
+  float pocket = smoothstep(0.58, 0.86, kn) * smoothstep(0.3, 0.62, kn2);
+  float colOn = step(0.9, rh(vec2(cid.x, seed * 5.3 + fid))) * step(0.45, rh(vec2(cid.x * 0.37 + seed, floor(cid.y / 11.0 + rh(vec2(cid.x, 2.0)) * 3.0))));
+  float rowOn = step(rh(vec2(cid.y, seed * 3.1 + fid)), 0.035) * step(0.5, rh(vec2(floor(cid.x / 13.0), cid.y + seed)));
+  float prob = 0.018 + 0.28 * pocket + 0.55 * colOn * step(0.35, rh(cid + 4.1)) + 0.62 * rowOn;
+  float lit = step(rh(cid + seed * 31.7 + fid * 3.0), prob) * step(5.0, hy) * step(hy, H - 3.0) * (1.0 - plant) * (1.0 - roof);
+  float pk = rh(cid + 7.7 + seed);
+  vec3 wc = pk < 0.62 ? vec3(0.62, 0.86, 1.0) : pk < 0.9 ? vec3(0.28, 0.56, 1.0) : vec3(1.0, 0.7, 0.42);
+  float sx = smoothstep(0.3, 0.3 + px * 1.5, f.x) * (1.0 - smoothstep(0.7, 0.7 + px * 1.5, f.x));
+  float sy = smoothstep(0.36, 0.36 + py * 1.5, f.y) * (1.0 - smoothstep(0.72, 0.72 + py * 1.5, f.y));
+  float shape = mix(sx * sy, 0.144, smoothstep(0.25, 0.9, pix));
+  // close range: a pane is a dim room seen through dark glass (ceiling light line, falloff to the sill, a mullion, some half-drawn blinds), not a flat card
+  { float nearK = 1.0 - smoothstep(0.02, 0.09, pix);
+    float wy = clamp((f.y - 0.36) / 0.36, 0.0, 1.0), wx = clamp((f.x - 0.3) / 0.4, 0.0, 1.0);
+    float room = 0.16 + 0.5 * wy * wy + 1.1 * exp(-(wy - 0.9) * (wy - 0.9) * 90.0);
+    room *= smoothstep(0.0, 0.05, abs(wx - 0.5) - 0.02);
+    float bl = rh(cid + 13.1);
+    room *= mix(1.0, step(wy, 0.25 + 0.5 * rh(cid + 17.0)) * 0.9 + 0.1, step(0.6, bl));
+    room *= mix(1.0, step(0.5, wx) == step(0.5, rh(cid + 23.1)) ? 1.0 : 0.12, step(bl, 0.3));
+    shape *= mix(1.0, room * 0.75, nearK); }
+  float bright = 0.3 + 0.7 * rh(cid + 2.3) + 0.35 * rowOn;
+  float flick = 1.0 - 0.7 * step(0.988, rh(cid + floor(uTime * 3.0) * 0.01 + 3.3)) * step(0.96, rh(cid + 1.9));
+  col += wc * lit * shape * bright * flick * 2.0;
+  col += wc * prob * 0.02 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
+  // broken vertical edge LEDs (slabs)
+  if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5) {
+    float w = max(0.11, fwidth(e) * 1.0);
+    float eid = fid + (vL.x + vL.z > 0.0 ? 1.7 : 0.0);
+    float sl = 7.0 + 15.0 * rh(vec2(seed, eid + 3.0));
+    float si = floor(hy / sl + rh(vec2(eid, seed)) * 3.0), sf = fract(hy / sl + rh(vec2(eid, seed)) * 3.0);
+    float on = step(0.5, rh(vec2(si, eid + seed * 1.3))) * smoothstep(0.0, 0.06, sf) * (1.0 - smoothstep(0.6 + 0.3 * rh(vec2(si, eid + 9.0)), 0.97, sf)) * step(0.25, rh(vec2(eid, seed * 2.1)));
+    float fl2 = 1.0 - 0.85 * step(0.9, rh(vec2(si, eid + 21.0))) * step(0.55, fract(uTime * (3.0 + 9.0 * rh(vec2(si, 2.0))) + rh(vec2(si, 7.0))));
+    col += vec3(0.10, 0.48, 1.0) * (1.0 - smoothstep(w * 0.5, w, e)) * (0.11 / w) * on * (0.4 + 0.6 * rh(vec2(si + 4.0, eid + seed))) * fl2 * 3.0;
+  }
+  if (roof > 0.5) {
+    vec2 rp = vL.xz * vS.xz, hs = 0.5 * vS.xz;
+    float ed = cyl > 0.5 ? 0.5 * vS.x - length(rp) : min(hs.x - abs(rp.x), hs.y - abs(rp.y));
+    float ra = fwidth(rp.x) + fwidth(rp.y) + 0.002;
+    col = vec3(0.003, 0.004, 0.0062) * (0.7 + 0.6 * rh(floor(rp * 0.6) + seed));
+    float pw = max(0.3, ra * 1.2);
+    col += vec3(0.010, 0.030, 0.056) * (1.0 - smoothstep(pw * 0.5, pw, ed)) * min(1.0, 0.3 / pw + 0.35);
+    if (cyl > 0.5) {
+      // drum cap: a shallow dome read as concentric seams, a dark plant ring and a service hatch
+      float rr = length(rp) / (0.5 * vS.x);
+      col *= 0.8 + 0.5 * (1.0 - rr * rr);
+      col *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.02 + ra * 0.08, abs(fract(rr * 4.0) - 0.5) - 0.46));
+      col = mix(col, vec3(0.0012, 0.0016, 0.0024), (1.0 - smoothstep(0.0, 0.02, abs(rr - 0.46) - 0.05)) * 0.7);
+    } else {
+      vec2 rq = rp / 3.4 + seed * 3.0, rc = floor(rq), rf = fract(rq) - 0.5;
+      vec2 hb = abs(rf) - vec2(0.2 + 0.2 * rh(rc + 3.0), 0.18 + 0.2 * rh(rc + 9.0));
+      float bx = max(hb.x, hb.y), inr = step(1.4, ed);
+      float unit = (1.0 - smoothstep(-ra / 3.4, ra / 3.4, bx)) * step(0.5, rh(rc + 5.0)) * inr;
+      col = mix(col, vec3(0.0013, 0.0018, 0.0027), unit);
+      col += vec3(0.008, 0.02, 0.036) * unit * (1.0 - smoothstep(0.0, 0.05 + ra / 3.4, abs(bx + 0.03))) * (1.0 - smoothstep(0.5, 2.0, ra));
+      col *= 1.0 - 0.5 * (1.0 - unit) * inr * step(abs(rf.y), 0.05) * step(0.5, rh(vec2(rc.y, seed + 2.0))) * (1.0 - smoothstep(0.4, 1.5, ra));
+    }
+  }
+  // tops dissolve into the drifting fog ceiling, like every other tower
+  { vec2 fq = vW.xz * 0.012 + vec2(uTime * 0.02, -uTime * 0.008) + vW.y * 0.01;
+    float fnz = vnz(fq);
+    float ceilK = smoothstep(120.0 + 50.0 * fnz, 320.0, vW.y) * (0.55 + 0.45 * fnz);
+    col = mix(col, vec3(0.012, 0.04, 0.075) * (0.8 + 0.5 * fnz), clamp(ceilK, 0.0, 0.85)); }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      megaMat.extensions = { derivatives: true };
+      // roof plant: dark metal that only catches the haze from above
+      const roofMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+varying vec3 vN; varying vec3 vW; varying float vSd;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vSd = fract(instanceMatrix[3].x * 0.173 + instanceMatrix[3].z * 0.291);
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying vec3 vN; varying vec3 vW; varying float vSd;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN);
+  vec3 col = vec3(0.0045, 0.006, 0.009) * (0.5 + 0.7 * vSd) * (0.45 + 0.55 * max(n.y, 0.0));
+  col += vec3(0.006, 0.02, 0.038) * max(n.y, 0.0) + vec3(0.003, 0.009, 0.018) * smoothstep(-0.2, 1.0, dot(n, vec3(-0.55, 0.0, 0.83)));
+  col *= 0.8 + 0.2 * step(0.5, fract(vW.y * 2.2));
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      // blue LED-spine tower: stacked drums wrapped in lit floor bands (reel full-04, behind the black slab)
+      const spineMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+varying vec3 vW; varying vec3 vL; varying vec3 vS; varying vec3 vN;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vW = wp.xyz; vL = position; vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+  vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec3 vW; varying vec3 vL; varying vec3 vS; varying vec3 vN;
+#include <fog_pars_fragment>
+${RH}
+void main(){
+  vec3 n = normalize(vN); vec3 V = normalize(cameraPosition - vW);
+  float roof = step(0.6, n.y);
+  float FH = 1.7, fl = vW.y / FH, fi = floor(fl), ff = fract(fl), fw = fwidth(fl);
+  float u = (atan(vL.z, vL.x) + 3.14159) * 0.5 * vS.x;
+  // lit band under every slab edge; averages to its duty cycle once a floor is under a pixel
+  float band = smoothstep(0.42, 0.42 + fw * 1.5, ff) * (1.0 - smoothstep(0.86, 0.86 + fw * 1.5, ff));
+  band = mix(band, 0.44, smoothstep(0.35, 0.9, fw));
+  float fr = rh(vec2(fi, 3.7));
+  float cell = rh(vec2(floor(u / 7.0 + fr * 5.0), fi));
+  float seg = floor(vW.y / 21.0), sr = rh(vec2(seg, 9.1));
+  float on = step(0.10, fr) * step(0.16, cell) * (0.45 + 0.55 * fr) * (0.55 + 0.45 * sr);
+  on *= 1.0 - 0.75 * step(0.93, rh(vec2(seg, floor(u / 19.0))));          // dark bays
+  float mul = 1.0 - 0.55 * (1.0 - smoothstep(0.0, 0.08 + fwidth(u) * 0.7, abs(fract(u / 2.3) - 0.5) * 2.3 - 0.0)) * (1.0 - smoothstep(0.2, 0.7, fwidth(u)));
+  vec3 lc = mix(vec3(0.02, 0.20, 1.0), vec3(0.10, 0.50, 1.0), fr * fr);
+  vec3 col = vec3(0.003, 0.006, 0.012) + vec3(0.004, 0.012, 0.024) * pow(1.0 - max(dot(n, V), 0.0), 3.0);
+  col += lc * band * on * mul * 1.9;
+  // white-blue rim at the head of every stacked section, a darker plant band under it
+  float hy = vL.y * vS.y, top = vS.y - hy;
+  float rw = max(0.5, fwidth(hy) * 1.2);
+  col *= 1.0 - 0.8 * smoothstep(5.0, 2.0, top) * step(1.2, top);
+  col += vec3(0.35, 0.75, 1.0) * (1.0 - smoothstep(rw * 0.5, rw, abs(top - 0.7))) * min(1.0, 0.5 / rw + 0.3) * 2.6;
+  if (roof > 0.5) col = vec3(0.003, 0.005, 0.008) + vec3(0.02, 0.06, 0.12) * smoothstep(0.42, 0.5, length(vL.xz));
+  col = mix(col, vec3(0.012, 0.04, 0.075), clamp(smoothstep(170.0, 380.0, vW.y) * 0.8, 0.0, 0.8));
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float fg = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * 0.6);
+  #else
+  float fg = smoothstep(fogNear, fogFar, vFogDepth) * 0.8;
+  #endif
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fg);
+#endif
+}`,
+      });
+      spineMat.extensions = { derivatives: true };
+      // skybridge deck: near-black box, a dotted strip of tiny lit windows on both sides, lit lip lines on top
+      const bridgeMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+varying vec3 vL; varying vec3 vS; varying vec3 vNl; varying float vSd; varying vec3 vW;
+#include <fog_pars_vertex>
+void main(){
+  vL = position; vNl = normal;
+  vS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  vSd = fract(instanceMatrix[3].x * 0.0173 + instanceMatrix[3].z * 0.0291 + instanceMatrix[3].y * 0.011);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0); vW = wp.xyz;
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime;
+varying vec3 vL; varying vec3 vS; varying vec3 vNl; varying float vSd; varying vec3 vW;
+#include <fog_pars_fragment>
+${RH}
+void main(){
+  float u = (vL.x + 0.5) * vS.x, fu = fwidth(u);
+  vec3 col = vec3(0.0035, 0.0048, 0.0075);
+  if (abs(vNl.z) > 0.5) {
+    float v = vL.y + 0.5;
+    // truss panels: a post every 3.2 units and a dark belt, the lit glazing strip between them
+    float post = 1.0 - smoothstep(0.1, 0.1 + fu * 1.5, abs(fract(u / 3.2) - 0.5) * 3.2 - 1.45);
+    col *= 0.7 + 0.5 * rh(vec2(floor(u / 3.2), vSd * 7.0));
+    float strip = smoothstep(0.38, 0.40 + fwidth(v) * 1.5, v) * (1.0 - smoothstep(0.66, 0.68 + fwidth(v) * 1.5, v));
+    float ci = floor(u / 0.8), cf = fract(u / 0.8);
+    float r = rh(vec2(ci, vSd * 91.0 + vNl.z));
+    float pane = smoothstep(0.12, 0.12 + fu * 1.9, cf) * (1.0 - smoothstep(0.88, 0.88 + fu * 1.9, cf));
+    pane = mix(pane, 0.7, smoothstep(0.3, 0.9, fu / 0.8));
+    vec3 wc = r > 0.93 ? vec3(1.0, 0.62, 0.3) : mix(vec3(0.45, 0.75, 1.0), vec3(0.8, 0.92, 1.0), fract(r * 7.3));
+    col += wc * strip * pane * step(0.38, r) * (0.25 + 0.75 * fract(r * 13.7)) * 0.62 * (1.0 - post);
+    col += vec3(0.008, 0.03, 0.055) * (1.0 - smoothstep(0.0, 0.06, abs(v - 0.97)));
+    col += vec3(0.0, 0.25, 0.42) * (1.0 - smoothstep(0.0, 0.05, abs(v - 0.04))) * 0.55;      // underglow lip
+  } else if (vNl.y > 0.5) {
+    float w = (vL.z + 0.5) * vS.z, ed = min(w, vS.z - w), ew = max(0.14, fwidth(w) * 1.2);
+    col += vec3(0.01, 0.045, 0.085) * (1.0 - smoothstep(ew * 0.5, ew, abs(ed - 0.3))) * min(1.0, 0.14 / ew + 0.4);
+    col *= 0.75 + 0.5 * rh(floor(vec2(u / 2.6, w / 1.3)) + vSd);
+    float seam = 1.0 - smoothstep(0.0, 0.05 + fu, abs(fract(u / 5.2) - 0.5) * 5.2 - 2.5);
+    col *= 1.0 - 0.4 * seam;
+  } else if (vNl.y < -0.5) {
+    float w = abs(vL.z) * vS.z;
+    col += vec3(0.0, 0.22, 0.38) * (1.0 - smoothstep(0.1, 0.4, w)) * 0.8;
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      bridgeMat.extensions = { derivatives: true };
+      // point lights with an optional four-point star flare (reel full-04: red sparkles on the dark roofs).
+      // Static lights and craft lamps share the shader: aLane / aMove are zero for the static ones.
+      const starMat = new THREE.ShaderMaterial({
+        uniforms: fogUni({ uPx }), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `
+uniform float uTime, uPx; uniform float fogDensity;
+attribute vec4 aLane; attribute vec4 aMove; attribute vec3 aCol; attribute vec4 aFx;   // aFx: size (units), phase, star 0..1, along-lane offset
+varying vec3 vCol; varying float vA; varying float vCore; varying float vStar;
+void main(){
+  vec3 dir = vec3(aMove.x, 0.0, aMove.y);
+  float s = mod(aMove.w + uTime * aMove.z, max(aLane.w, 1.0));
+  vec3 p = aLane.xyz + dir * (s + aFx.w);
+  float mv0 = step(0.001, aMove.z);
+  p.y += mv0 * sin(uTime * 0.5 + aMove.w) * 0.6;
+  float ends = mix(1.0, smoothstep(0.0, 18.0, s) * smoothstep(0.0, 18.0, aLane.w - s), mv0);
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  float d = max(-mv.z, 1.0);
+  float ph = fract(uTime * (0.42 + 0.3 * fract(aFx.y * 7.0)) + aFx.y);
+  float blink = smoothstep(0.0, 0.05, ph) * (1.0 - smoothstep(0.3, 0.5, ph));
+  float on = mix(0.16 + 0.84 * blink, 0.85 + 0.15 * sin(uTime * 2.3 + aFx.y * 50.0), step(0.62, fract(aFx.y * 13.0)));
+  on = mix(on, 1.0, mv0);
+  float fd = fogDensity * d;
+  vA = on * ends * exp(-fd * fd * 0.5);
+  float core = clamp(aFx.x * uPx / d, 0.9, 3.6);
+  float sz = mix(max(core * 4.0, 4.0), clamp(core * 10.0, 18.0, 46.0), step(0.5, aFx.z));
+  vA *= min(1.0, aFx.x * uPx / d / 1.1 + 0.35);
+  vCore = core / sz; vStar = aFx.z; vCol = aCol;
+  gl_PointSize = sz;
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+varying vec3 vCol; varying float vA; varying float vCore; varying float vStar;
+void main(){
+  vec2 q = gl_PointCoord * 2.0 - 1.0; float r2 = dot(q, q), c2 = vCore * vCore;
+  float a = exp(-r2 / c2) * 2.2 + exp(-r2 / (c2 * 10.0)) * 0.3;
+  vec2 aq = abs(q);
+  float rw = vCore * 0.42;
+  float ray = exp(-aq.y / rw) * exp(-aq.x * 3.6) + exp(-aq.x / rw) * exp(-aq.y * 3.6);
+  a += ray * vStar * 0.75 * (1.0 - smoothstep(0.7, 1.0, max(aq.x, aq.y)));
+  a *= vA;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(vCol * a, 1.0);
+}`,
+      });
+      // craft hulls + lamps (opaque) and their light trails (additive): one analytic lane motion for both
+      const CRAFT_VS = `
+uniform float uTime;
+attribute vec4 aLane; attribute vec4 aMove;
+vec3 craftPos(vec3 lp, out float ends){
+  vec3 dir = vec3(aMove.x, 0.0, aMove.y), side = vec3(-dir.z, 0.0, dir.x);
+  float s = mod(aMove.w + uTime * aMove.z, aLane.w);
+  vec3 c = aLane.xyz + dir * s; c.y += sin(uTime * 0.5 + aMove.w) * 0.6;
+  ends = smoothstep(0.0, 18.0, s) * smoothstep(0.0, 18.0, aLane.w - s);
+  return c + side * lp.x + vec3(0.0, lp.y, 0.0) + dir * lp.z;
+}`;
+      const craftMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true,
+        vertexShader: `
+attribute float aPart; varying float vPart; varying vec3 vN; varying vec3 vLp;
+#include <fog_pars_vertex>
+${CRAFT_VS}
+void main(){
+  float ends; vec3 p = craftPos(position * 1.25, ends);
+  p = mix(aLane.xyz, p, step(0.02, ends));
+  vPart = aPart; vLp = position;
+  vec3 dir = vec3(aMove.x, 0.0, aMove.y);
+  vN = vec3(-dir.z, 0.0, dir.x) * normal.x + vec3(0.0, normal.y, 0.0) + dir * normal.z;
+  vec4 mvPosition = viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  if (ends < 0.02) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+varying float vPart; varying vec3 vN; varying vec3 vLp;
+#include <fog_pars_fragment>
+void main(){
+  vec3 n = normalize(vN);
+  vec3 col = vec3(0.010, 0.013, 0.019) * (0.55 + 0.45 * n.y) + vec3(0.006, 0.02, 0.04) * max(n.y, 0.0);
+  col += vec3(0.02, 0.09, 0.16) * step(0.36, vLp.y) * step(abs(vLp.z - 0.25), 0.7) * (1.0 - max(n.y, 0.0)) * 0.6;   // canopy glass catching the haze
+  if (vPart > 0.5 && vPart < 1.5) col = vec3(1.0, 0.95, 0.86) * 5.0;
+  else if (vPart > 1.5) col = vec3(1.0, 0.07, 0.05) * 4.5;
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+      });
+      const trailMat = new THREE.ShaderMaterial({
+        uniforms: fogUni(), fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        vertexShader: `
+uniform float fogDensity;
+varying vec2 vUv; varying float vA; varying float vKind;
+${CRAFT_VS}
+void main(){
+  // uv.x: 0 at the craft, 1 at the far end; uv.y: across; position.z < 0 tail trail, > 0 head beam
+  float ends; float tail = step(position.z, 0.0);
+  vec3 lp = vec3(position.x * mix(0.3, 0.42, tail), position.y * mix(0.3, 0.42, tail) + 0.1, position.z < 0.0 ? -2.7 + position.z * 12.0 : 2.7 + position.z * 5.0);
+  vec3 p = craftPos(lp, ends);
+  vUv = uv; vKind = tail;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  float fd = fogDensity * -mv.z; vA = ends * exp(-fd * fd * 0.5);
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+varying vec2 vUv; varying float vA; varying float vKind;
+void main(){
+  float ac = 1.0 - vUv.y * vUv.y; ac *= ac;
+  vec3 col;
+  if (vKind > 0.5) {
+    // two red tail dashes right behind the hull, then the fading streak
+    float dash = smoothstep(0.55, 0.3, abs(abs(vUv.y) - 0.62)) * (1.0 - smoothstep(0.03, 0.09, vUv.x));
+    col = vec3(1.0, 0.09, 0.05) * (dash * 1.9 + ac * exp(-vUv.x * 4.2) * 0.6);
+    col += vec3(0.25, 0.02, 0.05) * ac * (1.0 - vUv.x) * 0.25;
+  } else {
+    col = vec3(0.75, 0.9, 1.0) * ac * exp(-vUv.x * 4.5) * 0.45;
+  }
+  col *= vA;
+  if (max(col.r, col.b) < 0.003) discard;
+  gl_FragColor = vec4(col, 1.0);
+}`,
+      });
+      // fog decks: horizontal noise layers between the megatowers, premultiplied. Two kinds in one draw:
+      //   * pool decks (instance y-scale 2): a stack of small low sheets over a canyon floor, a hot turquoise core
+      //     with a blue skirt, stirred by a slow spiral; the low roofs poke through the stack, so it reads as a volume;
+      //   * bank decks (y-scale 1): wide sparse wisps at several heights that drift past the towers and pick up
+      //     the light of the pool / the LED spine / the hoops; away from those they are almost nothing.
+      // Both fade out edge-on and near the camera's own height, so a deck never shows as a slab or a line.
+      const deckMat = new THREE.ShaderMaterial({
+        uniforms: fogUni({ tVN: { value: window.__cityVNoise.tex }, uL: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(0, 0, 1, 0)) }, uLC: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector3()) }, uGain: { value: 1 } }),
+        fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
+        vertexShader: `
+varying vec3 vW; varying vec2 vC; varying float vK; varying float vPool; varying float vSz;
+#include <fog_pars_vertex>
+void main(){
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vW = wp.xyz; vC = position.xz; vK = fract(instanceMatrix[3].y * 0.137);
+  vPool = step(1.5, length(instanceMatrix[1].xyz)); vSz = length(instanceMatrix[0].xyz);
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform float uTime, uGain; uniform sampler2D tVN; uniform vec4 uL[6]; uniform vec3 uLC[6];
+varying vec3 vW; varying vec2 vC; varying float vK; varying float vPool; varying float vSz;
+#include <fog_pars_fragment>
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return texture2D(tVN, (i + f + 0.5) / 256.0).r; }
+void main(){
+  vec3 Vv = cameraPosition - vW; float dist = length(Vv); vec3 V = Vv / dist;
+  vec2 p = vW.xz; float y = vW.y;
+  float ang = smoothstep(0.14, 0.5, abs(V.y));
+  float near = smoothstep(7.0, 36.0, abs(cameraPosition.y - y)) * smoothstep(14.0, 55.0, dist);
+  vec3 L; float a;
+  if (vPool > 0.5) {
+    vec2 q = vC * vSz; float rl = length(q), R = vSz * 0.5;
+    float a1 = uTime * 0.09 + rl * 0.05 + vK * 6.0, a2 = -uTime * 0.06 + rl * 0.03 + 1.7;
+    vec2 s1 = mat2(cos(a1), sin(a1), -sin(a1), cos(a1)) * q, s2 = mat2(cos(a2), sin(a2), -sin(a2), cos(a2)) * q;
+    float n = vn(s1 * 0.085 + vK * 17.0) * 0.6 + vn(s2 * 0.21 + 3.1) * 0.4;
+    float arm = 0.5 + 0.5 * sin(atan(q.y, q.x) * 2.0 + log(rl * 0.12 + 1.0) * 4.2 - uTime * 0.23 + n * 3.0 + vK * 9.0);
+    float core = exp(-rl * rl / (R * R * 0.085)), skirt = exp(-rl * rl / (R * R * 0.34));
+    float sw = (0.25 + 1.3 * smoothstep(0.25, 0.8, n)) * (0.55 + 0.9 * arm * arm);
+    float hk = exp(-y / 42.0);
+    a = clamp((core * 1.5 + skirt * 0.55) * sw * (0.35 + 0.65 * hk), 0.0, 1.0) * (1.0 - smoothstep(0.42, 0.5, length(vC))) * ang * near * uGain;
+    L = mix(vec3(0.008, 0.12, 0.5), vec3(0.03, 0.72, 0.82), clamp(core * sw * 1.1, 0.0, 1.0)) * (0.5 + 1.5 * core * sw);
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(L * a * 0.55, a * 0.24);
+  } else {
+    vec2 dr = vec2(uTime * (0.55 + vK), uTime * (0.21 - 0.5 * vK));
+    float n2 = vn(p * 0.043 - dr * 0.11 + y * 0.7);
+    float n3 = vn(p * 0.11 + dr * 0.19 + y * 1.3);
+    vec2 pw = p + (vec2(n2, n3) - 0.5) * 26.0;
+    float n1 = vn(pw * 0.0125 + dr * 0.045 + y * 0.31);
+    float den = smoothstep(0.5, 0.82, n1 * 0.62 + n2 * 0.27 + n3 * 0.11);
+    float edge = 1.0 - smoothstep(0.26, 0.5, length(vC));
+    vec3 lit = vec3(0.0);
+    for (int k = 0; k < 6; k++) { vec3 q = vec3(p - uL[k].xy, (y - 8.0) * 0.7); lit += uLC[k] * uL[k].w * exp(-dot(q, q) / (uL[k].z * uL[k].z)); }
+    float lk = clamp(max(lit.g, lit.b) * 4.0, 0.0, 1.0);
+    a = den * edge * ang * near * uGain * (0.22 + 0.78 * lk);
+    if (a < 0.004) discard;
+    L = (vec3(0.004, 0.02, 0.045) + lit) * (0.55 + 0.9 * n3 * den);
+    gl_FragColor = vec4(L * a, a * 0.22);
+  }
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  float fg = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  gl_FragColor *= 1.0 - fg * 0.7;
+  #endif
+#endif
+}`,
+      });
+
+      const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
+      // concatenate simple indexed geometries, tagging each with a part code
+      function mergeParts(parts) {
+        const P = [], N = [], U = [], A = [], I = []; let base = 0;
+        for (const [g, part] of parts) {
+          const gp = g.attributes.position, gn = g.attributes.normal, gu = g.attributes.uv;
+          for (let i = 0; i < gp.count; i++) { P.push(gp.getX(i), gp.getY(i), gp.getZ(i)); N.push(gn.getX(i), gn.getY(i), gn.getZ(i)); U.push(gu.getX(i), gu.getY(i)); A.push(part); }
+          for (let i = 0; i < g.index.count; i++) I.push(g.index.getX(i) + base);
+          base += gp.count; g.dispose();
+        }
+        const out = new THREE.BufferGeometry();
+        out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+        out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); out.setAttribute('aPart', new THREE.Float32BufferAttribute(A, 1)); out.setIndex(I);
+        return out;
+      }
+      const lod = (o, cull) => { if (window.__cityLOD && window.__cityLOD.register) window.__cityLOD.register(o, { cull: cull || 2600 }); };
+
+      function build() {
+        for (const o of [...root.children]) { root.remove(o); if (window.__cityLOD && window.__cityLOD.unregister) window.__cityLOD.unregister(o); if (o.geometry) o.geometry.dispose(); }
+        const RB = window.__cityReelB; if (!RB || !RB.towerMat) return false;
+        const T = api.towers = pickSites(), S = api._S;
+        api.stats.towers = T.length;
+        if (!T.length) return true;
+        const BLUE = [[0.10, 0.50, 1.0], [0.0, 0.72, 1.0], [0.05, 0.36, 1.0]];
+        const rings = [], bars = [], pts = [], bridges = [];
+        // pts: [x, y, z, r, g, b, size, phase, star]
+        const light = (x, y, z, c, k, size, phase, star) => pts.push([x, y, z, c[0] * k, c[1] * k, c[2] * k, size, phase, star ? 1 : 0]);
+        const RED = [1.0, 0.07, 0.10], WHITE = [0.8, 0.92, 1.0], GREEN = [0.25, 1.0, 0.45], WARM = [1.0, 0.6, 0.28];
+
+        // 1. megatowers in the reel tower skin (slabs + drums), spine drums in their own band skin
+        const slabs = T.filter((t) => t.kind === 0), drums = T.filter((t) => t.kind === 1), spines = T.filter((t) => t.kind === 2);
+        // some slabs step back to a penthouse crown (reel full-04: the black slab's notched head)
+        const slabInst = [];
+        for (const t of slabs) {
+          slabInst.push({ x: t.x, z: t.z, w: t.w, d: t.d, y: 0, h: t.top, seed: t.seed, led: hh(t.x, t.z, 21) < 0.55 ? 1 : 0 });
+          if (hh(t.x, t.z, 22) < 0.62) {
+            const cw = t.w * (0.5 + 0.2 * hh(t.x, t.z, 23)), cd = t.d * (0.55 + 0.2 * hh(t.x, t.z, 24)), ch = 7 + 11 * hh(t.x, t.z, 25);
+            const cx = t.x + (t.w - cw) * 0.5 * (hh(t.x, t.z, 26) < 0.5 ? -0.7 : 0.7), cz = t.z + (t.d - cd) * 0.5 * (hh(t.x, t.z, 27) - 0.5) * 1.2;
+            t.crown = { x: cx, z: cz, hw: cw / 2, hd: cd / 2, top: t.top + ch };
+            slabInst.push({ x: cx, z: cz, w: cw, d: cd, y: t.top, h: ch, seed: t.seed + 1.5, led: 0 });
+          }
+        }
+        const mk = (geo, list, name, cyl) => {
+          if (!list.length) return;
+          const g = geo.clone(), m = new THREE.InstancedMesh(g, megaMat, list.length), aT = new Float32Array(list.length * 4);
+          list.forEach((t, i) => { _m.makeScale(t.w, t.h, t.d).setPosition(t.x, t.y, t.z); m.setMatrixAt(i, _m); aT.set([cyl, t.seed, t.led, 0], i * 4); });
+          g.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 4));
+          m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, name); lod(m);
+        };
+        mk(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), slabInst, 'lkdMegaSlabs', 0);
+        mk(new THREE.CylinderGeometry(0.5, 0.5, 1, 48, 1).translate(0, 0.5, 0), drums.map((t) => ({ x: t.x, z: t.z, w: t.w, d: t.d, y: 0, h: t.top, seed: t.seed, led: 0 })), 'lkdMegaDrums', 1);
+        // roof plant on every megatower: chillers, tanks on legs, duct runs, masts with a red tip (dark silhouettes, 2 draws)
+        const rBox = [], rCyl = [];
+        for (const t of T) {
+          if (t.kind === 2) continue;
+          const n = 7 + Math.floor(hh(t.x, t.z, 100) * 5);
+          for (let k = 0; k < n; k++) {
+            const r1 = hh(t.x + k, t.z, 101), r2 = hh(t.x, t.z + k, 102), r3 = hh(t.x + k, t.z - k, 103);
+            let x, z;
+            if (t.kind === 1) { const a = r1 * 6.283, rr = Math.sqrt(r2) * (t.hw - 3.5); x = t.x + Math.cos(a) * rr; z = t.z + Math.sin(a) * rr; }
+            else { x = t.x + (r1 - 0.5) * (t.w - 6); z = t.z + (r2 - 0.5) * (t.d - 6); }
+            const c = t.crown; if (c && Math.abs(x - c.x) < c.hw + 2.2 && Math.abs(z - c.z) < c.hd + 2.2) continue;
+            if (r3 < 0.38) { const w = 2 + 2.6 * r1, d = 1.6 + 3 * r2, h = 1 + 1.1 * r3 * 2.6; rBox.push([x, t.top + h / 2, z, w, h, d]); }
+            else if (r3 < 0.62) { const rad = 1.1 + 1.0 * r1, h = 1.8 + 2 * r2; rCyl.push([x, t.top + 1.1 + h / 2, z, rad, h]); for (const [sx, sz] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) rBox.push([x + sx * rad * 0.6, t.top + 0.55, z + sz * rad * 0.6, 0.16, 1.1, 0.16]); }
+            else if (r3 < 0.8) { const L = 5 + 9 * r1, ax = r2 < 0.5; rBox.push([x, t.top + 0.45, z, ax ? Math.min(L, t.w - 4) : 0.5, 0.5, ax ? 0.5 : Math.min(L, t.d - 4)]); }
+            else { const h = 7 + 10 * r1; rBox.push([x, t.top + h / 2, z, 0.18, h, 0.18], [x, t.top + 0.5, z, 0.9, 1.0, 0.9]); light(x, t.top + h + 0.2, z, RED, 2.6, 0.45, 0.82 + 0.002 * k, 0); }
+          }
+        }
+        if (rBox.length) { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), roofMat, rBox.length); rBox.forEach((q, i) => { _m.makeScale(q[3], q[4], q[5]).setPosition(q[0], q[1], q[2]); m.setMatrixAt(i, _m); }); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdRoofBoxes'); lod(m, 700); }
+        if (rCyl.length) { const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), roofMat, rCyl.length); rCyl.forEach((q, i) => { _m.makeScale(q[3], q[4], q[3]).setPosition(q[0], q[1], q[2]); m.setMatrixAt(i, _m); }); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdRoofTanks'); lod(m, 700); }
+        // red sparkles on the crowns of the existing colossal towers too (the reel's look-downs are dotted with them)
+        for (const t of ((RB && RB.towersList) || [])) { if (T.some((q) => Math.abs(t.x - q.x) < q.hw && Math.abs(t.z - q.z) < q.hd)) continue; light(t.x, t.top + 1.4, t.z, RED, 3.0, 0.6, hh(t.x, t.z, 110), hh(t.x, t.z, 111) < 0.55); }
+        if (spines.length) {
+          const secs = [];
+          for (const t of spines) { const r = t.hw; secs.push([t.x, t.z, r, 0, t.top * 0.46], [t.x, t.z, r * 0.84, t.top * 0.46, t.top * 0.76], [t.x, t.z, r * 0.66, t.top * 0.76, t.top]); }
+          const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 48, 1).translate(0, 0.5, 0), spineMat, secs.length);
+          secs.forEach((s, i) => { _m.makeScale(s[2] * 2, s[4] - s[3], s[2] * 2).setPosition(s[0], s[3], s[1]); m.setMatrixAt(i, _m); });
+          m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdSpineTower'); lod(m);
+          for (const t of spines) { light(t.x, t.top + 7, t.z, RED, 3.4, 0.9, hh(t.x, t.z, 31), 1); rings.push([t.x, t.top * 0.46 + 0.5, t.z, t.hw * 1.02, 0.3, [0.3, 0.7, 1.0], 2.2]); }
+        }
+
+        // 2. hoop lights on the drums (crown, sometimes doubled, and mid bands), red beacons round the rim
+        for (const t of drums) {
+          const c = BLUE[Math.floor(hh(t.x, t.z, 41) * 3) % 3], r = t.hw;
+          rings.push([t.x, t.top - 3.2, t.z, r * 1.035, 0.3, c, 2.3]);
+          if (hh(t.x, t.z, 42) < 0.6) rings.push([t.x, t.top - 5.0, t.z, r * 1.03, 0.16, c, 1.8]);
+          rings.push([t.x, t.top * (0.52 + 0.14 * hh(t.x, t.z, 43)), t.z, r * 1.02, 0.18, BLUE[1], 1.5]);
+          if (t.top > 100) rings.push([t.x, t.top * 0.27, t.z, r * 1.02, 0.14, BLUE[2], 1.1]);
+          for (let k = 0; k < 3; k++) { const a = k * 2.094 + t.seed; light(t.x + Math.cos(a) * r * 0.9, t.top + 0.8, t.z + Math.sin(a) * r * 0.9, RED, 3.0, 0.62, hh(t.x + k, t.z, 44), k === 0); }
+          light(t.x, t.top + 5.5, t.z, RED, 3.4, 0.8, hh(t.x, t.z, 45), 1);
+        }
+        // 3. slabs: red sparkle beacons on the roof corners, a crimson dash row, stacked blue LED bars on one face
+        for (const t of slabs) {
+          const cs = [[1, 1], [-1, -1], [1, -1], [-1, 1]];
+          cs.forEach(([sx, sz], k) => { if (hh(t.x + sx, t.z + sz, 51) < 0.5) return; light(t.x + sx * (t.hw - 0.8), t.top + 0.9, t.z + sz * (t.hd - 0.8), RED, 3.2, 0.7, hh(t.x + k, t.z - k, 52), hh(t.x + sx, t.z + sz, 53) < 0.45); });
+          if (t.crown) light(t.crown.x + t.crown.hw - 0.6, t.crown.top + 0.8, t.crown.z - t.crown.hd + 0.6, RED, 3.4, 0.85, hh(t.x, t.z, 56), 1);
+          else light(t.x + (hh(t.x, t.z, 54) - 0.5) * t.hw, t.top + 6, t.z + (hh(t.x, t.z, 55) - 0.5) * t.hd, RED, 3.4, 0.85, hh(t.x, t.z, 56), 1);
+          for (let k = 0; k < 4; k++) light(t.x - t.hw * 0.5 + k * 2.2, t.top + 0.5, t.z + t.hd - 1.6, RED, 1.6, 0.42, 0.82 + k * 0.001, 0);   // steady dash row inside the parapet
+          if (hh(t.x, t.z, 57) < 0.55) {
+            const face = hh(t.x, t.z, 58) < 0.5 ? 1 : -1, onX = hh(t.x, t.z, 59) < 0.5, y0 = t.top * (0.42 + 0.3 * hh(t.x, t.z, 60)), c = BLUE[Math.floor(hh(t.x, t.z, 61) * 3) % 3];
+            for (let k = 0; k < 3; k++) {
+              const len = (onX ? t.d : t.w) * (0.55 + 0.25 * hh(t.x, k, 62));
+              if (onX) bars.push([t.x + face * (t.hw + 0.25), y0 + k * 4.2, t.z, 0.3, 0.55, len, c, 2.4]); else bars.push([t.x, y0 + k * 4.2, t.z + face * (t.hd + 0.25), len, 0.55, 0.3, c, 2.4]);
+            }
+          }
+        }
+
+        // 4. skybridges at several levels between megatowers that face each other across a canyon
+        const blocked = (ax, az, bx, bz, y, skip) => {
+          const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2.5);
+          for (let i = 0; i <= n; i++) {
+            const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
+            for (const t of T) if (!skip.includes(t) && Math.abs(x - t.x) < t.hw + 3 && Math.abs(z - t.z) < t.hd + 3 && t.top > y - 3) return true;
+            for (const s of S) if (s[4] > y - 3.5 && Math.abs(x - s[0]) < s[2] + 2.6 && Math.abs(z - s[1]) < s[3] + 2.6) { if (skip.some((t) => Math.abs(s[0] - t.x) < t.hw && Math.abs(s[1] - t.z) < t.hd)) continue; return true; }
+          }
+          return false;
+        };
+        const exitT = (t, dx, dz) => t.kind ? t.hw / Math.hypot(dx, dz) : Math.min(t.hw / Math.max(Math.abs(dx), 1e-4), t.hd / Math.max(Math.abs(dz), 1e-4));
+        for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) {
+          const a = T[i], b = T[j], dx = b.x - a.x, dz = b.z - a.z, D = Math.hypot(dx, dz);
+          if (D > 120) continue;
+          const ta = exitT(a, dx, dz), tb = 1 - exitT(b, dx, dz); if (tb - ta < 6 / D || (tb - ta) * D > 64) continue;
+          const ax = a.x + dx * (ta - 1.2 / D), az = a.z + dz * (ta - 1.2 / D), bx = a.x + dx * (tb + 1.2 / D), bz = a.z + dz * (tb + 1.2 / D), hm = Math.min(a.top, b.top);
+          let made = 0;
+          for (const [f, k] of [[0.2, 0], [0.34, 1], [0.5, 2], [0.66, 3], [0.8, 4]]) {
+            if (made >= 3) break;
+            const y = Math.max(26, hm * f + (hh(a.x + b.x, a.z + b.z, 70 + k) - 0.5) * 8);
+            if (hh(a.x + b.x, a.z + b.z, 75 + k) > 0.62 || y > hm - 12) continue;
+            if (blocked(ax, az, bx, bz, y, [a, b])) continue;
+            bridges.push([(ax + bx) / 2, y, (az + bz) / 2, Math.hypot(bx - ax, bz - az), Math.atan2(-(bz - az), bx - ax), 3.0 + 1.6 * hh(y, a.x, 76), 3.6 + 2.2 * hh(y, b.z, 77)]); made++;
+          }
+        }
+        if (bridges.length) {
+          const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bridgeMat, bridges.length);
+          bridges.forEach((b, i) => {
+            _m.compose(_p.set(b[0], b[1], b[2]), _q.setFromEuler(_e.set(0, b[4], 0)), _s.set(b[3], b[5], b[6])); m.setMatrixAt(i, _m);
+            // pinpoints along the deck: white lamps on the parapets, a green sign lamp, a red one
+            const cx = Math.cos(b[4]), cz = -Math.sin(b[4]), n = Math.max(3, Math.floor(b[3] / 6));
+            for (let k = 0; k < n; k++) {
+              const s = ((k + 0.5) / n - 0.5) * b[3], sd = (k % 2 ? 1 : -1) * (b[6] / 2 - 0.3), r = hh(b[0] + k, b[2], 78);
+              light(b[0] + cx * s - cz * sd, b[1] + b[5] / 2 + 0.5, b[2] + cz * s + cx * sd, r < 0.16 ? GREEN : r < 0.3 ? RED : r < 0.38 ? WARM : WHITE, r < 0.3 ? 2.4 : 1.5, r < 0.3 ? 0.5 : 0.32, 0.82 + 0.001 * k, 0);
+            }
+            bars.push([b[0], b[1] + b[5] * 0.12, b[2], b[3] * 0.32, 0.5, 0.18, GREEN, 1.5, b[4], b[6] / 2 + 0.1, (hh(b[0], b[2], 79) - 0.5) * b[3] * 0.5]);   // small green sign strip on the side
+          });
+          m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdSkybridges'); lod(m);
+        }
+        if (rings.length) {
+          const P = [], N = [], I = [], C = []; let base = 0;
+          for (const r of rings) {
+            const tg = new THREE.TorusGeometry(r[3], r[4], 6, 72).rotateX(Math.PI / 2), tp = tg.attributes.position, tn = tg.attributes.normal;
+            for (let i = 0; i < tp.count; i++) { P.push(tp.getX(i) + r[0], tp.getY(i) + r[1], tp.getZ(i) + r[2]); N.push(tn.getX(i), tn.getY(i), tn.getZ(i)); C.push(r[5][0] * r[6], r[5][1] * r[6], r[5][2] * r[6]); }
+            for (let i = 0; i < tg.index.count; i++) I.push(tg.index.getX(i) + base);
+            base += tp.count; tg.dispose();
+          }
+          const mg = new THREE.BufferGeometry();
+          mg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); mg.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); mg.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); mg.setIndex(I);
+          const hm = new THREE.Mesh(mg, hoopMat); hm.frustumCulled = false; keep(hm, 'lkdRingLights');
+        }
+        if (bars.length) {
+          const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), ringMat, bars.length);
+          bars.forEach((b, i) => {
+            if (b[8] !== undefined) { const cx = Math.cos(b[8]), cz = -Math.sin(b[8]); _p.set(b[0] + cx * b[10] - cz * b[9], b[1], b[2] + cz * b[10] + cx * b[9]); _q.setFromEuler(_e.set(0, b[8], 0)); }
+            else { _p.set(b[0], b[1], b[2]); _q.identity(); }
+            _m.compose(_p, _q, _s.set(b[3], b[4], b[5])); m.setMatrixAt(i, _m); m.setColorAt(i, _c.setRGB(b[6][0] * b[7], b[6][1] * b[7], b[6][2] * b[7]));
+          });
+          m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); keep(m, 'lkdLedBars'); lod(m);
+        }
+
+        // 5. craft lanes through the megatower canyons at several depths
+        const lanes = [];
+        const clearAt = (x, z, y) => {
+          for (const t of T) if (Math.abs(x - t.x) < t.hw + 4.5 && Math.abs(z - t.z) < t.hd + 4.5 && t.top > y - 4) return false;
+          for (const s of S) if (s[4] > y - 4 && Math.abs(x - s[0]) < s[2] + 3.5 && Math.abs(z - s[1]) < s[3] + 3.5) return false;
+          for (const b of bridges) if (Math.abs(y - b[1]) < 5 && Math.hypot(x - b[0], z - b[2]) < b[3] / 2 + 3) return false;
+          return true;
+        };
+        T.forEach((t, ti) => {
+          for (let sd = 0; sd < 4; sd++) {
+            if (lanes.length >= 30 || hh(ti, sd, 80) < 0.18) continue;
+            const alongX = sd < 2, sg = sd % 2 ? 1 : -1, off = (alongX ? t.hd : t.hw) + 7 + 5 * hh(ti, sd, 81);
+            const y = 26 + (Math.min(t.top, 190) - 40) * hh(ti, sd, 82);
+            const cx = alongX ? t.x : t.x + sg * off, cz = alongX ? t.z + sg * off : t.z, dx = alongX ? 1 : 0, dz = alongX ? 0 : 1;
+            if (!clearAt(cx, cz, y)) continue;
+            let a = 0, b = 0;
+            while (a > -170 && clearAt(cx + dx * (a - 6), cz + dz * (a - 6), y)) a -= 6;
+            while (b < 170 && clearAt(cx + dx * (b + 6), cz + dz * (b + 6), y)) b += 6;
+            if (b - a < 110) continue;
+            const fw = hh(ti, sd, 83) < 0.5 ? 1 : -1;
+            lanes.push({ x: cx + dx * (fw > 0 ? a : b), y, z: cz + dz * (fw > 0 ? a : b), dx: dx * fw, dz: dz * fw, len: b - a, sp: 11 + 12 * hh(ti, sd, 84), seed: hh(ti, sd, 85) });
+          }
+        });
+        api.stats.lanes = lanes.length;
+        const craft = [];
+        for (const l of lanes) { const n = l.len > 200 ? 3 : 2; for (let k = 0; k < n; k++) craft.push([l, (k + l.seed) / n * l.len]); }
+        if (craft.length) {
+          const B = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+          const hullG = mergeParts([[B(1.5, 0.5, 4.2, 0, 0, 0), 0], [B(1.15, 0.36, 1.9, 0, 0.42, 0.25), 0], [B(0.5, 0.16, 1.0, -0.95, 0.02, -1.2), 0], [B(0.5, 0.16, 1.0, 0.95, 0.02, -1.2), 0],
+            [B(0.34, 0.14, 0.1, -0.5, 0.02, 2.12), 1], [B(0.34, 0.14, 0.1, 0.5, 0.02, 2.12), 1], [B(0.44, 0.14, 0.1, -0.48, 0.04, -2.12), 2], [B(0.44, 0.14, 0.1, 0.48, 0.04, -2.12), 2]]);
+          const quad = (rot, z0, z1) => { const g = new THREE.PlaneGeometry(2, 1, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, 0, -0.5); if (rot) g.rotateZ(Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv;
+            for (let i = 0; i < p.count; i++) { const zz = p.getZ(i); const t = zz < -0.5 ? 1 : 0; u.setXY(i, t, rot ? p.getY(i) : p.getX(i)); p.setZ(i, z0 + (z1 - z0) * t); } return g; };
+          const trailG = mergeParts([[quad(false, -0.0001, -1), 3], [quad(true, -0.0001, -1), 3], [quad(false, 0.0001, 1), 4], [quad(true, 0.0001, 1), 4]]);
+          const aL = new Float32Array(craft.length * 4), aM = new Float32Array(craft.length * 4);
+          craft.forEach(([l, ph], i) => { aL.set([l.x, l.y, l.z, l.len], i * 4); aM.set([l.dx, l.dz, l.sp, ph], i * 4); light(0, 0, 0, [1.0, 0.95, 0.86], 3.0, 0.5, 0.7, 0); const a = pts[pts.length - 1]; a.lane = [l.x, l.y + 0.1, l.z, l.len]; a.move = [l.dx, l.dz, l.sp, ph]; a.off = 2.8;
+            light(0, 0, 0, RED, 2.2, 0.4, 0.7, 0); const b = pts[pts.length - 1]; b.lane = a.lane; b.move = a.move; b.off = -2.8; });
+          for (const [g, mat, name, order] of [[hullG, craftMat, 'lkdCraft'], [trailG, trailMat, 'lkdCraftTrails', 14]]) {
+            const ig = new THREE.InstancedBufferGeometry(); ig.index = g.index; for (const k in g.attributes) ig.setAttribute(k, g.attributes[k]);
+            ig.setAttribute('aLane', new THREE.InstancedBufferAttribute(aL, 4)); ig.setAttribute('aMove', new THREE.InstancedBufferAttribute(aM, 4)); ig.instanceCount = craft.length;
+            const m = new THREE.Mesh(ig, mat); m.frustumCulled = false; keep(m, name, order);
+          }
+        }
+        api.stats.craft = craft.length; api.stats.bridges = bridges.length; api.stats.rings = rings.length;
+
+        // 6. all point lights in one draw
+        if (pts.length) {
+          const n = pts.length, P = new Float32Array(n * 3), L = new Float32Array(n * 4), M = new Float32Array(n * 4), C = new Float32Array(n * 3), F = new Float32Array(n * 4);
+          pts.forEach((q, i) => { P.set([q[0], q[1], q[2]], i * 3); L.set(q.lane || [q[0], q[1], q[2], 1], i * 4); M.set(q.move || [0, 0, 0, 0], i * 4); C.set([q[3], q[4], q[5]], i * 3); F.set([q[6], q[7], q[8], q.off || 0], i * 4); });
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aLane', new THREE.BufferAttribute(L, 4)); g.setAttribute('aMove', new THREE.BufferAttribute(M, 4));
+          g.setAttribute('aCol', new THREE.BufferAttribute(C, 3)); g.setAttribute('aFx', new THREE.BufferAttribute(F, 4));
+          const m = new THREE.Points(g, starMat); m.frustumCulled = false; keep(m, 'lkdLights', 15);
+        }
+        api.stats.lights = pts.length;
+
+        // the pool settles on the most open ground near its wanted spot (lowest roofs within 16 units, clear of the megatowers)
+        const POOLS = POOLS0.map((p) => {
+          let best = p, bs = 1e9;
+          for (let dx = -24; dx <= 24; dx += 4) for (let dz = -24; dz <= 24; dz += 4) {
+            const x = p[0] + dx, z = p[1] + dz; let sc = Math.hypot(dx, dz) * 0.6;
+            if (T.some((t) => Math.abs(x - t.x) < t.hw + 9 && Math.abs(z - t.z) < t.hd + 9)) continue;
+            for (const s of S) { const ddx = Math.max(Math.abs(x - s[0]) - s[2], 0), ddz = Math.max(Math.abs(z - s[1]) - s[3], 0), d = Math.hypot(ddx, ddz); if (d < 16) sc += Math.min(s[4], 120) * (1 - d / 16) * (d < 4 ? 2.5 : 1); }
+            if (sc < bs) { bs = sc; best = [x, z, p[2], p[3]]; }
+          }
+          return best;
+        });
+        api.pools = POOLS;
+        // 7. fog decks over each cluster of megatowers + one tight turquoise pool on the canyon floor under the hero set
+        const groups = [];
+        for (const t of T) { const g = groups.find((q) => Math.hypot(q.x / q.n - t.x, q.z / q.n - t.z) < 130); if (g) { g.x += t.x; g.z += t.z; g.n++; } else groups.push({ x: t.x, z: t.z, n: 1 }); }
+        const decks = [];
+        for (const g of groups) { if (g.n < 2) continue; const x = g.x / g.n, z = g.z / g.n; for (const [y, s] of [[34, 320], [66, 300], [104, 260]]) decks.push([x + hh(x, y, 90) * 20 - 10, y, z + hh(z, y, 91) * 20 - 10, s, 1]); }
+        for (const p of POOLS) for (const [y, k] of [[6, 3.6], [14, 3.4], [24, 3.1], [36, 2.7], [50, 2.3], [66, 1.9]]) decks.push([p[0], y, p[1], p[2] * k, 2]);
+        const LS = [], mist = window.__cityBloom && window.__cityBloom.mist;
+        for (const p of POOLS) LS.push([p[0], p[1], p[2] * 1.5, 1.0, [0.05, 0.6, 0.7]]);
+        for (const t of spines) LS.push([t.x, t.z, 46, 0.7, [0.02, 0.1, 0.42]]);
+        for (const t of drums) LS.push([t.x, t.z, 30, 0.35, [0.02, 0.12, 0.3]]);
+        for (let k = 0; k < 6; k++) { const l = LS[k]; if (l) { deckMat.uniforms.uL.value[k].set(l[0], l[1], l[2], l[3]); deckMat.uniforms.uLC.value[k].set(l[4][0], l[4][1], l[4][2]); } else deckMat.uniforms.uL.value[k].w = 0; }
+        megaMat.uniforms.uPl.value.forEach((v, k) => { const p = POOLS[k]; if (p) v.set(p[0], p[1], p[2], p[3]); else v.w = 0; });
+        if (decks.length) {
+          const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2), deckMat, decks.length);
+          decks.forEach((d, i) => { _m.makeScale(d[3], d[4], d[3]).setPosition(d[0], d[1], d[2]); m.setMatrixAt(i, _m); });
+          m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; keep(m, 'lkdFogDecks', 12);
+        }
+        api.stats.decks = decks.length;
+        // (the pools that were already there stay, a little tighter and hotter: the review called them a broad flat wash)
+        if (mist) { const src = mist.poolSrc || [], mine = POOLS.map((p) => [p[0], p[1], p[2], p[3]]); mist.pools = mine.concat(src.filter((q) => mine.every((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 70)).map((q) => [q[0], q[1], q[2] * 0.8, q[3] * 1.08])).slice(0, 8); }
+        api.stats.draws = root.children.length;
+        console.log('LD: megatowers ' + T.map((t) => [t.id, Math.round(t.x), Math.round(t.z), t.top, t.kind].join('/')).join(' ') + ' rejected ' + api.stats.rejected.join(' ') + ' ' + JSON.stringify(api.stats));
+        return true;
+      }
+      api.rebuild = build; api.root = root;
+      // menu preset (ShotsB is menu-only: the generator never reads it, so nothing in the layout moves)
+      if (window.__cityShotsB && !window.__cityShotsB.some((s) => /^17 /.test(s.name))) window.__cityShotsB.push({ name: '17 Megatower look-down, ring drum and fog pool (reel)', pos: api.cams.lookdown.pos, look: api.cams.lookdown.look, fov: api.cams.lookdown.fov, dim: { holo: 0, clock: 0.3 } });
+      let seenGen = -1, seenT = 0, builtGen = -1;
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        uT.value = t; uPx.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+        const RB = window.__cityReelB, g = RB && RB.towersGen ? RB.towersGen : 0;
+        if (!g || !api.enabled) return;
+        if (g !== seenGen) { seenGen = g; seenT = t; return; }
+        if (builtGen !== g && Math.abs(t - seenT) > 2.6) { builtGen = g; try { build(); } catch (e) { console.warn('[lookdown]', e); } }
+      });
+      return api;
+    })();
+    // ========== END S4R2/A LOOK-DOWN SET MODULE ==========
     // ========== BEGIN CAPTURE MODULE ==========
     // Deterministic offline capture for video (headless Chromium renders on a CPU rasteriser, so
     // real-time recording stutters). While active, the rAF loop stops rendering; every frame is
