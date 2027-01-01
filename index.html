@@ -12269,6 +12269,248 @@ void main(){
         };
         palm(GAL * 4.3, 7.0, 2.3); palm(-GAL * 4.4, -7.6, 2.0);
 
+        // ========== BEGIN MARKET-PROPS DETAIL (detailer s4p3) ==========
+        // Lived-in dressing for the 2-8 m range, all in ONE extra merged batch ('tmDetail', same solid material, baked
+        // stall light) that is culled beyond ~110 units, so aerial views pay nothing. Own RNG: the seeded layout above and
+        // the crowd below do not move. Hero stalls: real shelf boards with stock in front of the lit wall, baskets of
+        // fruit behind the tilted display, price tags, a hanging scale, pendant lamps, a till, flyers on the posts.
+        // Other stalls: task lamp, gas bottles, buckets, drink crates, stools, rubbish bags, brooms, A-boards, flues and
+        // roof weights, meter boxes and feeder cables. Tables: bowls with chopsticks, bottles, caddies. Terrace: stacked
+        // monobloc chairs, stool stacks, bins, a wet-floor board, rubber mats, drain grates. Canopy: knee braces, caged
+        // lamps, a ragged hanging sheet at the opening, rain chains. String lights: sockets, pole heads, junction boxes.
+        const D = newB();
+        {
+          let ds = (seed ^ 0x51ed270b) >>> 0;
+          const dr = () => { ds = (ds + 0x6d2b79f5) >>> 0; let t = Math.imul(ds ^ (ds >>> 15), 1 | ds); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+          const dR = (a, b) => a + dr() * (b - a), dP = (a) => a[Math.floor(dr() * a.length)];
+          const dd = (geo, x, y, z, sx, sy, sz, col, o) => add(D, geo, x, y, z, sx, sy, sz, col, o);
+          const dk = (geo, x, y, z, sx, sy, sz, col, o) => { o = Object.assign({}, o || {}); o.g = (o.g === undefined ? 1 : o.g) * 1.7; add(D, geo, x, y, z, sx, sy, sz, col, o); };   // floor props away from the lit stalls: lifted so the blue city light finds them
+          const clearOf = (u, v, r) => freeAt(u, Math.min(Math.max(v, -HV), HV), r || 0.2) && Math.hypot(u - RC[0], v - RC[1]) > 1.3 && Math.hypot(u - 0.5, v - 9.9) > 1.2;
+          const wire = (a, b, sag, th, col, g) => {                                            // sagging cable a -> b
+            let px = a[0], py = a[1], pz2 = a[2];
+            for (let i = 1; i <= 6; i++) {
+              const t = i / 6, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), z = a[2] + (b[2] - a[2]) * t;
+              _n.set(x - px, y - py, z - pz2); const len = _n.length(); _n.multiplyScalar(1 / len);
+              dd(G.box, (x + px) / 2, (y + py) / 2, (z + pz2) / 2, len + 0.004, th, th, col, { q: new THREE.Quaternion().setFromUnitVectors(_X, _n), g });
+              px = x; py = y; pz2 = z;
+            }
+          };
+          const bottle = (x, y, z, h, col) => { dd(G.cyl, x, y + h / 2, z, 0.032, h, 0.032, col, { g: 0.9 }); dd(G.tap, x, y + h + 0.011, z, 0.032, 0.022, 0.032, col, { rx: Math.PI, g: 0.9 }); dd(G.cyl, x, y + h + 0.036, z, 0.012, 0.034, 0.012, col, { g: 1.2 }); dd(G.cyl, x, y + h * 0.5, z, 0.034, h * 0.3, 0.034, 0xcfc4a8, { g: dR(0.5, 0.9) }); };
+          const crate2 = (x, y, z, w, h, d, col, ry, tops) => {                               // slatted drink crate, optional bottle crowns
+            const c2 = Math.cos(ry), s2 = Math.sin(ry);
+            dk(G.box, x, y, z, w * 0.93, h * 0.94, d * 0.93, col, { ry, g: 0.3 });
+            for (let k = 0; k < 3; k++) dk(G.box, x, y - h / 2 + h * (0.17 + k * 0.33), z, w, h * 0.24, d, col, { ry, g: 0.8 + 0.3 * dr() });
+            for (const ex of [-1, 1]) for (const ez of [-1, 1]) { const lx = ex * (w / 2 - 0.012), lz = ez * (d / 2 - 0.012); dk(G.box, x + c2 * lx + s2 * lz, y, z - s2 * lx + c2 * lz, 0.028, h * 1.02, 0.028, col, { ry, g: 0.6 }); }
+            if (tops) for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) if (dr() < 0.8) { const lx = (a - 1.5) * w * 0.2, lz = (b - 1) * d * 0.25; dk(G.cyl, x + c2 * lx + s2 * lz, y + h / 2 + 0.012, z - s2 * lx + c2 * lz, 0.022, 0.03, 0.022, dP([0x2a4a32, 0x4a2a16, 0x8a8a7a]), { g: 1.1 }); }
+          };
+          const gasBottle = (x, z, col) => {
+            dd(G.cyl16, x, 0.035, z, 0.17, 0.03, 0.17, 0x1a1c20); dd(G.cyl16, x, 0.2, z, 0.16, 0.32, 0.16, col, { g: dR(0.7, 1.0) });
+            dk(G.sph, x, 0.36, z, 0.16, 0.11, 0.16, col, { g: 0.9 }); dd(G.cyl, x, 0.425, z, 0.1, 0.05, 0.1, 0x1a1c20); dd(G.cyl, x, 0.43, z, 0.03, 0.06, 0.03, 0x8a7a4a);
+            dk(G.cyl16, x, 0.27, z, 0.163, 0.05, 0.163, 0xcfc4a8, { g: 0.55 });
+          };
+          const bucket = (x, z, col, y) => { const y0 = y || 0.02; dk(G.tapT, x, y0 + 0.075, z, 0.17, 0.15, 0.17, col, { g: dR(0.6, 1.0) }); dk(G.cyl16, x, y0 + 0.152, z, 0.18, 0.012, 0.18, col, { g: 1.2 }); dk(G.cyl16, x, y0 + 0.155, z, 0.15, 0.008, 0.15, 0x0a0c10); };
+          const stool = (x, z, col, n) => { for (let k = 0; k < (n || 1); k++) { const y0 = 0.02 + k * 0.055; dk(G.tapI, x, y0 + 0.1, z, 0.2, 0.2, 0.2, col, { g: 0.75 + 0.1 * k }); dk(G.cyl16, x, y0 + 0.206, z, 0.17, 0.016, 0.17, col, { g: 1.1 }); dk(G.cyl, x, y0 + 0.216, z, 0.04, 0.004, 0.04, 0x0a0c10); } };
+          const rubbish = (x, z, n) => { for (let k = 0; k < n; k++) { const bx = x + dR(-0.12, 0.12), bz = z + dR(-0.14, 0.14), r = dR(0.17, 0.25); dk(G.sph, bx, 0.02 + r * 0.36, bz, r, r * 0.8, r * dR(0.8, 1.1), dP([0x14161c, 0x1c2026, 0x2a3240, 0x1a2a3a]), { ry: dR(0, 3), g: 1.2 }); dk(G.sphS, bx + dR(-0.02, 0.02), 0.02 + r * 0.76, bz, 0.05, 0.05, 0.05, 0x20242c); } };
+          const broom = (x, z, lean, ry) => { dd(G.cyl, x, 0.36, z, 0.016, 0.7, 0.016, 0x8a6a3c, { rz: lean, ry, g: 0.8 }); dd(G.box, x + Math.cos(ry) * Math.sin(lean) * 0.33, 0.045, z - Math.sin(ry) * Math.sin(lean) * 0.33, 0.05, 0.07, 0.16, 0x7a5a2a, { ry, g: 0.7 }); };
+          const aBoard = (x, z, ry, col, paper) => {                                          // sandwich board: two leaning leaves, paper, headline bars
+            const cx2 = Math.cos(ry), sx2 = -Math.sin(ry);
+            for (const e of [-1, 1]) {
+              dd(G.box, x + cx2 * e * 0.055, 0.25, z + sx2 * e * 0.055, 0.014, 0.48, 0.3, col, { ry, rz: e * 0.2 });
+              dd(G.box, x + cx2 * e * 0.066, 0.26, z + sx2 * e * 0.066, 0.004, 0.34, 0.23, paper, { ry, rz: e * 0.2, g: 0.6 });
+              for (let k = 0; k < 4; k++) dd(G.box, x + cx2 * e * (0.07 - (k - 1.5) * 0.014), 0.36 - k * 0.07, z + sx2 * e * (0.07 - (k - 1.5) * 0.014), 0.003, k ? 0.018 : 0.04, k ? dR(0.1, 0.19) : 0.19, k ? 0x2a2a30 : 0x8a2018, { ry, rz: e * 0.2 });
+            }
+            dd(G.box, x, 0.49, z, 0.05, 0.016, 0.3, col, { ry, g: 1.2 });
+          };
+          const mono = (x, z, a, y0, col, gg) => {                                            // nested monobloc chair (for stacks)
+            const ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca;
+            const at = (f, l, y, w, h, d, o, geo) => dd(geo || G.box, x + ca * f + tx * l, y + y0, z + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: gg }, o || {}));
+            at(0.005, 0, 0.243, 0.29, 0.02, 0.29, null, G.cyl16);
+            for (const l of [-1, 1]) { at(0.125, l * 0.128, 0.18, 0.03, 0.37, 0.034, { rz: -0.1, rx: -l * 0.07 }, G.tap); at(-0.135, l * 0.122, 0.12, 0.03, 0.25, 0.034, { rz: 0.13, rx: -l * 0.07 }, G.tap); at(-0.005, l * 0.137, 0.362, 0.25, 0.016, 0.036, { rz: 0.05 }); at(-0.148, l * 0.128, 0.39, 0.024, 0.27, 0.03, { rz: 0.17 }); }
+            for (let k = 0; k < 5; k++) at(-0.165, -0.088 + k * 0.044, 0.4, 0.012, 0.2, 0.03, { rz: 0.17 });
+            at(-0.185, 0, 0.505, 0.026, 0.03, 0.27);
+          };
+
+          // ── stalls ──
+          for (const q of stalls) {
+            const s = q.s, v = q.v, sd2 = dr() * 100;
+            if (q.open) {                                                                     // open bays: stored things under the gallery slab
+              if (clearOf(s * (XF + 0.9), v)) { gasBottle(s * (XF + 0.95), v - 0.75, 0x5a6a7a); gasBottle(s * (XF + 0.95), v - 0.52, 0x7a3a2a); stool(s * (XF + 0.45), v + 0.6, 0x7a2a26, 4); rubbish(s * (XF + 1.0), v + 0.2, 3); }
+              continue;
+            }
+            for (let i = 0; i < 4; i++) { const lv = v - SW / 2 + 0.3 + i * (SW - 0.6) / 3, lx = s * (XF - 0.42); dd(G.cyl, lx, 0.93, lv, 0.004, 0.1, 0.004, 0x14100c); dd(G.tap, lx, 0.865, lv, 0.022, 0.05, 0.022, dP([0x8a2018, 0xa8802a, 0x8a2018]), { g: 0.8 }); dd(G.cyl, lx, 1.285, lv, 0.02, 0.012, 0.02, 0x3a3c46, { rx: Math.PI / 2 }); }   // lantern tassels and hooks
+            // feeder cable from the roof edge to the next stall, a meter box and conduit on the side wall
+            wire([s * (XF + 0.1), 1.58, v - SW / 2], [s * (XF + 0.1), 1.58, v - SW / 2 - (PITCH - SW)], 0.03, 0.012, 0x0c0c10, 1);
+            dd(G.box, s * (XF + 0.45), 1.02, v - SW / 2 + 0.035, 0.2, 0.26, 0.05, 0x3a4048, { g: 0.9 }); dd(G.box, s * (XF + 0.45), 1.06, v - SW / 2 + 0.063, 0.12, 0.08, 0.006, 0x9aa4a8, { g: 0.6 });
+            dd(G.cyl, s * (XF + 0.45), 1.34, v - SW / 2 + 0.04, 0.022, 0.4, 0.022, 0x2a2e38);
+            // flyers and stickers on the two front posts (full-08: the papered column by the lit stall)
+            for (const e of [-1, 1]) for (let k = 0, nk = q.hero ? 7 : 3; k < nk; k++) {
+              const fy = dR(0.5, 1.35), fw = dR(0.035, 0.06), fh = dR(0.045, 0.09), face = dr() < 0.6;
+              const fc = dP([0xd8d2c4, 0xc8b89a, 0xd8c060, 0xc8806a, 0x8ab0c0, 0xe8e0d0]);
+              if (face) dd(G.box, s * (XF - 0.003), fy, v + e * (SW / 2 - 0.03) + dR(-0.008, 0.008), 0.004, fh, Math.min(fw, 0.056), fc, { rx: dR(-0.12, 0.12), g: dR(0.45, 0.85) });
+              else dd(G.box, s * (XF + 0.03) + dR(-0.008, 0.008), fy, v + e * (SW / 2 - 0.03) - e * 0.033, Math.min(fw, 0.056), fh, 0.004, fc, { rz: dR(-0.12, 0.12), g: dR(0.45, 0.85) });
+            }
+            if (q.hero) {
+              // real shelf boards + uprights in front of the lit shelf wall, with stock standing on them (parallax against the glow)
+              for (const e of [-1, -0.34, 0.34, 1]) dd(G.box, s * (XB - 0.11), 0.88, v + e * (SW / 2 - 0.09), 0.13, 1.18, 0.022, 0x1a1410);
+              for (let k = 0; k < 4; k++) {
+                const sy = 0.3 + (k * 2 + 1) * (1.16 / 7) - 0.008;
+                dd(G.box, s * (XB - 0.11), sy, v, 0.13, 0.014, SW - 0.16, 0x2a2018);
+                dd(G.box, s * (XB - 0.178), sy - 0.018, v, 0.006, 0.026, SW - 0.18, 0xd8d2c4, { g: 0.5 });     // price strip on the shelf lip
+                for (let i = 0, ni = 15; i < ni; i++) {
+                  if (dr() < 0.12) continue;
+                  const iz = v - SW / 2 + 0.16 + i * (SW - 0.32) / (ni - 1) + dR(-0.02, 0.02), ih = dR(0.06, 0.125), t = dr(), ix = s * (XB - dR(0.12, 0.155));
+                  const ic = dP([0xb8341e, 0xd8b060, 0x5a7a30, 0xd8793a, 0xe8dcc0, 0x7a3a1a, 0x3a5a7a]);
+                  if (t < 0.4) { dd(G.cyl, ix, sy + 0.007 + ih / 2, iz, 0.06, ih, 0.06, ic, { g: 0.8 }); dd(G.cyl, ix, sy + 0.007 + ih + 0.006, iz, 0.052, 0.012, 0.052, 0x8a7a4a); dd(G.cyl, ix, sy + 0.007 + ih * 0.45, iz, 0.062, ih * 0.4, 0.062, 0xe8e0d0, { g: 0.7 }); }
+                  else if (t < 0.75) dd(G.box, ix, sy + 0.007 + ih / 2, iz, 0.05, ih, dR(0.07, 0.11), ic, { g: 0.8, ry: dR(-0.15, 0.15) });
+                  else bottle(ix, sy + 0.007, iz, ih * 0.75, dP([0x1c3a2a, 0x4a2414, 0x5a1a16]));
+                }
+              }
+              // baskets of fruit on a step behind the tilted display, price tags on sticks along the counter lip
+              dd(G.box, s * (XF + 0.5), 0.66, v, 0.2, 0.22, SW - 0.24, 0x2a2018);
+              for (let i = 0; i < 7; i++) {
+                const bz = v - SW / 2 + 0.28 + i * (SW - 0.56) / 6, bx = s * (XF + 0.5), pc = dP([0xb87a4a, 0x9a4a38, 0xc0a060, 0x7a8048, 0xd8c8a0, 0xb8705a]);
+                dd(G.tapT, bx, 0.8, bz, 0.25, 0.07, 0.25, 0x8a6a3c, { g: 0.8 }); dd(G.cyl16, bx, 0.838, bz, 0.26, 0.012, 0.26, 0x6a4a24);
+                for (let k = 0; k < 9; k++) { const a = k * 2.4, r = k < 6 ? 0.075 : 0.03; dd(G.sphS, bx + Math.cos(a) * r, 0.85 + (k < 6 ? 0 : 0.045) + dR(0, 0.01), bz + Math.sin(a) * r, 0.07, 0.066, 0.07, pc, { g: dR(0.45, 0.75) }); }
+                dd(G.cyl, s * (XF + 0.03), 0.6, bz + 0.1, 0.006, 0.1, 0.006, 0x2a2018); dd(G.box, s * (XF + 0.026), 0.655, bz + 0.1, 0.004, 0.05, 0.075, 0xe8e0d0, { g: 0.75, rx: dR(-0.15, 0.15) }); dd(G.box, s * (XF + 0.023), 0.655, bz + 0.1, 0.003, 0.018, 0.05, 0x8a2018);
+              }
+              // hanging scale, two enamel pendant lamps, a till at the counter end, a rubber mat for the queue
+              { const hz = v + SW / 2 - 0.42, hx = s * (XF + 0.22); dd(G.cyl, hx, 1.36, hz, 0.006, 0.3, 0.006, 0x2a2c34); dd(G.cyl16, hx, 1.16, hz, 0.13, 0.035, 0.13, 0xd8d2c4, { rz: Math.PI / 2, g: 0.8 }); dd(G.cyl16, hx - s * 0.019, 1.16, hz, 0.1, 0.004, 0.1, 0xf0ead8, { rz: Math.PI / 2 }); dd(G.box, hx - s * 0.022, 1.175, hz, 0.003, 0.045, 0.006, 0x8a2018, { rx: 0.5 });
+                for (let k = 0; k < 3; k++) { const a = k * 2.094; dd(G.cyl, hx + Math.cos(a) * 0.035, 1.02, hz + Math.sin(a) * 0.035, 0.004, 0.2, 0.004, 0x5a5a60, { rz: -Math.cos(a) * 0.35, rx: Math.sin(a) * 0.35 }); }
+                dd(G.tapI, hx, 0.91, hz, 0.19, 0.035, 0.19, 0x8a8e96, { rx: Math.PI, g: 0.9 }); }
+              for (const e of [-0.55, 0.3]) { const hx = s * (XF + 0.12), hz = v + e; dd(G.cyl, hx, 1.41, hz, 0.005, 0.2, 0.005, 0x0c0c10); dd(G.umb, hx, 1.3, hz, 0.19, 0.07, 0.19, 0x1c3a30, { g: 1.1 }); dd(G.cyl, hx, 1.335, hz, 0.04, 0.03, 0.04, 0x2a2c34); add(E, G.sph, hx, 1.262, hz, 0.045, 0.05, 0.045, 0xffd9a0, { g: 1.1 }); }
+              dd(G.box, s * (XF + 0.2), 0.6, v - SW / 2 + 0.16, 0.2, 0.1, 0.17, 0x3a3c46, { g: 0.9 }); dd(G.box, s * (XF + 0.14), 0.665, v - SW / 2 + 0.16, 0.1, 0.05, 0.15, 0x2a2c34, { rz: s * 0.5 }); dd(G.box, s * (XF + 0.13), 0.672, v - SW / 2 + 0.16, 0.06, 0.004, 0.09, 0x6ab08a, { rz: s * 0.5, g: 0.6 });
+              dd(G.box, s * (XF - 0.42), 0.027, v, 0.5, 0.012, SW - 0.5, 0x101216); for (let k = 0; k < 9; k++) dd(G.box, s * (XF - 0.42), 0.035, v - SW / 2 + 0.35 + k * (SW - 0.7) / 8, 0.48, 0.006, 0.05, 0x20242c);
+              // stacked cartons and a hand truck by the stall's end
+              if (!stalls.some((o) => o.s === s && Math.abs(o.v - (v + PITCH)) < 0.1) && clearOf(s * (XF + 0.5), v + SW / 2 + 0.3)) { const cz = v + SW / 2 + 0.3, cx = s * (XF + 0.55); for (let k = 0; k < 3; k++) { const cw = dR(0.24, 0.3), cd = dR(0.2, 0.25), ry = dR(-0.2, 0.2); dd(G.box, cx + dR(-0.02, 0.02), 0.02 + 0.09 + k * 0.18, cz, cw, 0.18, cd, dP([0x6a5034, 0x5a4630, 0x7a6040]), { ry, g: 0.5 }); dd(G.box, cx, 0.02 + 0.18 + k * 0.18 - 0.001, cz, cw * 1.01, 0.003, 0.03, 0xb8a880, { ry, g: 0.45 }); dd(G.box, cx - s * cw * 0.5, 0.02 + 0.1 + k * 0.18, cz, 0.003, 0.06, 0.08, 0xd8d2c4, { ry, g: 0.4 }); } }
+            } else {
+              const fx = s * (XF - 0.16);
+              if (!q.shut && dr() < 0.7) {                                                    // a hooded task lamp over the counter goods: a small pool, the rest stays dark
+                const hz = v + dR(-0.5, 0.5), hx = s * (XF + 0.2);
+                dd(G.cyl, hx, 1.42, hz, 0.005, 0.2, 0.005, 0x0c0c10); dd(G.umb, hx, 1.3, hz, 0.2, 0.08, 0.2, 0x26282e, { g: 1.1 }); add(E, G.sph, hx, 1.262, hz, 0.04, 0.045, 0.04, 0xffb868, { g: 0.55 });
+                lights.push([hx, 1.2, hz, 0.1, 0xffb060]);
+              }
+              if (q.shut) {                                                                   // shuttered: padlock hasp, a stack of stools and the day's rubbish against it
+                dd(G.box, s * (XF - 0.012), 0.6, v, 0.016, 0.06, 0.09, 0x6a6e78); dd(G.box, s * (XF - 0.024), 0.57, v, 0.014, 0.05, 0.04, 0x8a7a3a);
+                for (let k = 0; k < 2; k++) dd(G.box, s * (XF - 0.008), dR(0.75, 1.25), v + dR(-0.9, 0.9), 0.003, dR(0.1, 0.16), dR(0.08, 0.12), dP([0xd8d2c4, 0xc8b89a, 0xd8c060]), { rx: dR(-0.1, 0.1), g: 0.5 });
+                if (clearOf(fx, v - 0.5)) { stool(fx, v - 0.6, dP([0x7a2a26, 0x2a4a7a, 0x8a7a30]), 3 + Math.floor(dr() * 3)); rubbish(s * (XF - 0.2), v + 0.55, 2 + Math.floor(dr() * 3)); broom(s * (XF - 0.03), v + 0.05, s * 0.22, 0); }
+              } else if (clearOf(fx, v)) {
+                const e = dr() < 0.5 ? -1 : 1, cz = v + e * (SW / 2 - 0.25);
+                gasBottle(fx, cz, dP([0x5a6a7a, 0x7a3a2a, 0x8a8a7a])); if (dr() < 0.6) gasBottle(fx + s * 0.02, cz - e * 0.19, 0x5a6a7a);
+                const bz = v - e * (SW / 2 - 0.3), cc = dP([0x7a2a26, 0x2a4a7a, 0x8a7a30, 0x2a5a4a]);
+                for (let k = 0, nk = 2 + Math.floor(dr() * 3); k < nk; k++) crate2(fx + dR(-0.02, 0.02), 0.02 + 0.09 + k * 0.18, bz, 0.3, 0.17, 0.22, cc, dR(-0.12, 0.12), k === nk - 1);
+                bucket(fx - s * 0.02, v + dR(-0.35, 0.35), dP([0x2a5a8a, 0x8a2a26, 0x6a7280]));
+                if (dr() < 0.6) stool(s * (XF - 0.3), v + e * 0.3, dP([0x7a2a26, 0x2a4a7a]), 1);
+              }
+              if (!q.shut && dr() < 0.55 && clearOf(s * (XF - 0.95), v)) aBoard(s * (XF - 0.98), v + dR(-0.8, 0.8), dR(-0.3, 0.3) + (s > 0 ? 0 : Math.PI), 0x2a2c34, dP([0xe8e0d0, 0xd8c060, 0xe8e0d0]));
+            }
+            // roof of the low row (seen from the gallery and from above): flue with a cowl, bricks and a tyre holding the tarp down
+            if (s !== GAL) {
+              const rx2 = s * (XF + dR(0.8, 1.2)), rz2 = v + dR(-0.8, 0.8);
+              dd(G.cyl, rx2, 1.85, rz2, 0.09, 0.56, 0.09, 0x3a4048, { g: 0.9 }); dd(G.umb, rx2, 2.17, rz2, 0.17, 0.07, 0.17, 0x2a2e38); dd(G.cyl, rx2, 1.6, rz2, 0.14, 0.04, 0.14, 0x20242c);
+              for (let k = 0; k < 5; k++) dd(G.box, s * (XF + dR(0.1, 1.3)), 1.6, v + dR(-1.1, 1.1), 0.1, 0.05, 0.05, 0x6a3a2a, { ry: dR(0, 3), g: dR(0.5, 0.9) });
+              if (dr() < 0.5) dd(G.cyl16, s * (XF + dR(0.3, 0.6)), 1.6, v + dR(-0.9, 0.9), 0.3, 0.07, 0.3, 0x0e0f13, { g: 1.5 });
+              if (dr() < 0.4) { const tx2 = s * (XF + 1.0), tz2 = v - 0.7; dd(G.cyl16, tx2, 1.75, tz2, 0.34, 0.36, 0.34, 0x2a4a6a, { g: 0.7 }); dd(G.cyl16, tx2, 1.94, tz2, 0.35, 0.02, 0.35, 0x1a2a3a); }
+            }
+          }
+          // ── drain grates along both awning lines (segments with gaps, bar lines) ──
+          for (const s of [-1, 1]) for (let k = 0; k < 22; k++) { const gz = -6.5 + k * 0.6; if (!freeAt(s * (XF - 0.8), gz, 0.1)) continue; dd(G.box, s * (XF - 0.8), 0.024, gz, 0.11, 0.006, 0.56, 0x0a0b0e); for (let i = 0; i < 5; i++) dd(G.box, s * (XF - 0.8), 0.029, gz - 0.22 + i * 0.11, 0.1, 0.005, 0.02, 0x2a2e38); }
+          // ── tables: bowls with chopsticks, bottles, a condiment caddy, napkins ──
+          for (const [tx, tz] of tables) {
+            const TY = 0.414, a0 = dR(0, 6.28);
+            for (let k = 0, nk = 1 + Math.floor(dr() * 3); k < nk; k++) {
+              const a = a0 + k * 2.1 + dR(-0.3, 0.3), bx = tx + Math.cos(a) * 0.13, bz = tz + Math.sin(a) * 0.13, bc = dP([0xd8d2c4, 0x9ab0c0, 0x2a3a5a, 0xc8b89a]);
+              dd(G.tapI, bx, TY + 0.02, bz, 0.095, 0.04, 0.095, bc, { rx: Math.PI, g: 0.8 }); dd(G.cyl16, bx, TY + 0.037, bz, 0.082, 0.004, 0.082, dP([0x6a4a20, 0x8a5a2a, 0x3a2a1a]));
+              for (const e of [-1, 1]) dd(G.box, bx + e * 0.006, TY + 0.044, bz, 0.12, 0.004, 0.004, 0x8a6a3c, { ry: a + 0.9 + e * 0.05 });
+            }
+            const ca = a0 + 1.0; bottle(tx + Math.cos(ca) * 0.04, TY, tz + Math.sin(ca) * 0.04, 0.1, dP([0x1c3a2a, 0x4a2414]));
+            if (dr() < 0.6) bottle(tx + Math.cos(ca) * 0.09, TY, tz + Math.sin(ca) * 0.07, 0.085, 0x4a2414);
+            dd(G.box, tx - Math.cos(ca) * 0.05, TY + 0.012, tz - Math.sin(ca) * 0.05, 0.075, 0.024, 0.055, 0x2a2c34, { ry: ca }); for (const e of [-1, 0, 1]) dd(G.cyl, tx - Math.cos(ca) * 0.05 + e * 0.02 * Math.cos(ca), TY + 0.045, tz - Math.sin(ca) * 0.05 + e * 0.02 * Math.sin(ca), 0.016, 0.045, 0.016, dP([0x8a2018, 0x2a1a10, 0xd8c060]));
+            dd(G.box, tx + Math.cos(ca + 2.4) * 0.15, TY + 0.02, tz + Math.sin(ca + 2.4) * 0.15, 0.05, 0.04, 0.04, 0xd8d2c4, { ry: ca, g: 0.7 });
+          }
+          // ── terrace: a stack of monobloc chairs and stools, a bin with a liner, the wet-floor board ──
+          for (const [u, v, n] of [[-GAL * 4.25, 8.35, 5], [GAL * 4.15, -7.9, 4]]) if (clearOf(u, v, 0.3)) { for (let k = 0; k < n; k++) mono(u + k * 0.012, v, 0.6 + k * 0.03, 0.02 + k * 0.075, k % 2 ? 0x8fa9c6 : 0x7f9cc0, 0.8); stool(u + 0.42, v + 0.2, 0x7a2a26, 3); }
+          for (const [u, v] of [[-GAL * 2.45, 6.85], [GAL * 2.3, -6.9], [-4.55, 9.2]]) if (clearOf(u, v, 0.25)) {
+            dk(G.cylT, u, 0.19, v, 0.26, 0.34, 0.26, 0x2a3a4a, { g: 0.8 }); dk(G.cyl16, u, 0.365, v, 0.275, 0.02, 0.275, 0x3a4a5a); dk(G.cyl16, u, 0.37, v, 0.22, 0.016, 0.22, 0x08090c);
+            dk(G.sph, u + 0.02, 0.39, v, 0.2, 0.1, 0.18, 0x1c2026, { g: 1.2 }); for (let k = 0; k < 3; k++) dk(G.cyl16, u, 0.1 + k * 0.1, v, 0.266, 0.012, 0.266, 0x1a2430);
+          }
+          if (clearOf(-GAL * 1.95, 4.1, 0.2)) {                                               // yellow wet-floor board
+            const u = -GAL * 1.95, v = 4.1;
+            for (const e of [-1, 1]) { dk(G.box, u + e * 0.05, 0.2, v, 0.01, 0.36, 0.17, 0x9a8420, { rz: e * 0.24, g: 0.8 }); dk(G.box, u + e * 0.058, 0.24, v, 0.003, 0.1, 0.09, 0x1a1a1c, { rz: e * 0.24 }); }
+          }
+          // ── string lights: sockets over every bulb, pole heads with a cross arm and a junction box ──
+          for (let i = 0; i < bulbs.length; i += 3) { dd(G.cyl, bulbs[i], bulbs[i + 1] + 0.034, bulbs[i + 2], 0.024, 0.03, 0.024, 0x0a0a0c); dd(G.cyl, bulbs[i], bulbs[i + 1] + 0.016, bulbs[i + 2], 0.03, 0.008, 0.03, 0x6a5a30); }
+          for (let k = 0; k < 6; k++) {
+            const u = -GAL * 2.2, v = pz(k);
+            dd(G.sph, u, PH + 0.015, v, 0.06, 0.06, 0.06, 0x20242c); dd(G.box, u, PH - 0.1, v, 0.03, 0.03, 0.34, 0x20242c); dd(G.cyl16, u, 0.03, v, 0.16, 0.03, 0.16, 0x15161c); dd(G.tapI, u, 0.1, v, 0.07, 0.12, 0.07, 0x15161c);
+            dd(G.box, u + GAL * 0.03, 1.1, v, 0.05, 0.14, 0.09, 0x3a4048, { g: 0.8 }); dd(G.cyl, u + GAL * 0.025, 1.65, v, 0.014, 0.96, 0.014, 0x0c0c10);
+            if (k < 5) wire([u, PH - 0.2, v], [u, PH - 0.22, pz(k + 1)], 0.2, 0.009, 0x0c0c10, 1);                  // the slack feeder under the bulb run
+          }
+          // ── canopy: knee braces and base plates on the posts, caged lamps, the ragged sheet at the opening, rain chains ──
+          for (const u of [-4.7, 4.7]) for (const v of [CV0 + 0.1, CV1 - 0.1]) {
+            if (!freeAt(u, Math.min(v, HV), 0.2)) continue;
+            dd(G.box, u - Math.sign(u) * 0.24, CYY - 0.27, v, 0.62, 0.05, 0.06, 0x1c212c, { rz: Math.sign(u) * 0.785, g: 5 });
+            dd(G.box, u, CYY - 0.27, v + (v < 10 ? 0.24 : -0.24), 0.06, 0.05, 0.62, 0x1c212c, { rx: (v < 10 ? 1 : -1) * 0.785, g: 5 });
+            dd(G.box, u, 0.03, v, 0.26, 0.02, 0.26, 0x1c212c, { g: 4 }); for (const e of [-1, 1]) for (const f of [-1, 1]) dd(G.cyl, u + e * 0.1, 0.045, v + f * 0.1, 0.03, 0.02, 0.03, 0x3a4252, { g: 4 });
+            for (let k = 0; k < 16; k++) dd(G.cyl, u + Math.sign(u) * 0.14, CYY - 0.2 - k * 0.14, v, 0.026, 0.1, 0.026, 0x5a6a84, { g: 4, ry: k * 0.8, rz: k % 2 ? 0.12 : -0.12 });   // rain chain
+            for (let k = 0; k < 4; k++) dd(G.box, u - Math.sign(u) * 0.062, dR(0.5, 1.4), v + dR(-0.03, 0.03), 0.004, dR(0.06, 0.1), dR(0.05, 0.08), dP([0xd8d2c4, 0xc8b89a, 0xd8c060]), { g: 2.5 });
+          }
+          for (const [u, v] of [[-1.2, CV0 + 1.6], [2.2, CV0 + 3.2], [-3.4, CV0 + 3.9]]) {   // unlit caged bulkhead lamps under the joists
+            dd(G.cyl, u, CYY - 0.13, v, 0.1, 0.03, 0.1, 0x2a3040, { g: 5 }); dd(G.sph, u, CYY - 0.19, v, 0.085, 0.1, 0.085, 0x4a5468, { g: 4 });
+            for (let k = 0; k < 4; k++) dd(G.box, u, CYY - 0.2, v, 0.1, 0.12, 0.006, 0x1c212c, { ry: k * 0.785, g: 5 });
+          }
+          for (let k = 0; k < 14; k++) {                                                      // ragged plastic sheet under the fascia at the opening (full-08, top of frame)
+            const u = -4.7 + (k + 0.5) * 0.67, drop = 0.05 + 0.16 * Math.abs(Math.sin(k * 1.9 + 0.4)) * (0.5 + dr() * 0.5);
+            dd(G.box, u, CYY - 0.31 - drop / 2, CV0 - 0.025 + dR(-0.012, 0.012), 0.69, drop, 0.006, 0x2a3446, { g: dR(5, 8), rz: dR(-0.03, 0.03) }); dd(G.box, u, CYY - 0.31 - drop, CV0 - 0.03, 0.69, 0.012, 0.01, 0x5a6c8c, { g: 5.5 });
+            if (k % 3 === 1) dd(G.cyl, u + 0.3, CYY - 0.31 - drop - 0.05, CV0 - 0.025, 0.008, 0.1, 0.008, 0x6a7a94, { g: 5 });
+          }
+          // ── gallery: blue LED dashes under the slab edge (full-08), hanging planter boxes on the rail, trim on the cream board ──
+          if (galOK) {
+            for (const [lv, ll] of [[gv0 + 1.4, 0.5], [gv0 + 6.6, 0.42], [gv0 + 9.6, 0.55]]) { add(E, G.box, gs * (XF - 0.245), GY - 0.075, lv, 0.012, 0.014, ll, 0x3a7cff, { g: 0.7 }); halo(gs * (XF - 0.26), GY - 0.08, lv, 0x3a7cff, 0.02, 1.2); }
+            for (let k = 0; k < 4; k++) {
+              const pv = gv0 + 1.1 + k * 3.1 + dR(-0.3, 0.3), px2 = gs * (XF - 0.29);
+              dd(G.box, px2, GY + 0.47, pv, 0.13, 0.11, 0.55, 0x2a2420); for (const e of [-0.2, 0.2]) dd(G.box, px2 + gs * 0.05, GY + 0.54, pv + e, 0.12, 0.012, 0.014, 0x2a2e38);
+              for (let i = 0; i < 12; i++) { const q = new THREE.Quaternion().setFromEuler(_e.set(dR(0.3, 2.3), dR(0, 6.28), 0, 'YXZ')), len = dR(0.12, 0.24); _v.set(0, len / 2, 0).applyQuaternion(q); dd(G.sph, px2 + _v.x, GY + 0.53 + _v.y, pv + dR(-0.22, 0.22) + _v.z, len * 0.4, len, 0.01, dP([0x1e4a2a, 0x18402a, 0x2a5a30]), { q }); }
+            }
+            for (let k = 0; k <= 5; k++) {                                                    // the papered columns in front of the lit stall (full-08)
+              const pv = gv0 + 0.05 + (k * (gl - 0.1)) / 5, near = Math.abs(pv - heroV[gs]) < 2.2;
+              for (let i = 0, ni = near ? 16 : 4; i < ni; i++) {
+                const fy = dR(0.45, 1.45), fh = dR(0.05, 0.11), fw = dR(0.04, 0.066), side = Math.floor(dr() * 3), fc = dP([0xd8d2c4, 0xe8e0d0, 0xc8b89a, 0xd8c060, 0xc8806a, 0x8ab0c0, 0xd8d2c4]), g = dR(0.5, 0.95);
+                if (side === 0) dd(G.box, gs * (XF - 0.238), fy, pv + dR(-0.006, 0.006), 0.004, fh, fw, fc, { rx: dR(-0.1, 0.1), g });
+                else dd(G.box, gs * (XF - 0.2) + dR(-0.006, 0.006), fy, pv + (side === 1 ? 0.038 : -0.038), fw, fh, 0.004, fc, { rz: dR(-0.1, 0.1), g });
+              }
+              dd(G.box, gs * (XF - 0.2), 0.05, pv, 0.13, 0.06, 0.13, 0x1c1e26); dd(G.box, gs * (XF - 0.2), GY - 0.1, pv, 0.16, 0.05, 0.16, 0x1c1e26);   // base shoe and head plate
+            }
+            dd(G.cyl, gs * (XF - 0.2), GY + 0.585, gvc, 0.03, gl, 0.03, 0x4a5468, { rx: Math.PI / 2, g: 3 });                 // rail cap tube that catches the city light, glass clamps, mid stanchions
+            for (let k = 0; k < 25; k++) { const pv = gv0 + 0.3 + k * (gl - 0.6) / 24; dd(G.box, gs * (XF - 0.2), GY + 0.1, pv, 0.03, 0.05, 0.05, 0x3a4252, { g: 2 }); if (k % 2) dd(G.cyl, gs * (XF - 0.2), GY + 0.33, pv, 0.018, 0.5, 0.018, 0x3a4252, { g: 2.2 }); }
+            for (const tv of [gv0 + 7.4, gv0 + 10.2, gv0 + 12.4]) {                            // gallery seating: small tables, stools, bottles (silhouettes against the lit shop)
+              const tx = gs * (XF + 0.45), gy = GY + 0.1;
+              dd(G.cyl, tx, gy + 0.2, tv, 0.03, 0.4, 0.03, 0x1a1c20); dd(G.cyl16, tx, gy + 0.405, tv, 0.36, 0.016, 0.36, 0x4a5868, { g: 0.8 }); dd(G.cyl16, tx, gy + 0.012, tv, 0.22, 0.02, 0.22, 0x1a1c20);
+              bottle(tx + 0.05, gy + 0.414, tv + 0.04, 0.09, 0x1c3a2a); dd(G.cyl, tx - 0.06, gy + 0.44, tv - 0.05, 0.035, 0.055, 0.035, 0xd8c8a0, { g: 0.7 });
+              for (const e of [-1, 1]) { const y0 = gy - 0.02; dd(G.tapI, tx + gs * 0.05, y0 + 0.12, tv + e * 0.36, 0.2, 0.2, 0.2, 0x7a2a26, { g: 0.8 }); dd(G.cyl16, tx + gs * 0.05, y0 + 0.226, tv + e * 0.36, 0.17, 0.016, 0.17, 0x7a2a26, { g: 1.1 }); }
+            }
+            { const sy = 1.62 + 0.25, sx = XF - 0.16, hv = heroV[gs];                           // the red hero box: panel joint, screws, and a lit end face toward the terrace (full-08)
+              dd(G.box, gs * (sx - 0.069), sy, hv, 0.006, 0.5, 0.018, 0x15161c); for (const e of [-1, 1]) for (const f of [-1, 1]) dd(G.cyl, gs * (sx - 0.069), sy + f * 0.2, hv + e * (SW / 2 - 0.1), 0.02, 0.008, 0.02, 0x30343e, { rz: Math.PI / 2 });
+              add(E, G.box, gs * (sx - 0.02), sy, hv + SW / 2 + 0.017, 0.1, 0.44, 0.006, 0xff5a3a, { g: 0.8 }); }
+            { const sy = GY + 1.66 + 0.23 + 0.06, bx = gs * (XF - 0.332); dd(G.box, bx, sy, 4.85, 0.01, 0.46, 0.022, 0x15161c); for (const e of [-1, 1]) dd(G.box, bx, sy + e * 0.235, 4.85, 0.016, 0.022, 3.86, 0x22242c);
+              for (const e of [3.2, 4.85, 6.5]) dd(G.box, gs * (XF - 0.2), sy - 0.28, e, 0.2, 0.1, 0.02, 0x15161c); }
+          }
+          // ── broad leaves over the existing tubs (same tubs, same skip rules): a few big blades on stems ──
+          for (const [u, v, big] of [[-2.5, 7.15, 1], [2.55, 7.2, 0], [-3.9, 7.3, 0], [-2.4, -7.3, 0], [2.4, -7.3, 1], [4.2, 9.0, 1], [-4.1, 11.2, 0]]) {
+            if (!freeAt(u, Math.min(Math.max(v, -HV), HV), 0.25) || Math.hypot(u - RC[0], v - RC[1]) < 2.8) continue;
+            const bh = big ? 0.3 : 0.24;
+            for (let i = 0, ni = big ? 6 : 4; i < ni; i++) {
+              const a = i * 2.4 + dR(-0.4, 0.4), tilt = dR(0.25, 0.75), L = dR(0.3, 0.5) * (big ? 1.25 : 1), ct = Math.cos(tilt), st2 = Math.sin(tilt);
+              const q = new THREE.Quaternion().setFromEuler(_e.set(tilt, a, 0, 'YXZ'));
+              _v.set(0, L * 0.5, 0).applyQuaternion(q); dd(G.cyl, u + _v.x, bh + _v.y, v + _v.z, 0.012, L, 0.012, 0x1a3a22, { q });
+              const q2 = new THREE.Quaternion().setFromEuler(_e.set(tilt + 0.45, a, 0, 'YXZ'));
+              _v.set(0, L, 0).applyQuaternion(q); _s.set(0, L * 0.3, 0).applyQuaternion(q2); const lx = u + _v.x + _s.x, ly = bh + _v.y + _s.y, lz = v + _v.z + _s.z;
+              dd(G.sph, lx, ly, lz, 0.19 * (big ? 1.2 : 1), L * 0.75, 0.014, dP([0x1e4a2a, 0x245a30, 0x18402a]), { q: q2, g: 1.1 }); dd(G.box, lx, ly, lz, 0.008, L * 0.7, 0.018, 0x3a6a3a, { q: q2 });
+              void ct; void st2; _s.set(1, 1, 1);
+            }
+          }
+        }
+        // ========== END MARKET-PROPS DETAIL ==========
+
         // ── crowd ─────────────────────────────────────────────────────────
         const ppl = [];
         const outfit = () => outfitOf(rnd);
@@ -12358,6 +12600,7 @@ void main(){
         };
         reg(new THREE.Mesh(sg, solidMat), 'tmSolid', undefined, 330);
         reg(new THREE.Mesh(toGeo(E), glowMat), 'tmGlow');
+        const dg = bakeLit(toGeo(D), lights); reg(new THREE.Mesh(dg, solidMat), 'tmDetail', undefined, 110);   // detailer s4p3: near-range props, culled beyond 110
         const nb = bulbs.length / 3, bm = new THREE.InstancedMesh(bulbGeo, bulbMat, nb);
         for (let i = 0; i < nb; i++) {
           _m.makeTranslation(bulbs[i * 3], bulbs[i * 3 + 1], bulbs[i * 3 + 2]); bm.setMatrixAt(i, _m);
@@ -12383,6 +12626,7 @@ void main(){
           _v.set(L[0], L[1], L[2]).applyMatrix4(root.matrixWorld); uL.value[i].set(_v.x, _v.y, _v.z, L[3]);
           _c.set(L[4]); uLC.value[i].set(_c.r * 0.8 + _c.g * 0.12, _c.g * 0.82, _c.b * 0.5);   // amber (the grade cools near-whites); S4R1/B: red signs no longer paint the floor pure red
         }
+        api._dbg = { GAL, heroV };
         api.site = { plaza: p.name, y: Y, center: W(0, 0, 0), rot: st.rot, halfU: HU, halfV: HV, free: +st.free.toFixed(2), trestle: st.trestle, yaw: root.rotation.y };
         api.shots = {
           aisle: { p: W(0.5, 0.84, 9.9), t: W(-0.1, 0.92, 0), fov: 55, focus: 9, aperture: 0.45 },
@@ -12396,7 +12640,7 @@ void main(){
           const q = api.shots[k], name = 'Terrace market: ' + k + (q.portrait ? ' (9:16)' : ''), i = window.__cityShots.findIndex((x) => x.name === name), e = { name, pos: q.p, look: q.t, fov: q.fov, focus: q.focus, aperture: q.aperture };
           if (i >= 0) window.__cityShots[i] = e; else window.__cityShots.push(e);
         }
-        api.stats = { stalls: stalls.length, gallery: galOK, people: ppl.length, walkers: ppl.filter((q) => q.pose === 1).length, sitters: ppl.filter((q) => q.pose === 2).length, bulbs: nb, chairs, tables: tables.length, planters, halos: halos.length / 8, drawCalls: built.length, solidTris: sg.attributes.position.count / 3, peopleTris: (getPersonGeo().attributes.position.count / 3) * ppl.length };
+        api.stats = { stalls: stalls.length, gallery: galOK, people: ppl.length, walkers: ppl.filter((q) => q.pose === 1).length, sitters: ppl.filter((q) => q.pose === 2).length, bulbs: nb, chairs, tables: tables.length, planters, halos: halos.length / 8, drawCalls: built.length, solidTris: sg.attributes.position.count / 3, detailTris: dg.attributes.position.count / 3, peopleTris: (getPersonGeo().attributes.position.count / 3) * ppl.length };
       }
       api.rebuild = rebuild;
 
