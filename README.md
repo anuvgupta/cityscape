@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v0.99)
+## Current State (v1.00)
+
+Season 4 detail pass, people and crowds (merged):
+- Market, street and park crowds now wear real colours. Most clothes are dark with real hues (black, charcoal, navy, burgundy, olive, brown leather, teal, plum, mustard, plus a khaki trench and a red jacket). About 11% wear light tops. Trouser and hair colours vary more.
+- People can carry a shoulder bag with a chest strap (24%), hold up an umbrella (10%), or hold a glowing phone that lights the face (20%). This adds about 36 triangles per person.
+- Market walkers each have their own stride and pace, and stroller lanes are wider, so the crowd no longer moves in lockstep. The cyan rim light is stronger.
+- Skyway-deck pedestrians each walk at their own speed and step rate. They have a wider wardrobe and varied hair, 28% hold a glowing phone, and figures within about 14 m get a neon key light.
+
+## Previous State (v0.99)
 
 Season 4 round 3 fixers (merged):
 - Wides: megatower and ring-drum windows are lit floor bands (runs of 3-12 bays, mostly dim blue-white) instead of bright cyan confetti. Three more megatower sites, including a drum in preset 02. Mid-rise facades get dark floor groups and are darker from high cameras. Roof crowns are softer, the red four-point roof flares scale with resolution, far depth-of-field discs are desaturated toward the haze, and high wides get a turquoise canyon glow over lit streets.
