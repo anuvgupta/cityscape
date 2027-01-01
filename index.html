@@ -11560,7 +11560,9 @@ void main(){
     c *= 0.8 + 0.9 * exp(-(vUv.x - 0.5) * (vUv.x - 0.5) * 5.0 - (vUv.y - 0.62) * (vUv.y - 0.62) * 6.0);   // S4R1/B: over-exposed core under the tubes, falling off to the corners
     c *= 0.9 + 0.1 * sin(uT * 31.0 + vK.y * 5.0) * step(0.86, fract(vK.y * 0.731));   // one tired tube
   } else if (vK.x > 0.5) {                // backlit sign box (canvas atlas)
-    vec3 t = texture2D(uSign, vUv).rgb;
+    // detailer s4 signs-screens: the atlas tile is mirrored on the back face of a double-sided board (flip inside the tile)
+    vec2 sUv = vUv; if (!gl_FrontFacing) { float tc = floor(clamp(sUv.x, 0.0, 0.9999) * 2.0); sUv.x = tc + 0.5 - sUv.x; }
+    vec3 t = texture2D(uSign, sUv).rgb;
     c = t * vC * (0.94 + 0.06 * sin(uT * 23.0 + vK.y * 9.0) * step(0.8, fract(vK.y * 1.37)));
     float sl = dot(t, vec3(0.34));                                   // S4R1/B (full-08): backlit boxes over-expose to a pink-white core, they are not flat red cards
     float hot = exp(-pow((vUv.y - 0.5) * 2.6, 2.0)) * (0.72 + 0.28 * cos(vUv.x * 18.85 + vK.y));        // tube hot spots behind the diffuser
@@ -26111,7 +26113,12 @@ vec3 portrait(vec2 p, float t, float sd) {
   vec3 col = bg;
   col = mix(col, vec3(0.05, 0.16, 0.30), sh);                           // shoulders (dark jacket)
   col = mix(col, vec3(0.2, 0.46, 0.66), neck * (1.0 - sh));
-  vec3 skin = mix(vec3(0.12, 0.36, 0.6), vec3(0.62, 0.88, 1.0), smoothstep(-0.25, 0.3, p.x - hc.x + p.y * 0.3));
+  vec3 skin = mix(vec3(0.07, 0.24, 0.46), vec3(0.55, 0.82, 0.98), smoothstep(-0.25, 0.35, p.x - hc.x + p.y * 0.3));
+  // detailer s4 signs-screens: modelled face (rim falloff, chin / cheek shadow, nose line) instead of a flat pale blob
+  float eh = ell(p, hc, vec2(0.33, 0.43));
+  skin *= 0.55 + 0.45 * smoothstep(1.02, 0.55, eh);
+  skin *= 1.0 - 0.35 * smoothstep(-0.18, -0.36, p.y - hc.y) * smoothstep(0.0, 0.2, abs(p.x - hc.x) + 0.1);
+  skin *= 1.0 - 0.3 * (1.0 - smoothstep(0.004, 0.012, abs(p.x - hc.x - 0.025 + (p.y - hc.y) * 0.15))) * step(-0.14, p.y - hc.y) * step(p.y - hc.y, -0.02);
   col = mix(col, skin, head);
   float blink = 1.0 - 0.92 * smoothstep(0.96, 1.0, sin(t * 0.9 + sd * 9.0));
   for (int i = 0; i < 2; i++) {
@@ -26128,8 +26135,8 @@ vec3 portrait(vec2 p, float t, float sd) {
   float mouth = (1.0 - smoothstep(0.004, 0.009, abs(p.y - hc.y + 0.22 + 0.03 * (p.x - hc.x) * (p.x - hc.x) * 20.0))) * step(abs(p.x - hc.x - 0.01), 0.05);
   col = mix(col, vec3(0.18, 0.36, 0.52), mouth * head);
   // hair: cap above a wavy fringe line + side locks, with strand highlights
-  float fr = hc.y + 0.20 + 0.07 * sin(p.x * 17.0 + sd * 5.0) + 0.04 * sin(p.x * 41.0);
-  float cap = (1.0 - smoothstep(1.10, 1.16, ell(p, hc + vec2(0.0, 0.05), vec2(0.36, 0.44)))) * smoothstep(fr - 0.01, fr + 0.01, p.y);
+  float fr = hc.y + 0.13 + 0.035 * sin(p.x * 17.0 + sd * 5.0) + 0.02 * sin(p.x * 41.0) - 0.05 * smoothstep(0.05, 0.3, abs(p.x - hc.x));   // detailer s4: lower, softer fringe (the face poked up through it in points)
+  float cap = (1.0 - smoothstep(1.0, 1.06, ell(p, hc + vec2(0.0, 0.07), vec2(0.40, 0.47)))) * smoothstep(fr - 0.01, fr + 0.01, p.y);
   float locks = (1.0 - smoothstep(1.12, 1.2, ell(p, hc + vec2(0.0, -0.08), vec2(0.40, 0.55)))) * smoothstep(0.80, 0.9, ell(p, hc + vec2(0.02, -0.06), vec2(0.30, 0.52))) * step(-0.42, p.y);
   float hair = max(cap, locks);
   float strand = 0.5 + 0.5 * sin(p.x * 120.0 + p.y * 30.0 + n2(p * 9.0) * 6.0);
@@ -26171,6 +26178,37 @@ vec3 waves(vec2 p, float t, float sd) {
   }
   return col;
 }
+// detailer s4 signs-screens: three more invented programmes so neighbouring screens never show the same picture
+vec3 tunnel(vec2 p, float t, float sd) {            // iris / ring tunnel zooming in, segmented like a lens aperture
+  float r = length(p), a = atan(p.y, p.x);
+  float z = 0.22 / (r + 0.04) + t * (0.35 + 0.2 * h1(sd));
+  float seg = step(0.32, fract(a * 1.2732 + floor(z) * 0.37 + sd));
+  float band = smoothstep(0.0, 0.08, fract(z)) * smoothstep(0.5, 0.35, fract(z));
+  vec3 col = mix(vec3(0.03, 0.15, 0.32), vec3(0.01, 0.06, 0.14), smoothstep(0.0, 0.7, r)) + vec3(0.3, 0.78, 1.0) * band * seg * smoothstep(0.02, 0.25, r);
+  col += vec3(0.85, 1.0, 1.0) * exp(-r * r * 60.0) * (0.8 + 0.2 * sin(t * 2.3 + sd));
+  return col;
+}
+vec3 spectrum(vec2 p, float t, float sd) {          // audio spectrum bars + a thin oscilloscope trace
+  vec2 u = p * vec2(1.0, 1.0) + vec2(0.5, 0.5);
+  float nb = 28.0, bi = floor(u.x * nb), bx = fract(u.x * nb);
+  float hgt = 0.12 + 0.55 * n2(vec2(bi * 0.37, t * 1.7 + sd * 9.0)) * (1.0 - 0.6 * abs(bi / nb - 0.35));
+  float cellY = fract(u.y * 22.0);
+  float bar = step(0.12, bx) * step(bx, 0.88) * step(u.y, hgt) * step(0.0, u.y) * step(0.18, cellY);
+  vec3 col = mix(vec3(0.04, 0.16, 0.34), vec3(0.01, 0.05, 0.12), u.y);
+  col = mix(col, mix(vec3(0.1, 0.45, 0.9), vec3(0.75, 1.0, 1.0), smoothstep(0.1, 0.6, u.y)), bar);
+  float tr = 0.78 + 0.08 * sin(u.x * 23.0 + t * 3.0 + sd * 4.0) * sin(u.x * 5.0 - t * 1.1);
+  col += vec3(0.5, 0.95, 1.0) * (1.0 - smoothstep(0.0, 0.012, abs(u.y - tr)));
+  return col;
+}
+vec3 bloom(vec2 p, float t, float sd) {             // ink / jellyfish filaments drifting in dark water
+  vec2 w = p * 2.6 + vec2(sd * 7.0, -t * 0.08);
+  vec2 o = vec2(n2(w * 0.8 + t * 0.07), n2(w * 0.8 - t * 0.05 + 3.1));
+  float f = n2(w + o * 2.6);
+  float fil = pow(1.0 - abs(f * 2.0 - 1.0), 7.0);
+  vec3 col = vec3(0.02, 0.09, 0.2) + vec3(0.05, 0.2, 0.36) * f + vec3(0.08, 0.5, 0.95) * fil * 1.1 + vec3(0.9, 1.0, 1.0) * pow(fil, 5.0) * 0.9;
+  col += vec3(0.05, 0.25, 0.5) * exp(-dot(p - vec2(0.1 * sin(t * 0.2), 0.15), p - vec2(0.1 * sin(t * 0.2), 0.15)) * 6.0) * 0.6;
+  return col;
+}
 void main() {
   float sd = vS.x, asp = vS.y, mode = vS.z, gain = vS.w;
   float t = uTime;
@@ -26181,10 +26219,20 @@ void main() {
   q.x = fract(q.x + tear * 0.06);
   // content cut every 7-11 s (the three spots rotate), with a brief white flash
   float per = 7.0 + 4.0 * h1(sd * 3.1), ph = t / per + sd * 5.0;
-  float m = mod(mode + floor(ph), 3.0);
+  float heroS = step(1.55, gain);                                   // blown-out hero screens keep the bright programmes (the wides' big light sources)
+  float m = mod(mode + floor(ph), mix(6.0, 3.0, heroS));
   vec2 p = (q - 0.5) * vec2(asp, 1.0);
-  if (asp < 1.0) p = m < 1.5 ? p * (0.78 / asp) + vec2(0.07, -0.02) : vec2(p.x * 1.7 + 0.2, p.y * 0.8 - 0.05);   // portrait wall: keep the subject inside the frame (S3R4/A: the waves spot too, it was a blank teal slab)
-  vec3 col = m < 0.5 ? portrait(p, t, sd) : (m < 1.5 ? eyeShot(p, t, sd) : waves(p, t, sd));
+  if (asp < 1.0) p = (m < 1.5 || m > 2.5) ? p * (0.78 / asp) + vec2(0.07, -0.02) : vec2(p.x * 1.7 + 0.2, p.y * 0.8 - 0.05);   // portrait wall: keep the subject inside the frame (S3R4/A: the waves spot too, it was a blank teal slab)
+  // detailer s4 signs-screens: every screen crops its own shot (face turned the other way, closer / wider framing)
+  float sdp = sd + floor(ph) * 0.173;
+  vec2 pp = p * (0.78 + 0.5 * h1(sdp * 3.7)) + vec2(0.12 * (h1(sdp * 5.1) - 0.5), 0.08 * (h1(sdp * 6.3) - 0.5));
+  if (h1(sdp * 8.9) < 0.5) pp.x = -pp.x;
+  vec3 col = m < 0.5 ? portrait(pp, t, sd) : m < 1.5 ? eyeShot(pp, t, sd) : m < 2.5 ? waves(p, t, sd) : m < 3.5 ? tunnel(p, t, sd) : m < 4.5 ? spectrum(p / vec2(max(asp, 1.0), 1.0), t, sd) : bloom(p, t, sd);
+  // per-screen grade: most cyan, some ice-white, some deep blue, one in ten crimson (the reel's red accent)
+  { float tk = h1(sd * 13.7 + 0.5) * mix(1.0, 0.7, heroS), lum = dot(col, vec3(0.3, 0.5, 0.2));
+    if (tk > 0.9) col = vec3(1.0, 0.1, 0.16) * lum * 1.3 + vec3(1.0, 0.75, 0.75) * smoothstep(0.55, 0.95, lum) * 0.5;
+    else if (tk > 0.72) col *= vec3(0.5, 0.72, 1.2);
+    else if (tk > 0.5) col = mix(col, vec3(lum) * vec3(0.88, 0.97, 1.05) * 1.15, 0.72); }
   float cut = smoothstep(0.03, 0.0, fract(ph)) ;
   col = mix(col, vec3(0.8, 1.0, 1.0), cut * 0.8);
   // LED wall: cabinets with slight mismatch, scanlines faded when sub-pixel, edge falloff, dark bezel
@@ -26203,6 +26251,54 @@ void main() {
   col = pow(col, vec3(1.25)) * gain;                                                              // more contrast inside the picture
   col = mix(vec3(0.004, 0.006, 0.01), col, smoothstep(0.012, 0.02, edge));
   col *= mix(1.3, 1.0, vFogK);                                                                     // S3R4/A: a far screen is the brightest thing in the haze (reel full-01); it was dimmed to 45%
+  gl_FragColor = vec4(col, 1.0);
+}`,
+      });
+      // ── detailer s4 signs-screens: LED cabinet behind each screen (box; front bezel lit by the picture) ──
+      const cabMat = new THREE.ShaderMaterial({
+        uniforms: { uTime, uFogDen },
+        vertexShader: `
+uniform float uFogDen; varying vec3 vL; varying vec3 vNl; varying vec2 vSz; varying vec3 vCol; varying float vFogK; varying vec3 vWN; varying vec3 vWV;
+void main() {
+  vCol = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vCol = instanceColor;
+#endif
+  vL = position; vNl = normal; vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWN = normalize(mat3(modelMatrix * instanceMatrix) * normal); vWV = cameraPosition - wp.xyz;
+  vec4 mv = viewMatrix * wp;
+  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.5);
+  gl_Position = projectionMatrix * mv;
+}`,
+        fragmentShader: `
+uniform float uTime; varying vec3 vL; varying vec3 vNl; varying vec2 vSz; varying vec3 vCol; varying float vFogK; varying vec3 vWN; varying vec3 vWV;
+float ch(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main() {
+  vec3 col = vec3(0.016, 0.019, 0.026);
+  vec2 lp = vL.xy * vSz, hs = vSz * 0.5;
+  float fr = pow(1.0 - clamp(abs(dot(normalize(vWN), normalize(vWV))), 0.0, 1.0), 3.0);
+  if (vNl.z > 0.5) {
+    vec2 e2 = hs - abs(lp); float outer = min(e2.x, e2.y), inner = outer - 0.65;      // inner < 0: under the screen
+    col *= 0.8 + 0.4 * step(0.08, abs(fract(lp.x / 1.6) - 0.5) * 2.0 * step(0.0, inner + 0.6));
+    col += vCol * (0.42 * exp(-max(inner, 0.0) * 5.0) * step(0.0, inner) + 0.9 * (1.0 - smoothstep(0.0, 0.05, abs(inner))));   // picture light on the bezel + a leak at the lip
+    col += vCol * 0.12 * (1.0 - smoothstep(0.0, 0.06, outer));                                                                  // polished outer edge
+    vec2 led = vec2(hs.x - 0.32, -hs.y + 0.3);
+    float ph = ch(vSz * 7.1);
+    col += vec3(1.0, 0.08, 0.1) * 2.0 * (1.0 - smoothstep(0.05, 0.09, length(lp - led))) * step(0.5, fract(uTime * 0.7 + ph));
+    col += vec3(0.2, 1.0, 0.4) * 1.2 * (1.0 - smoothstep(0.05, 0.09, length(lp - led + vec2(0.3, 0.0))));
+    // reel full-06: two small blue marker lamps on the cabinet's top corners (screens only, not the sign back panels)
+    vec2 cl = vec2(hs.x - 0.33, hs.y - 0.33), lq = vec2(abs(lp.x), lp.y) - cl;
+    col += vec3(0.35, 0.7, 1.0) * 5.0 * (1.0 - smoothstep(0.12, 0.2, length(lq))) * step(0.45, vCol.b);
+  } else if (abs(vNl.z) < 0.5) {
+    float along = abs(vNl.x) > 0.5 ? lp.y : lp.x;
+    float vent = step(0.55, fract(along / 0.35)) * step(abs(vL.z), 0.3);
+    col *= 1.0 - 0.5 * vent;
+    col += vCol * 0.22 * smoothstep(-0.1, 0.42, vL.z) * (1.0 - 0.6 * vent);                    // the picture's light wraps round the front edge
+    col += vCol * 0.05 * step(0.36, vL.z);
+  }
+  col += vec3(0.02, 0.06, 0.12) * fr * 0.6;
+  col = mix(vec3(0.01, 0.025, 0.05), col, vFogK);
   gl_FragColor = vec4(col, 1.0);
 }`,
       });
@@ -26376,7 +26472,7 @@ void main() {
           if (f.fw < (xs ? 11 : 13) || f.b.h < (xs ? 60 : 85) || f.clr < (xs ? 12 : 18) || !far(f, xs ? 42 : 55)) continue;
           if (xs && f.n[1] < 0.5) continue;   // the extra screens face south: both wide cameras (SE corner, SW telephoto) see them
           // the city's towers are slim (13-19 m faces): the screen spans the whole face; every other one is a tall portrait wall
-          const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)), h = Math.min(w * (screens.length % 2 ? 1.9 : 0.62), f.b.h * 0.3);
+          const w = Math.min(f.fw - 0.8, 30 + 14 * hs(f.fx, f.fz)) * (screens.length === 8 ? 0.72 : 1), h = Math.min(w * (screens.length === 8 ? 1.0 : (screens.length % 2 ? 1.9 : 0.62)), f.b.h * 0.3);   // (the 5th is the wides' hero: keep it a tall wall)   // detailer s4 signs-screens: + a smaller square format
           const y = Math.max(52, Math.min(f.b.top - h / 2 - 12, 150 - 40 * hs(f.fz, f.fx)));
           if (y + h / 2 > f.b.top - 2) continue;
           used.push(f); f.used = true;
@@ -26465,7 +26561,7 @@ void main() {
           for (const f of cand) {
             if (nR >= 7) break;
             if (!far(f, 130)) continue;
-            const w = Math.min(f.fw - 2.5, 30 + 16 * hs(f.fx, f.fz)), h = w * (nR % 3 === 1 ? 1.5 : 0.6);
+            const w = Math.min(f.fw - 2.5, 30 + 16 * hs(f.fx, f.fz)) * (nR === 3 ? 0.7 : 1), h = w * (nR === 3 ? 1.0 : nR % 3 === 1 ? 1.5 : nR === 5 ? 0.42 : 0.6);   // detailer s4 signs-screens: + a square and a long banner
             const y = Math.min(f.b.top - h / 2 - 14, 105 + 75 * hs(f.fz, f.fx * 0.7));
             used.push(f); screens.push({ f, w, h, y, seed: hs(f.fx * 1.3, f.fz) }); nR++;
           }
@@ -26623,15 +26719,26 @@ void main() {
         const glow = inst(plane.clone(), glowMat, nW, 's3HeroGlow', 15);
         let wi = 0;
         const place = (f, y, lat, w, h, out) => { _q.setFromEuler(_e.set(0, rotY(f.n), 0)); _p.set(f.fx + f.n[0] * out + (f.n[1] ? lat : 0), y, f.fz + f.n[1] * out + (f.n[0] ? lat : 0)); _s.set(w, h, 1); _m.compose(_p, _q, _s); return _m; };
+        // detailer s4 signs-screens: each screen hangs in a dark LED cabinet (bezel lip lit by the picture, service seams,
+        // status LEDs, side vents) instead of being painted onto the facade; about half the katakana tube words sit on a dark
+        // raceway / back panel. One instanced box draw for both.
+        const cab = inst(new THREE.BoxGeometry(1, 1, 0.84), cabMat, nW, 's4LedCabinets'   /* not 'Screen': the fog light atlas keys on that name */, 2);
+        { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let k = 0; k < nW; k++) { cab.setMatrixAt(k, z0); cab.setColorAt(k, col.setRGB(0, 0, 0)); } }
         if (screens.length) {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
+
           im.userData.atlasGain = new Float32Array(screens.length);
           screens.forEach((s, i) => {
-            im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
+            im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.92));   // detailer s4 signs-screens: proud of its cabinet (was 0.45, flush on the wall)
+            if (cab) { cab.setMatrixAt(i, place(s.f, s.y, 0, s.w + 1.3, s.h + 1.3, 0.42)); const hc = (i < 4 || (i >= 9 && i < 11) || i % 7 === 5); cab.setColorAt(i, col.setRGB(0.18, 0.62, 1.0).multiplyScalar(hc ? 1.0 : 0.55)); }
             // S4R1/A-dark SCREEN HIERARCHY: a few blown-out hero screens burn into the haze (reel full-01: two), the rest
             // sit at 40-70 % with their picture readable, so a wide is not "five equal lamps"
             const hero = i < 4 || (i >= 9 && i < 11) || i % 7 === 5, lv = hero ? 1.0 : 0.3 + 0.3 * hs(s.seed * 7.1, i * 1.3);
-            aS.set([s.seed, s.w / s.h, i % 3, hero ? 1.6 : 1.25 * (0.4 + 0.5 * lv)], i * 4); im.userData.atlasGain[i] = hero ? 1.5 : lv * 0.8;   // S3R4/A: was 1.45 (the picture clipped to white)
+            aS.set([s.seed, s.w / s.h, (i * 4 + Math.floor(i / 3)) % 6, hero ? 1.6 : 1.25 * (0.4 + 0.5 * lv)], i * 4); im.userData.atlasGain[i] = hero ? 1.5 : lv * 0.8;
+            { // detailer s4 signs-screens: the fog light atlas takes each screen's colour from here; mirror the shader's per-screen grade
+              const hx = (n) => { const x = Math.sin(n * 91.3458) * 47453.5453; return x - Math.floor(x); };
+              const tk = hx(s.seed * 13.7 + 0.5) * (hero ? 0.7 : 1);
+              im.setColorAt(i, tk > 0.9 ? col.setRGB(1.0, 0.12, 0.2) : tk > 0.72 ? col.setRGB(0.15, 0.45, 1.0) : tk > 0.5 ? col.setRGB(0.6, 0.85, 1.0) : col.setRGB(0.3, 0.7, 1.0)); }   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
             wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34).multiplyScalar(hero ? 1.25 : lv));   // S3R4/A: the wash drew a box around the screen
@@ -26647,7 +26754,9 @@ void main() {
           const im = inst(plane.clone(), tubeMat, signs.length, 's3HeroKatakana', 16), aT = new Float32Array(signs.length * 4);
           signs.forEach((s, i) => {
             const tw = (s.vert ? 1 : s.n) * s.gs, th = (s.vert ? s.n : 1) * s.gs;
-            im.setMatrixAt(i, place(s.f, s.y, s.lat, tw + s.gs, th + s.gs, 0.55)); im.setColorAt(i, col.setRGB(s.c[0], s.c[1], s.c[2]));
+            const panel = hs(s.seed * 3.3, i * 0.71) < 0.55 && !s.f.blade;
+            im.setMatrixAt(i, place(s.f, s.y, s.lat, tw + s.gs, th + s.gs, panel ? 0.95 : 0.55)); im.setColorAt(i, col.setRGB(s.c[0], s.c[1], s.c[2]));
+            if (panel) { cab.setMatrixAt(screens.length + i, place(s.f, s.y, s.lat, tw + s.gs * 0.5, th + s.gs * 0.4, 0.42)); cab.setColorAt(screens.length + i, col.setRGB(s.c[0], s.c[1], s.c[2]).multiplyScalar(0.35)); }
             aT.set([s.row, s.n, s.vert, s.seed], i * 4);
             const red = s.c[1] < 0.3;
             const ww = Math.min(s.f.fw - 0.4, tw + s.gs * 2.4), wh = Math.min(th + s.gs * 3.5, s.f.b.top - 1 - Math.max(4, s.y - th / 2 - s.gs * 3)), wy = Math.min(s.f.b.top - 0.5 - wh / 2, s.y - s.gs * 0.5);
@@ -26665,6 +26774,7 @@ void main() {
         }
         wash.geometry.setAttribute('aW', new THREE.InstancedBufferAttribute(aW, 4));
         add(wash, 2600); add(glow, 3200);
+        add(cab, 1800);
         Object.assign(api.stats, { screens: screens.length, signs: signs.length, faces: faces.length });
       }
       // ── signage pass over the existing batches (gap 6): fewer signs, crimson / cyan-white only ──
