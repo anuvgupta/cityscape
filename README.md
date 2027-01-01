@@ -36,7 +36,14 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.06)
+## Current State (v1.07)
+
+Season 4 look-down fix (dome, fog pool, spire; merged cleanly, no conflicts):
+- Look-down drum cap: the black dome filling the bottom of the wide-7 look-down was the roof of hero ring drum `lkdMegaDrums` 0 (34 m under the camera). Its cap shader (megaMat) now reads as a rooftop: 28 radial / 9 concentric panel seams with per-panel tone, louvred vents, a puddle-masked wet sheen (cyan haze + crimson highlight), a broken cyan LED hoop near the rim and a blinking red hatch lamp; detail fades when small on screen. No new geometry.
+- Fog pools: POOLS0 grows from 1 to 4 street-level pools at the look-down intersections ((213,-168), (100,-60), (54,-128), (158,-74)); the pool deck stack is lower (2.5-31 m, exp(-y/13)) and the shared mist plume is flatter (core R*0.5, skirt R*0.38, denser), so pools are dense at street level instead of a side-on glow shaft. Wall glow falls off faster with height.
+- New S4R4/DOME LED SPIRE module (`window.__citySpire`, 1 draw, 28 tris, `__cityLOD` cull 2600): a 380 m tapering octagonal shaft plus 38 m needle at (10,11) with continuous blue LED edges, crown-bunched LED rings and a blinking red tip, the far blue vertical accent in the default wide, shots 01/04 and the street looking up.
+
+## Previous State (v1.06)
 
 Season 4 performance / LOD audit, part 2:
 - Airship hulls (`spAirships`, 3 x ~14k tris, `frustumCulled = false`, placed on the CPU every frame) now have an exact per-instance `__cityLOD.gateInstanced` frustum gate (hull sphere + 20% margin; beams, propellers and light pools are untouched). They are skipped whenever no ship can be on screen: -42k tris at the street and market cameras. Pixel-identical against the ungated batch at 8 cameras (aerial, skyline, market, S3-01/05/08 and a close fly-by).
