@@ -273,7 +273,7 @@
   <div id="stage"></div>
 
   <div id="info">
-    <div class="title">Cityscape · v1.07</div>
+    <div class="title">Cityscape · v1.08</div>
     <div>drag · pinch · pan · elevate</div>
     <div id="debug" style="margin-top:6px;color:rgba(212,255,95,0.75);font-size:10px;letter-spacing:0.05em;">cam —</div>
   </div>
@@ -30566,6 +30566,30 @@ void main(){
       window.__cityShotsS3 = S3;
     })();
     // ========== END S3 CINEMATOGRAPHER SHOTS ==========
+    // ========== BEGIN S4 CINEMATOGRAPHER SHOTS ==========
+    // Season 4 top 12 (shots/s4-NN.png), listed FIRST in window.__cityShots (ahead of the S3 set) and in the Shots menu.
+    // Same rules as the S3 block above: added after every module has built and flagged s3: true so the generators that
+    // keep shot sightlines open skip them (adding a preset never moves a building). Flags as for __cityShotsB.
+    (() => {
+      const D = {holo: 0, clock: 0.3}, DJ = {holo: 0, clock: 0.3, jelly: 0.3};
+      const S4 = [
+        {name: 'S4-01 Megatower canyon, oblique look-down (reel, 9:16)', pos: [120, 180, -200], look: [50, 105, -110], fov: 55, portrait: true, dim: D, still: 'shots/s4-01.png', s3: true},
+        {name: 'S4-02 Balcony rail over the megatower canyon (reel, 9:16)', pos: [125, 165, -205], look: [45, 95, -115], fov: 58, kit: 'balcony', portrait: true, dim: D, still: 'shots/s4-02.png', s3: true},
+        {name: 'S4-03 Jellyfish hologram in the tower canyon (reel, 9:16)', pos: [-150, 115, -290], look: [-26, 80, -158], fov: 44, portrait: true, dim: DJ, still: 'shots/s4-03.png', s3: true},
+        {name: 'S4-04 Cabin, jellyfish through the windscreen (reel, 9:16)', pos: [40, 95, -280], look: [-25.9, 92, -158.1], fov: 56, kit: 'cabin', portrait: true, dim: DJ, still: 'shots/s4-04.png', s3: true},
+        {name: 'S4-05 Rain on the round window, jellyfish (reel, 9:16)', pos: [-150, 115, -290], look: [-26, 88, -158], fov: 46, kit: 'round', portrait: true, dim: DJ, still: 'shots/s4-05.png', s3: true},
+        {name: 'S4-06 Terrace market under the canopy (reel, 9:16)', pos: [-37.91, 22.85, -24.91], look: [-45.3, 24.3, -28.31], fov: 50, portrait: true, dim: D, still: 'shots/s4-06.png', s3: true},
+        {name: 'S4-07 Sign canyon, hero screen and crimson katakana (reel, 9:16)', pos: [90, 150, -200], look: [-40, 40, 60], fov: 40, portrait: true, dim: D, still: 'shots/s4-07.png', s3: true},
+        {name: 'S4-08 Magenta balcony, floor rise (reel 2, 9:16)', pos: [2598.5, 1061.6, -2601.2], look: [2584.4, 1063.4, -2657], fov: 72, portrait: true, scene: 'magentaBalcony', still: 'shots/s4-08.png', s3: true},
+        {name: 'S4-09 Rooftop neon canyon (ref 1)', pos: [172.7, 41.8, -72.7], look: [-20, 60, -20], fov: 60, dim: D, focus: 140, aperture: 1.3, still: 'shots/s4-09.png', s3: true},
+        {name: 'S4-10 Jellyfish over the megatowers (reel)', pos: [-150, 115, -290], look: [-26, 88, -158], fov: 50, dim: DJ, still: 'shots/s4-10.png', s3: true},
+        {name: 'S4-11 Rain on the window, truss deck and signs (reel)', pos: [-96, 27, 12], look: [-42, 23, -30], fov: 42, kit: 'round', dim: {holo: 0, clock: 0.3, mist: 0.4}, still: 'shots/s4-11.png', s3: true},
+        {name: 'S4-12 Warm avenue look-down (reel)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 40, dim: D, still: 'shots/s4-12.png', s3: true},
+      ];
+      if (Array.isArray(window.__cityShots)) window.__cityShots.unshift(...S4);
+      window.__cityShotsS4 = S4;
+    })();
+    // ========== END S4 CINEMATOGRAPHER SHOTS ==========
   </script>
 </body>
 </html>

@@ -36,7 +36,25 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.07)
+## Current State (v1.08)
+
+Season 4 cinematographer: 12 new stills (`shots/s4-01..12.png`, 3840x2160 / 2160x3840), scouted from about 60 camera renders at 960x540 and each compared side by side with its closest reel frame. They are the first entries of `window.__cityShots` (block `S4 CINEMATOGRAPHER SHOTS`, also `window.__cityShotsS4`, flagged `s3: true` so no generator moves a building for them). No scene changes. renderer.info on the High tier for these cameras at 960x540: 26-471 draw calls, 0.09-2.5 M triangles (up to 3.8 M at 3840x2160); the city cameras are above the ~300 call / 1.5 M triangle iPad target on High (the rooftop and rain-window cameras are the heaviest), the magenta pocket is 26 calls.
+
+### Season 4 shots
+1. `shots/s4-01.png`: **Megatower canyon, oblique look-down** (9:16, reel 1 frame 4). Colossal near-black towers with a ring-lit drum, crimson katakana and a skybridge, the turquoise fog pool glowing far below
+2. `shots/s4-02.png`: **Balcony rail over the megatower canyon** (9:16, reel 1 frame 3). The same canyon over a dark foreground rail
+3. `shots/s4-03.png`: **Jellyfish hologram in the tower canyon** (9:16, reel 1 frame 2). The blue jellyfish between dark towers, mist and small cyan signs
+4. `shots/s4-04.png`: **Cabin, jellyfish through the windscreen** (9:16, reel 1 frame 5). Boombox and green clock under the wet windscreen, the jellyfish bell front-on
+5. `shots/s4-05.png`: **Rain on the round window, jellyfish** (9:16, reel 1 frames 10-12). The hologram seen through the rain-beaded rounded window
+6. `shots/s4-06.png`: **Terrace market under the canopy** (9:16, reel 1 frame 8). Red yakitori sign, warm stall, shoppers, wet deck
+7. `shots/s4-07.png`: **Sign canyon, hero screen and crimson katakana** (9:16, reel 1 frame 1). Cyan screen and a vertical red katakana sign between black towers
+8. `shots/s4-08.png`: **Magenta balcony, floor rise** (9:16, reel 2). The figure in the red gown at the rail, LED-skin towers and the vertical sign
+9. `shots/s4-09.png`: **Rooftop neon canyon** (16:9, ref 1 / reel 1 frame 2). Dark roofs with red beacons framing a canyon of vertical crimson and cyan signs
+10. `shots/s4-10.png`: **Jellyfish over the megatowers** (16:9, reel 1 frame 2). Wide: the jellyfish, ring-lit towers and the clock tower in layered fog
+11. `shots/s4-11.png`: **Rain on the window, truss deck and signs** (16:9, reel 1 frame 10). Round rain-streaked window over the truss deck, red hotel katakana
+12. `shots/s4-12.png`: **Warm avenue look-down** (16:9, reel 1 frames 6-7). The sodium-lit avenue deep between ring-lit towers
+
+## Previous State (v1.07)
 
 Season 4 look-down fix (dome, fog pool, spire; merged cleanly, no conflicts):
 - Look-down drum cap: the black dome filling the bottom of the wide-7 look-down was the roof of hero ring drum `lkdMegaDrums` 0 (34 m under the camera). Its cap shader (megaMat) now reads as a rooftop: 28 radial / 9 concentric panel seams with per-panel tone, louvred vents, a puddle-masked wet sheen (cyan haze + crimson highlight), a broken cyan LED hoop near the rim and a blinking red hatch lamp; detail fades when small on screen. No new geometry.
