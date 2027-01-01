@@ -36,7 +36,15 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.02)
+## Current State (v1.03)
+
+Season 4 detail pass, water-wet (merged; the merge commit went out inside v1.02):
+- Awning drips (new WATER-WET MODULE, `window.__cityWaterWet`; `#ww0` turns it off). The facade-clutter block records each shop awning's drip lip in `window.__cityAwningLips` (1665 awnings), with 1-3 drip points each. A drop swells as a bead, falls as a short speed-blurred streak and lands with a splash ring and crown. Half the awnings have a corner dribble that breaks into drops. Tinted cool blue or warm sodium. One additive instanced draw, culled beyond about 38 m, above street level and in aerial views (40 m `__cityLOD.gate` grid).
+- Tyre spray: a camera-facing mist plume behind each street car, lit red by its tail lamps (an eighth quad in carLightGeo, no extra draw call, intensity 0.22).
+- Canal reflections: rain rings dent the mirrored streaks, and highlights are compressed (gain 2.4 plus a soft knee), so there is no blown cyan slab at street level.
+- Rain on glass: beads act as lenses that sample a wider patch of the city, so they read as pale specks over black glass and glint over signs. Fine beads gather in vertical runs. Merge resolution keeps close2's denser medium and large drops but makes them a little rarer (thresholds 0.62/0.9) and uses the smaller lens radii.
+
+## Previous State (v1.02)
 
 Season 4 round 4 fixers (merged):
 - Depth veil in the composite: far towers (about 280-900 m) fade into a luminous blue mist lit by a wide bloom gather. The 20-120 m band gets pooled fog glow around screens, signs and streets. Crimson and sodium lights are left out. It is weaker at street level, almost off for window-kit shots, and off in the magenta pocket.
