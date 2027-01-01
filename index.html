@@ -26731,6 +26731,109 @@ void main() {
       return api;
     })();
     // ========== END S3R1/A-LIGHT HERO-LIGHTS MODULE ==========
+    // ========== BEGIN S4R4/B-close2 STREET BLADE SIGNS MODULE ==========
+    // Reel full-09: the street canyons carry tall vertical katakana blades in crimson neon (and one cold cyan one),
+    // standing off the walls at first-floor height. The close-13 (avenue, z~112) and close-19 (avenue x~-25) street
+    // cameras showed one small sign each. A handful of blades, placed once the building chunks exist by casting
+    // rays from the street centre line to the nearest wall (so a blade never floats: no wall within 16 m, no blade),
+    // re-placed after GENERATE. One merged mesh, one draw call; each blade is two back-to-back single-sided quads,
+    // so the glyphs read correctly from both sides (no mirrored text).
+    window.__citySeed.ctx('s4r4bBlades');
+    (() => {
+      const WORDS = ['ラーメン', 'ホテル', 'カラオケ', 'くすり', 'ゲーム', '居酒屋'];
+      const NW = WORDS.length, TW = 128, TH = 512;
+      const cv = document.createElement('canvas'); cv.width = TW * NW; cv.height = TH;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      WORDS.forEach((w, i) => {
+        const ch = Array.from(w), x = i * TW + TW / 2, step = Math.min(96, (TH - 60) / ch.length);
+        g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 3; g.strokeRect(i * TW + 8, 8, TW - 16, TH - 16);
+        g.font = `900 ${Math.round(step * 0.86)}px "Hiragino Sans", "Noto Sans CJK JP", "Yu Gothic", "WenQuanYi Zen Hei", sans-serif`;
+        g.shadowColor = '#fff'; g.shadowBlur = 6; g.fillStyle = '#fff';
+        ch.forEach((q, k) => g.fillText(q, x, TH / 2 + (k - (ch.length - 1) / 2) * step));
+        g.shadowBlur = 0;
+      });
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+      const mat = new THREE.ShaderMaterial({
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: null }, uTime: { value: 0 } }]),
+        fog: true,
+        vertexShader: `
+attribute vec3 aCol; attribute float aSeed; varying vec2 vUv; varying vec3 vCol; varying float vSeed;
+#include <fog_pars_vertex>
+void main(){ vUv = uv; vCol = aCol; vSeed = aSeed; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`,
+        fragmentShader: `
+uniform sampler2D uMap; uniform float uTime; varying vec2 vUv; varying vec3 vCol; varying float vSeed;
+#include <fog_pars_fragment>
+void main(){
+  vec3 t = texture2D(uMap, vUv).rgb; float gl = max(t.r, max(t.g, t.b));
+  float lx = fract(vUv.x * ${NW}.0), edge = min(min(lx, 1.0 - lx) * 8.0, min(vUv.y, 1.0 - vUv.y) * 30.0);
+  float fl = 0.9 + 0.1 * sin(uTime * 37.0 + vSeed * 20.0) * step(0.8, fract(vSeed * 7.31));     // one tired tube flickers
+  vec3 board = vec3(0.012, 0.01, 0.016) + vCol * 0.05;                                            // dark lacquered panel, a glow of its own tubes
+  vec3 col = mix(board, vCol * (1.4 + 1.6 * gl), smoothstep(0.15, 0.75, gl)) * fl;
+  col *= 0.55 + 0.45 * smoothstep(0.0, 1.0, edge);
+  gl_FragColor = vec4(col, 1.0);
+#include <fog_fragment>
+#include <colorspace_fragment>
+}`,
+      });
+      mat.uniforms.uMap.value = tex;
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      mesh.name = 's4r4bBlades'; mesh.userData.reelKeep = true; mesh.userData.lodSkip = true;   // one ~100-tri draw, exempt from LOD mesh.frustumCulled = false; mesh.visible = false;
+      scene.add(mesh);
+      // street centre-line probes: [x, z, axis] with axis 'z' = cast along +-z (walls of an x-running street)
+      const PROBES = [[38, 112, 'z'], [55, 112, 'z'], [72, 112, 'z'], [95, 112, 'z'], [-25, 78, 'x'], [-25, 98, 'x'], [-25, 120, 'x']];
+      const COLS = [[1.0, 0.07, 0.12], [1.0, 0.1, 0.16], [0.1, 0.75, 1.0], [1.0, 0.05, 0.1]];
+      const rc = new THREE.Raycaster(); rc.far = 16;
+      const _o = new THREE.Vector3(), _d = new THREE.Vector3();
+      let placedGen = -1, tries = 0, nextTry = 0;
+      function place() {
+        const targets = [];
+        scene.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o.visible && /^lodBuildingChunk$|^building/i.test(o.name || '')) targets.push(o); });
+        if (!targets.length) return false;
+        for (const o of targets) { if (o.isInstancedMesh && o.computeBoundingSphere) o.computeBoundingSphere(); }   // chunk bounds can be stale: the raycast would early-out
+        const P = [], U = [], C = [], S = [], I = [];
+        let n = 0;
+        PROBES.forEach((pr, k) => {
+          for (const sg of [-1, 1]) {
+            _o.set(pr[0], 5.2, pr[1]); _d.set(pr[2] === 'x' ? sg : 0, 0, pr[2] === 'z' ? sg : 0);
+            rc.set(_o, _d);
+            const h = rc.intersectObjects(targets, false)[0];
+            if (!h || h.distance < 2.5) continue;
+            const wx = h.point.x - _d.x * 0.62, wz = h.point.z - _d.z * 0.62;   // blade centre, 0.62 m off the wall
+            const hw = 0.42, y0 = 3.0 + (k % 3) * 0.6, y1 = y0 + 3.9;
+            const ax = _d.x, az = _d.z;                                          // the blade spans along the wall normal
+            const wi = (k * 2 + (sg > 0 ? 1 : 0)) % NW, u0 = wi / NW + 0.002, u1 = (wi + 1) / NW - 0.002;
+            const col = COLS[(k + (sg > 0 ? 1 : 0)) % COLS.length], seed = k * 0.173 + (sg > 0 ? 0.5 : 0);
+            for (const side of [1, -1]) {                                        // two single-sided faces, each reading left-to-right
+              const a = [wx - ax * hw * side, wz - az * hw * side], b = [wx + ax * hw * side, wz + az * hw * side];
+              const off = 0.03 * side, nx = -az * off, nz = ax * off;
+              const v = [[a[0] + nx, y0, a[1] + nz, u0, 0], [b[0] + nx, y0, b[1] + nz, u1, 0], [b[0] + nx, y1, b[1] + nz, u1, 1], [a[0] + nx, y1, a[1] + nz, u0, 1]];
+              for (const q of v) { P.push(q[0], q[1], q[2]); U.push(q[3], q[4]); C.push(col[0], col[1], col[2]); S.push(seed); }
+              I.push(n, n + 1, n + 2, n, n + 2, n + 3);                           // same winding: with a / b swapped the quad faces the other way, text still left-to-right
+              n += 4;
+            }
+          }
+        });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+        geo.setAttribute('aCol', new THREE.Float32BufferAttribute(C, 3)); geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(S, 1));
+        geo.setIndex(I); geo.computeBoundingSphere();
+        mesh.geometry.dispose(); mesh.geometry = geo; mesh.visible = n > 0;
+
+        window.__cityBladesB = { count: n / 8 };
+        return true;
+      }
+      (window.__cityscapeUpdates = window.__cityscapeUpdates || []).push((t) => {
+        mat.uniforms.uTime.value = t || 0;
+        const gen = window.__citySeed && window.__citySeed.generation;
+        const now = performance.now();
+        if (placedGen !== gen && tries < 60 && now > nextTry) { tries++; nextTry = now + 1000; if (tries > 2 && place()) { placedGen = gen; tries = 0; } }   // try once a second after ~3 s (the building chunks are built lazily)
+      });
+    })();
+    // ========== END S4R4/B-close2 STREET BLADE SIGNS MODULE ==========
     // ========== BEGIN MAGENTA-DISTRICT MODULE ==========
     // A self-contained "pocket" scene (second owner reference reel): a red-lit high-rise terrace
     // ledge with a figure in a satin gown, looking out over a magenta / purple neon megacity (LED
@@ -27629,7 +27732,7 @@ void main() {
       api.cams = {
         floorRise:    { from: { pos: O([-2.5, FY + 0.2, 1.7]), look: O([-7.6, FY - 0.55, -1.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5, drift: { pos: [0.01, 0.006, -0.05], look: [-0.7, 0.12, 0] } },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
         overShoulder: { from: { pos: O([-1.45, FY + 1.6, -3.0]), look: O([-112, FY - 12, -170]), fov: 60 }, pos: O([-1.45, FY + 1.66, -3.6]), look: O([-204, FY - 85, -264]), fov: 62,   /* S4R4/B-close2: turned ~6 deg off the red wall (it filled 35% of the 16:9 frame; reel 2 full-06: figure at the left edge, hero tower centre) */ dur: 7, drift: { pos: [0.02, 0.004, -0.02], look: [-2.9, -1.0, 2.7] } },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
-        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.5, FY + 1.62, -2.6]), look: O([-19.5, FY + 4.0, -57]), fov: 70,   /* S4R3/B-close: end pan stops earlier, the red wall was a third of the frame (reel 2 full-03/04: a narrow strip at the left) */ dur: 8, drift: { pos: [0.0, 0.004, -0.045], look: [-0.8, 0.1, 0] } },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
+        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-0.8, FY + 1.62, -2.6]), look: O([-17.5, FY + 4.0, -57]), fov: 70,   /* S4R4/B-close2: 0.7 m further from the wall (it was 40% of the 16:9 frame; full-03: a narrow strip) */   /* S4R3/B-close: end pan stops earlier, the red wall was a third of the frame (reel 2 full-03/04: a narrow strip at the left) */ dur: 8, drift: { pos: [0.0, 0.004, -0.045], look: [-0.8, 0.1, 0] } },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
@@ -29579,7 +29682,7 @@ void main(){
         // the hologram into a white blob at close range: the halos are hidden and the fog glow scaled; the line-drawn bell stays
         const jg = scene.getObjectByName('reelJellyGlow'); if (jg) { if (dimState.jelly < 0.99) jg.layers.set(7); else jg.layers.set(0); }
         const bl = window.__cityBloom, fg = bl && bl.mist && bl.mist.mat && bl.mist.mat.uniforms.uFg;
-        if (fg) { if (jfog0 == null) jfog0 = fg.value.w; fg.value.w = jfog0 * dimState.jelly; }
+        if (fg) { if (jfog0 == null) jfog0 = fg.value.w; fg.value.w = jfog0 * (dimState.jelly < 0.99 ? Math.min(1, dimState.jelly * 2.2) : 1); }   // S4R4/B-close2: x2.2 in the close jellyfish shots: with the bell now deep blue its glow in the mist is the reel's blue light pool (full-05), not a white blob
         { const mi = bl && bl.mist, gk = mi && mi.mat && mi.mat.uniforms.uGlowK;   // S4R3/B-close: dim.mist scales the mist density + in-scatter gain (runtime knobs only)
           if (mi) { if (dens0 == null) dens0 = mi.densK; mi.densK = dens0 * dimState.mist; }
           if (gk) { if (gk0 == null) gk0 = gk.value; gk.value = gk0 * (0.5 + 0.5 * dimState.mist); } }
