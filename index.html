@@ -10472,7 +10472,7 @@ void main() {
             // backlit menu board + price strip, an LED kick strip along both long sides and a small vending panel
             // on one end, so every side carries a few small lights (reel full-09: small lit boxes, not blank slabs)
             { const [mx, mz] = U(-w * 0.12, -fs * (dd / 2 + 0.012));
-              lbox(B.neon, mx, y + 0.98, mz, alongX ? w * 0.46 : 0.02, 0.4, alongX ? 0.02 : w * 0.46, 0, _c.set(0xffb070).multiplyScalar(0.2).getHex(), 0, n + 3);
+              lbox(B.neon, mx, y + 0.98, mz, alongX ? w * 0.46 : 0.02, 0.4, alongX ? 0.02 : w * 0.46, 0, _c.set(0xffc890).multiplyScalar(0.36).getHex(), 0, n + 3);   // S4R4/B-close2: menu board reads as lit (was 0.2 = black box)
               const [px2, pz2] = U(w * 0.3, -fs * (dd / 2 + 0.012));
               lbox(B.neon, px2, y + 1.06, pz2, alongX ? w * 0.18 : 0.02, 0.1, alongX ? 0.02 : w * 0.18, 0, _c.set(red ? COL.red : c).multiplyScalar(0.5).getHex(), 0, n + 5);
               for (const v of [-1, 1]) { const [kx, kz] = U(0, v * (dd / 2 + 0.01)); lbox(B.neon, kx, y + 0.04, kz, alongX ? w - 0.1 : 0.015, 0.025, alongX ? 0.015 : w - 0.1, 0, _c.set(red ? COL.red : c).multiplyScalar(0.45).getHex(), 0, n + v); }
@@ -12899,8 +12899,8 @@ vec3 ldEnvRefl(vec3 wp, vec3 V, vec3 n, float wet){
   vec3 neon = vec3(1.0, 0.10, 0.16) * 0.8 * smoothstep(0.74, 0.97, s1) + vec3(0.1, 0.75, 1.0) * smoothstep(0.62, 0.96, s2) + vec3(0.16, 0.38, 1.0) * smoothstep(0.64, 0.96, s3);   // S3R1/B: reel sign colours
   vec3 R = reflect(-V, n);
   vec3 sky = mix(vec3(0.07, 0.11, 0.24), vec3(0.03, 0.05, 0.12), clamp(R.y * 2.2, 0.0, 1.0));
-  float pud = smoothstep(0.70, 0.82, wet);           // standing water: mirror; elsewhere damp + rough
-  return (sky * (0.10 + 0.22 * pud) + neon * brk * (0.06 + 0.85 * pud)) * min(fres, 0.7) * wet;
+  float pud = smoothstep(0.55, 0.8, wet);           // standing water: mirror; elsewhere damp + rough   (S4R4/B-close2: more standing water, was 0.70..0.82: the avenue read as dry matte tarmac, close-13)
+  return (sky * (0.12 + 0.3 * pud) + neon * brk * (0.08 + 1.05 * pud)) * min(fres, 0.75) * wet;
 }
 vec3 ldLamp(vec3 wp, vec3 V, vec3 n, vec3 lp, vec3 lc, vec3 alb, float wet, float win){
   vec3 L = lp - wp; float d2 = dot(L, L); L *= inversesqrt(d2);
@@ -27225,7 +27225,7 @@ void main() {
                 vec3 Rr = reflect(-V, tn); float cityR = smoothstep(0.0, 0.5, -Rr.z) * pow(1.0 - max(dot(tn, V), 0.0), 3.0);
                 { vec2 lq = abs(fract(vL.xz / vec2(0.51, 0.51) + 0.25) - 0.5);   // S4R2/B: a trellis overhead throws a soft lattice of shadow across the tiles (reel 2 full-02/03)
                   sh *= 1.0 - 0.5 * max(smoothstep(0.14, 0.04, lq.x), smoothstep(0.14, 0.04, lq.y)) * smoothstep(0.2, 0.6, mn21(vL.xz * 0.8 + 5.0)); }
-                col = red * (0.72 + 0.28 * th) * key * sh * gr * wear * 0.48;
+                col = red * (0.72 + 0.28 * th) * key * sh * mix(0.35, 1.0, gr) * gr * wear * 0.4;   // S4R4/B-close2: darker joints, less glare (reel 2: a deep pink-red mosaic, close-7 read sharp and over-bright; was 0.48)
                 col += vec3(1.0, 0.06, 0.14) * spec * key * sh * gr * 1.1;
                 { vec2 fp = vL.xz - vec2(-3.2, -4.5);                       // detailer p3: figure contact + cast shadow (key is the wall at -X)
                   float ao = 1.0 - 0.8 * exp(-dot(fp * vec2(1.0, 1.15), fp * vec2(1.0, 1.15)) / 0.16);
@@ -27449,7 +27449,7 @@ void main() {
               vec3 Hv = normalize(vec3(-0.3, 0.6, 0.5) + V);
               float sheen = pow(max(dot(nn, Hv), 0.0), 14.0) * 0.5;
               float occ = 0.35 + 0.65 * smoothstep(-0.55, 0.35, dot(n, normalize(vec3(vB.x, 0.0, vB.z - 0.02))));   // valleys of the folds go dark
-              vec3 base = vec3(0.2, 0.002, 0.012);
+              vec3 base = vec3(0.3, 0.003, 0.018);   // S4R4/B-close2: brighter red satin (reel 2 full-06: the gown is the hottest red in frame; was 0.2)
               col = base * (0.04 + 1.1 * wrap * wrap * wrap) * occ;
               col += vec3(1.0, 0.035, 0.1) * (aniso * (0.25 + 0.75 * dk) * 0.6 + sheen * 0.32 * (0.1 + 0.9 * wrap * wrap)) * occ;
               col += vec3(1.0, 0.3, 0.4) * pow(nh, 300.0) * dk * 0.5;
@@ -27489,7 +27489,7 @@ void main() {
               col += hc * vec3(1.0, 0.6, 0.7) * 0.09 * (0.45 + 0.55 * st);                      // S4R2/B: red floor bounce, the shadow side stays hot pink (was a pale beige shell from the right)
               col *= mix(depth, 0.62, shell);
               col.g *= 0.45; col.b *= 0.6;
-              col *= 0.8; col += vec3(1.0, 0.3, 0.9) * pow(fres, 2.0) * smoothstep(-0.3, 0.5, dot(n, Lc)) * (0.35 + 0.65 * st) * 0.35;   // S4R4/B-close2: strands lit from the city side   // S4R3/B: the hair read as grey-blonde; reel 2 full-06: hot pink-red under the red key
+              col *= 0.95; col += vec3(1.0, 0.3, 0.9) * pow(fres, 2.0) * smoothstep(-0.3, 0.5, dot(n, Lc)) * (0.35 + 0.65 * st) * 0.35;   // S4R4/B-close2: strands lit from the city side   // S4R3/B: the hair read as grey-blonde; reel 2 full-06: hot pink-red under the red key
             }
             { vec3 L2 = normalize(vec3(0.95, 0.2, 0.25)); float k2 = pow(max(dot(n, L2), 0.0), 1.5);   // S4R2/B: the red-lit room behind the camera fills the side that faces it (she was a dark violet mannequin from her right)
               col += (sat ? vec3(0.24, 0.003, 0.016) : vId < 1.5 ? vec3(0.5, 0.03, 0.055) : vec3(0.5, 0.03, 0.07)) * k2 * 0.26; }
