@@ -481,7 +481,7 @@
     window.__cityShotsB = [
       { name: '07 West telephoto on the megatowers', pos: [-300, 120, -60], look: [100, 90, 0], fov: 35, dim: { holo: 0, clock: 0.3 } },
       { name: '08 Sign canyon from the north-east', pos: [90, 150, -200], look: [-40, 60, 60], fov: 45, dim: { holo: 0, clock: 0.3 } },
-      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-100, 38, -20], look: [0, 24, 6], fov: 42, kit: 'round',   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3 } },
+      { name: '09 Rain on the window, screens across the canyon (reel)', pos: [-96, 27, 12], look: [-42, 23, -30], fov: 42, kit: 'round',   /* S4R3/B: re-aimed again: the old axis looked up a fog-bright canyon (a flat cobalt slab in the left third); this one has a truss deck below and small signs on dark blocks (full-10) */   /* S3R4/B: re-aimed off the giant sign wall (full-10: a dark city, small distant signs, lit decks) */ dim: { holo: 0, clock: 0.3 } },
       { name: '11 Warm avenue look-down (reel)', pos: [-140, 120, 114], look: [60, 0, 114], fov: 40, dim: { holo: 0, clock: 0.3 } },
       { name: '12 Rain on the window (reel, 9:16)', pos: [-100, 38, -20], look: [0, 22, 10], fov: 42, kit: 'round',   /* S3R4/B: re-aimed (full-11: bridges and the train line crossing below, small signs) */ portrait: true, dim: { holo: 0, clock: 0.3 } },
       { name: '14 Cabin, jellyfish hologram (reel, 9:16)', pos: [60, 100, -300], look: [-25.9, 100, -158.1], fov: 52, kit: 'cabin', portrait: true, dim: { holo: 0, clock: 0.3, jelly: 0.3 } },   // S3R4/B: towers under and behind the jellyfish; its halo cards off so the line-drawn bell reads (full-05)
@@ -8578,6 +8578,20 @@ void main() {
           if (r() < 0.5) { L(0.5, 0.55, 0.08, 0.96, 4); L(0.5, 0.55, 0.94, 0.96, 4); }
           if (r() < 0.3) { L(0.75, 0.05, 0.9, 0.16, 4); }
         }
+        // S4R3/B: three reviews read the stroke-built pseudo-kanji as MIRRORED text (they are not characters, so they look like
+        // real ones seen from behind). Where the device has a CJK face, the 64 cells are redrawn with real kanji / kana;
+        // the stroke glyphs above stay as the fallback when the font test fails (all-tofu or blank canvases compare equal).
+        try {
+          const FONT = '"Hiragino Sans", "Noto Sans CJK JP", "Yu Gothic", "WenQuanYi Zen Hei", sans-serif';
+          const tc = document.createElement('canvas'); tc.width = 96; tc.height = 48; const tg = tc.getContext('2d', { willReadFrequently: true });
+          const sig = (ch) => { tg.fillStyle = '#000'; tg.fillRect(0, 0, 96, 48); tg.fillStyle = '#fff'; tg.font = '700 40px ' + FONT; tg.textBaseline = 'middle'; tg.textAlign = 'center'; tg.fillText(ch, 24, 26); const d = tg.getImageData(0, 0, 48, 48).data; let a = 0, h = 0; for (let i = 0; i < d.length; i += 4) { a += d[i]; h = (h * 31 + d[i]) >>> 0; } return [a, h]; };
+          const s1 = sig('電'), s2 = sig('夜'), s3 = sig('ラ');
+          if (s1[0] > 20000 && s2[0] > 20000 && s1[1] !== s2[1] && s2[1] !== s3[1]) {
+            const CH = '夜市食堂新月商店電気部品青果乾物茶薬酒雑貨文具氷飲料麺定食薬局書店時計屋台喫茶酒場劇場銀行旅館写真眼鏡花屋魚肉米塩'.slice(0, 64);
+            g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 46px ' + FONT;
+            for (let k = 0; k < 64; k++) g.fillText(CH[k % CH.length], (k % 8) * 64 + 32, Math.floor(k / 8) * 64 + 34);
+          }
+        } catch (e) { /* keep the stroke glyphs */ }
         const t = new THREE.CanvasTexture(cv);
         t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
         t.anisotropy = 4;
@@ -8587,7 +8601,7 @@ void main() {
       const signMat = new THREE.ShaderMaterial({
         uniforms: fogU({ uMap: { value: glyphTex } }), fog: true, side: THREE.DoubleSide,
         vertexShader: `
-attribute vec4 aSg; varying vec3 vCol; varying vec2 vUv; varying vec4 vSg;
+attribute vec4 aSg; varying vec3 vCol; varying vec2 vUv; varying vec4 vSg; varying float vSgH;
 #include <fog_pars_vertex>
 void main() {
   vCol = vec3(1.0);
@@ -8596,7 +8610,7 @@ void main() {
 #endif
   vUv = uv; vSg = aSg;
   // r2/B: glyphs always read left-to-right, whichever side (or mirrored instance) is in view
-  mat3 sgM = mat3(modelMatrix * instanceMatrix);
+  mat3 sgM = mat3(modelMatrix * instanceMatrix); vSgH = length(sgM[1]);
   vec3 sgW = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
   if (dot(cross(sgM[0], sgM[1]), cameraPosition - sgW) < 0.0) vUv.x = 1.0 - vUv.x;
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
@@ -8604,7 +8618,7 @@ void main() {
 #include <fog_vertex>
 }`,
         fragmentShader: `
-uniform sampler2D uMap; uniform float uTime; varying vec3 vCol; varying vec2 vUv; varying vec4 vSg;
+uniform sampler2D uMap; uniform float uTime; varying vec3 vCol; varying vec2 vUv; varying vec4 vSg; varying float vSgH;
 #include <fog_pars_fragment>
 ${GLSL_FOGF}
 void main() {
@@ -8625,6 +8639,23 @@ void main() {
     col = inr * glass + vec3(0.012, 0.012, 0.016) * (1.0 - glass);
     float tr = step(0.85, q.y) * step(q.y, 0.96);
     col += vCol * tr * (0.25 + 0.75 * step(0.4, fract(sin(floor(bx * 2.0 + sd) * 3.7) * 91.3)));
+    if (vSgH > 4.5) {
+      // S4R3/B: a multi-storey portal (the monolith lobby, 9 x 8.2 m) drew as one flat cream pane, the brightest, flattest
+      // thing at street level. It is now dark glass over a deep lobby: a dim amber back wall that falls off away from a row
+      // of ceiling downlights, a lit reception band, storey transoms and fine mullions; emissive capped well under the signs.
+      float my = vUv.y * vSgH;                                   // metres up the portal
+      float fx = fract(bx * 3.0), fy = fract(my / 2.7);
+      float mull = step(0.035, fx) * step(fx, 0.965) * step(0.03, fy) * step(fy, 0.97) * step(0.03, q.x) * step(q.x, 0.97);
+      float top = smoothstep(0.55, 1.0, vUv.y);
+      float spots = 0.0;
+      for (int i = 0; i < 3; i++) { vec2 sp = vec2(fract(bx * 2.0) - 0.5, (my - (vSgH - 0.9 - float(i) * 2.7)) * 0.9); spots += exp(-dot(sp, sp) * 90.0); }
+      float desk = exp(-pow((my - 1.05) * 2.6, 2.0)) * smoothstep(0.16, 0.3, abs(q.x - 0.5) + 0.25 * door) * (1.0 - door);
+      float wall = 0.035 + 0.10 * top * (0.6 + 0.4 * h1) + 0.05 * exp(-my * 0.6);
+      vec3 lob = vec3(1.0, 0.72, 0.42) * (wall + 0.30 * desk) + vec3(1.0, 0.86, 0.66) * spots * 0.5 * step(0.35, fract(sin(floor(bx * 2.0) * 9.7 + sd) * 43.7));
+      lob *= 0.55 + 0.45 * step(0.3, fract(sin(floor(bx * 3.0 + sd) * 7.1 + floor(my / 2.7) * 3.3) * 51.7));   // some bays dark
+      lob *= 0.5 * (0.35 + 0.65 * smoothstep(0.0, 0.55, fract(sin(floor(bx * 3.0 + sd) * 3.3) * 17.7) + 0.5 * exp(-my * 0.5)));   // S4R3/B: half as bright again, panes uneven (still the flattest wall at street level in review 2)
+      col = lob * mull + vec3(0.008, 0.009, 0.012) * (1.0 - mull);
+    }
   } else {
   float along = vSg.z > 0.5 ? 1.0 - vUv.y : vUv.x;
     float across = vSg.z > 0.5 ? vUv.x : vUv.y;
@@ -11519,7 +11550,7 @@ void main(){
       // Per instance: aA = (pose 0 stand / 1 walk / 2 sit, phase, speed, variant bits), aPath = (half width, half length of the
       // strolling circuit, warm light gain, -), aC1 = top colour, aC2 = bottom colour, aC3 = (hair rgb, skin tone).
       // uRows = (stall row offset, stall row half length, light height, gain): warm light comes from the two stall rows.
-      const uRows = { value: new THREE.Vector4(3.2, 1.2, 1.05, 1.0) }, uRowC = { value: new THREE.Vector2(0, 0) };   // S3R4/B: only the two open stalls light the crowd
+      const uRows = { value: new THREE.Vector4(3.2, 2.3, 1.05, 1.75) }, uRowC = { value: new THREE.Vector2(0, 0) };   // S3R4/B: only the two open stalls light the crowd
       // uFill = an omni fill colour for figures away from the stalls (street groups stand in the avenue's sodium light)
       const makePeopleMat = (uRows, uFill, uRowC) => new THREE.ShaderMaterial({
         uniforms: { uT, uFogD, uFogC, uRows, uFill, uRowC: uRowC || { value: new THREE.Vector2(0, 0) } },
@@ -11705,15 +11736,15 @@ void main(){
                           (tmNoise(vW.xz * 6.1 + 31.0) - 0.5) * rough * 2.0 + (tmNoise(vW.xz * 27.0 + 9.0) - 0.5) * rough + ring * rf.y * 0.07 * puddle));
   vec3 R = reflect(-V, N);
   vec3 Hh = normalize(vec3(R.z, 0.0, -R.x) + 1e-5);
-  float kH = mix(60.0, 420.0, puddle), kV = mix(2.2, 5.0, puddle);
+  float kH = mix(46.0, 300.0, puddle), kV = mix(1.1, 2.4, puddle);   // S4R3/B: longer, wider smears (full-08: the sign box lies across the deck)
   vec3 c = vec3(0.0);
   for (int i = 0; i < ${NL}; i++) {
     vec4 L = uL[i]; if (L.w <= 0.0) continue;
     vec3 d = L.xyz - vW; float d2 = dot(d, d); vec3 l = d * inversesqrt(d2);
-    float pool = L.w * 0.07 / (1.0 + d2 * 0.55) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
+    float pool = L.w * 0.03 / (1.0 + d2 * 0.85) * (0.35 + 0.65 * max(l.y, 0.0));   // S4R1/B: calmer (was 0.10): the floor stays dark wet concrete
     float dh = dot(l, Hh), dv = l.y - R.y;
     float sp = exp(-dh * dh * kH - dv * dv * kV) * step(0.0, dot(l.xz, R.xz));
-    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.08 + 0.5 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.02));
+    c += uLC[i] * (pool * (0.5 + 0.5 * n1) * (1.0 - 0.4 * puddle) * (0.55 + 0.9 * n9) + sp * L.w * (0.24 + 1.25 * puddle) * (0.6 + 0.8 * n9) / (1.0 + d2 * 0.012));   // S4R3/B: glossy wet deck (was 0.08 + 0.5: read as matte)
   }
   float fr = pow(1.0 - max(V.y, 0.0), 5.0);
   // S4R1/B: the puddles carry the cyan city as well as the warm stalls: a sky mirror in the standing water (long, streaked
@@ -12182,6 +12213,7 @@ void main(){
             add(S, G.box, gs * (XF - 0.2), 0.8, pv, 0.07, 1.6, 0.07, 0x0e0f13);                            // and down to the deck
           }
           add(S, G.box, gs * (XF - 0.2), GY + 0.56, gvc, 0.035, 0.03, gl, 0x2a2e38);                       // handrail
+          for (let k = 0, nk = Math.floor(gl / 0.55); k < nk; k++) { if ((k * 7 + 3) % 10 < 3) continue; add(E, G.box, gs * (XF - 0.25), GY - 0.03, gv0 + 0.3 + k * 0.55, 0.02, 0.025, 0.16, 0x3a78ff, { g: 0.9 }); }   // S4R3/B: blue LED dashes under the gallery edge (full-08)
           for (let k = 0; k < 5; k++) { const pv = gv0 + ((k + 0.5) * gl) / 5; add(S, G.plane, gs * (XF - 0.2), GY + 0.31, pv, gl / 5 - 0.1, 0.46, 1, 0x30405a, { ry: Math.PI / 2, kind: 3 }); }
           // shopfront on the gallery: lit windows / doorways, small warm pane rows
           for (let k = 0; k < 5; k++) {
@@ -12196,12 +12228,12 @@ void main(){
             add(S, G.box, gs * (XB - 0.2), GY + 0.3, pv + SW / 2, 0.4, 0.6, 0.5, 0x15161c);                // AC / cabinets against the wall
           }
           // white sign boxes on the gallery roof fascia: two long boards, each with two glyph panels
-          for (const [c0, n] of [[3.9, 2]]) {                                                      // S3R4/B: ONE cream board (was two), over the hero stall
+          for (const [c0, n] of [[2.0, 3]]) {                                                      // S4R3/B: a WIDE white band again (full-08), three panels                                                      // S3R4/B: ONE cream board (was two), over the hero stall
             add(E, G.box, gs * (XF - 0.24), GY + 1.0, c0 - 2.6, 0.03, 0.16, 0.5, 0xffa040, { g: 0.9 });               // the reel's small amber light box at the rail
             const bw = 1.9, bh = 0.46, sy = GY + 1.66 + bh / 2 + 0.06;
             add(S, G.box, gs * (XF - 0.26), sy, c0 + (bw * (n - 1)) / 2 - bw / 2 + bw / 2, 0.12, bh + 0.06, bw * n + 0.08, FRAME);
-            for (let k = 0; k < n; k++) add(E, G.plane, gs * (XF - 0.325), sy, c0 + k * bw, bw - 0.03, bh, 1, SIGN_W, { ry: -gs * Math.PI / 2, kind: 1, seed: 80 + k + c0, uvr: signUV((signRow++) % SIGN_ROWS, false), g: 1.0 });
-            lights.push([gs * (XF - 0.5), sy, c0 + bw / 2, 0.55, 0xffc880]);
+            for (let k = 0; k < n; k++) add(E, G.plane, gs * (XF - 0.325), sy, c0 + k * bw, bw - 0.03, bh, 1, SIGN_W, { ry: -gs * Math.PI / 2, kind: 1, seed: 80 + k + c0, uvr: signUV((signRow++) % SIGN_ROWS, false), g: 0.6 });
+            lights.push([gs * (XF - 0.5), sy, c0 + bw, 0.6, 0xffe2c0]);
             halo(gs * (XF - 0.4), sy, c0 + bw / 2, 0xffc078, 0.04, 3.2);
           }
           // stair up to the gallery at the far end + a few figures along the rail
@@ -12282,7 +12314,7 @@ void main(){
           const ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca, ry = -a + Math.PI / 2;
           // S4R1/B: moulded monobloc chair (full-08: pale blue plastic, rounded, slatted back, dim and soft). Round dished seat,
           // splayed tapered legs (the front pair runs up into the arm loops), a concave back of slats leaning away, curved top rail.
-          const gg = gn || 0.8;
+          const gg = (gn || 0.8) * 1.7;   // S4R3/B: pale plastic that catches the blue of the city (full-08; the chairs read as flat dark cut-outs)
           const at = (f, l, y, w, h, d, o, geo) => add(S, geo || G.box, cx + ca * f + tx * l, y, cz + sa * f + tz * l, w, h, d, col, Object.assign({ ry: -a, g: gg }, o || {}));
           at(0.005, 0, 0.243, 0.29, 0.02, 0.29, null, G.cyl16);                              // seat pan
           for (const l of [-1, 1]) {
@@ -12705,7 +12737,7 @@ void main(){
         api.site = { plaza: p.name, y: Y, center: W(0, 0, 0), rot: st.rot, halfU: HU, halfV: HV, free: +st.free.toFixed(2), trestle: st.trestle, yaw: root.rotation.y };
         api.shots = {
           aisle: { p: W(0.5, 0.84, 9.9), t: W(-0.1, 0.92, 0), fov: 55, focus: 9, aperture: 0.45 },
-          reel: { p: W(RC[0], 0.85, RC[1]), t: W(GAL * 3.0, 1.8, 5.0), fov: 48, portrait: true, focus: 9, aperture: 0.4 },          // full-08: under the canopy, across the terrace to the two-storey row
+          reel: { p: W(RC[0] * 1.22, 0.85, 9.1), t: W(GAL * 3.0, 2.3, 5.7), fov: 50,   /* S4R3/B: aimed higher and a little wider: both storeys in frame (full-08) */ portrait: true, focus: 9, aperture: 0.4 },          // full-08: under the canopy, across the terrace to the two-storey row
           stall: { p: W(-GAL * 0.9, 0.82, 5.6), t: W(GAL * 3.6, 0.95, 5.2), fov: 60, focus: 4.2, aperture: 0.5 },
           crowd: { p: W(0.2, 0.86, 4.6), t: W(-0.3, 0.8, -2), fov: 42, focus: 6, aperture: 0.5 },
           high: { p: W(-6.4, 4.4, -12.5), t: W(0.8, 0.9, 1.5), fov: 55 },
@@ -12876,9 +12908,9 @@ void main(){
   float near = 1.0 - smoothstep(60.0, 160.0, dist);
   float g1 = ldN(vW.xz * 2.3), g2 = ldN(vW.xz * 13.0), big = ldF(vW.xz * 0.21);
   vec3 alb = vec3(0.026, 0.027, 0.036) * (0.72 + 0.56 * g1) * (0.85 + 0.3 * g2 * near);   // S3R1/B: blacker tarmac
-  float wet = smoothstep(0.53, 0.60, big + (g1 - 0.5) * 0.08) * 0.85 + 0.12;
+  float wet = min(smoothstep(0.44, 0.58, big + (g1 - 0.5) * 0.08) * 0.8 + 0.3, 1.0);   // S4R3/B: wetter (was 0.53..0.60, +0.12): the street read as dry matte asphalt
   float alpha = 1.0;
-  float paint = 0.0; vec3 paintCol = vec3(0.42, 0.42, 0.40);
+  float paint = 0.0; vec3 paintCol = vec3(0.24, 0.24, 0.235);   // S4R3/B: worn paint (was 0.42: a hard bright lane line at low angles)
   float ends = min(vUV.y, L - vUV.y);
   float tmic = 1.0 - smoothstep(9.0, 30.0, dist), tcrack = 0.0;
   tmic *= 1.0 - smoothstep(0.25, 0.8, max(fwidth(vW.x), fwidth(vW.z)) * 31.0);   // S3R1/B gap 11: grain cells under a pixel at grazing angles = blocky rows
@@ -17079,17 +17111,17 @@ void main(){
     c = vec3(aL.x + aR.x, y, aL.z + aR.y);
     vec3 toL = aL.xyz - c; float d2 = dot(toL, toL);
     float lit = aL.w * aL.w / (aL.w * aL.w + d2 * 2.5);
-    vCol = aLC * lit * far * 0.9;
+    vCol = aLC * lit * far * 1.5;   // S4R3/B: was 0.9 (no rain read at street / deck level)
     vec3 V = normalize(cameraPosition - c);
     vec3 sd = normalize(cross(vec3(0.0, 1.0, 0.0), V) + 1e-5);
     float w = max(0.012, length(cameraPosition - c) * uPx * 0.9);
     vCol *= min(1.0, 0.012 / w * 2.0);
-    vec3 wp = c + sd * (uv.x - 0.5) * w + vec3(0.0, (uv.y - 0.5) * 0.55, 0.0);
+    vec3 wp = c + sd * (uv.x - 0.5) * w + vec3(0.0, (uv.y - 0.5) * 0.8, 0.0);
     mvPosition = viewMatrix * vec4(wp, 1.0);
   } else {                                        // ground splash ring
     c = vec3(aL.x + aR.x, 0.03, aL.z + aR.y);
     vec3 toL = aL.xyz - c; float d2 = dot(toL, toL);
-    vCol = aLC * aL.w * aL.w / (aL.w * aL.w + d2 * 2.0) * far * (1.0 - ph) * 0.7;
+    vCol = aLC * aL.w * aL.w / (aL.w * aL.w + d2 * 2.0) * far * (1.0 - ph) * 1.1;
     float r = 0.04 + ph * 0.22;
     vec3 wp = c + vec3((uv.x - 0.5) * 2.0 * r, 0.0, (uv.y - 0.5) * 2.0 * r);
     vUv = uv;
@@ -25846,8 +25878,8 @@ void main(){
         built = [];
         if (shot.pos[1] < 1.3) shot.pos[1] = 1.42;                                   // over the parked car's roof (it was an out-of-focus black blob across the lower third)
         let sd = 4107; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; }, rr = (a, b) => a + rnd() * (b - a);
-        mat = mat || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.1, 0.19, 0.36) });
-        matDeck = matDeck || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.14, 0.29, 0.56) });   // the open deck sits in the fog glow: a stronger cool fill
+        mat = mat || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.045, 0.085, 0.16) });   // S4R3/B: was (0.1, 0.19, 0.36): the street walk-ons read as pale ghosts
+        matDeck = matDeck || kit.makePeopleMat({ value: new THREE.Vector4(3, 6, 1, 0) }, { value: new THREE.Vector3(0.09, 0.18, 0.34) });   // the open deck sits in the fog glow: a stronger cool fill (S4R3/B: was 0.14, 0.29, 0.56)
         const _m4 = new THREE.Matrix4();
         // a batch of walk-ons laid out in a shot's own frame: f = metres ahead of the lens, l = metres to its right
         const batch = (sh, Y, name, fill, ok, mt) => {
@@ -25856,6 +25888,7 @@ void main(){
           const put = (f, l, o) => { const u = px + dx * f + rx * l, v = pz + dz * f + rz * l; if (ok && !ok(u, v)) return null; const q = Object.assign(kit.outfitOf(rnd), { u, y: Y, v, ph: rnd(), gain: 1.0 }, o); ppl.push(q); return q; };
           fill(put, ry0);
           if (!ppl.length) return;
+          if (!mt) for (const q of ppl) for (const k of ['top', 'bot']) if (Array.isArray(q[k])) q[k] = q[k].map((v) => v * 0.5);   // S4R3/B: dark street clothes (reel full-09 has no pale figures)
           const mesh = kit.peopleMesh(ppl, mt || mat, false); mesh.name = name; mesh.userData.reelKeep = true; mesh.renderOrder = 88;
           const c = mesh.geometry.boundingSphere.center.clone();
           for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, _m4); _m4.elements[12] -= c.x; _m4.elements[13] -= c.y; _m4.elements[14] -= c.z; mesh.setMatrixAt(i, _m4); }
@@ -26258,6 +26291,7 @@ void main() {
             if ((dx * f.n[0] + dz * f.n[1]) / l < 0.3) return false;
             for (const o of OCC) {
               if (o === f.b || o.top < y + 2 || (Math.abs(o.x - f.b.x) < 0.5 && Math.abs(o.z - f.b.z) < 0.5)) continue;
+              if (c[3] && Math.abs(o.x - c[0]) < o.w / 2 + 3 && Math.abs(o.z - c[2]) < o.d / 2 + 3) continue;   // S4R3/B: close cameras stand ON a podium / deck box
               let t0 = 0, t1 = 1;
               for (const [p, d, c0, hf] of [[ox, dx, o.x, o.w / 2], [oz, dz, o.z, o.d / 2]]) {
                 if (Math.abs(d) < 1e-6) { if (Math.abs(p - c0) > hf) { t0 = 2; break; } continue; }
@@ -26391,6 +26425,85 @@ void main() {
           for (const e of cnd) { if (nC >= 10) break; take(e); }
           api.stats.crimsonAccents = nC; api.stats.crimsonCand = cnd.length;
         }
+        // ── S4R3/B CLOSE ACCENTS ── reel full-09: from the terrace and the street the city behind carries crimson katakana
+        // at two depths (a tall vertical column and a horizontal word). The hero signs above are chosen for the wide cameras
+        // and sit at 55-140 m; these are chosen by line of sight and view cone from the close cameras (terrace market, deck,
+        // street), low enough to sit inside their frames. Same instanced batches: 0 new draw calls.
+        if (api._sees) {
+          const TMs = (window.__cityTerraceMarket && window.__cityTerraceMarket.shots) || {}, CC = [];
+          for (const k of ['crowd', 'reel', 'aisle']) if (TMs[k]) CC.push([TMs[k].p, TMs[k].t, 0.13, 0.78]);   // [pos, look, tan(elevation), min cos of the half cone]
+          CC.push([[-174.2, 1, -22.7], [30.8, 66, -23], 0.3, 0.9, 0.1], [[-52, 15.5, 10], [-90, 22, -60], 0.2, 0.86, 0.15], [[20, 0.5, 112], [70, 3.5, 113.5], 0.22, 0.9, 0.1], [[-96, 27, 12], [-42, 23, -30], 0.06, 0.9]);   // 5th: min cos between the face normal and the camera (0.1 = flank walls along a street, seen obliquely)
+          const RBo = window.__cityReelB, all = [];
+          const mk = (b, top) => { for (let k = 0; k < 4; k++) { const n = NRM[k], fw = n[0] ? b.d : b.w, off = n[0] ? b.w / 2 : b.d / 2; if (fw >= 7) all.push({ b: { x: b.x, z: b.z, top, h: b.h || top }, n, fw, fx: b.x + n[0] * off, fz: b.z + n[1] * off, clr: 45, vis: 1 }); } };
+          for (const b of B) if (b.h >= 34 && !(mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) mk(b, b.top);
+          for (const t of ((RBo && RBo.towersList) || [])) if (!t.cyl && t.top - t.y > 40) mk({ x: t.x, z: t.z, w: t.w, d: t.d, h: t.top - t.y }, t.top);
+          let nA = 0; const mine2 = [];
+          CC.forEach((cc, ci) => {
+            const c = cc[0], vx = cc[1][0] - c[0], vz = cc[1][2] - c[2], vl = Math.hypot(vx, vz) || 1, cnd = []; const dbg = [0,0,0,0]; (api.stats.ccDbg = api.stats.ccDbg || []).push(dbg);
+            for (const f of all) {
+              const dx = f.fx - c[0], dz = f.fz - c[2], l = Math.hypot(dx, dz);
+              if (l < 28 || l > 230 || (dx * vx + dz * vz) / (l * vl) < cc[3]) continue;
+              dbg[0]++;
+              if (-(dx * f.n[0] + dz * f.n[1]) / l < (cc[4] || 0.35)) continue;                       // the face must look back at the camera
+              dbg[1]++;
+              let y = Math.max(14, c[1] + l * cc[2] * (0.75 + 0.6 * hs(f.fx * 0.71, f.fz * 0.29))), ok = false;
+              for (const yTop = Math.min(f.b.top - 8, c[1] + l * 0.6); y <= yTop; y += 5) if (api._sees(f, y, [c[0], c[1], c[2], 1])) { ok = true; break; }   // the lowest height with a clear line to the camera
+              if (!ok) continue;
+              dbg[3]++;
+              if (!used.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 12) || !mine2.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 18)) continue;
+              cnd.push({ f, y, l });
+            }
+            cnd.sort((a, b2) => a.l - b2.l);
+            // BLADE signs: along a street the faces that look back at the camera are hidden behind their neighbours; what the
+            // camera sees are the flanking walls, so hang the sign off a flank's near corner, perpendicular to the wall
+            if (cnd.length < 2) {
+              const ux = vx / vl, uz = vz / vl, k0 = Math.abs(ux) > Math.abs(uz) ? (ux > 0 ? 1 : 0) : (uz > 0 ? 3 : 2), n = NRM[k0];   // axis normal facing the camera
+              const bl = [];
+              for (const b of B) {
+                if (b.h < 34 || (mono && Math.hypot(b.x - mono.x, b.z - mono.z) < 40)) continue;
+                const nx = b.x + n[0] * b.w / 2, nz = b.z + n[1] * b.d / 2;                       // centre of the face toward the camera
+                const al = (nx - c[0]) * ux + (nz - c[2]) * uz, lat = (nx - c[0]) * uz - (nz - c[2]) * ux;
+                const hw = n[0] ? b.d / 2 : b.w / 2, gap = Math.abs(lat) - hw;
+                if (al < 35 || al > 210 || gap < 2.5 || gap > 26) continue;
+                const gs = Math.min(Math.max(2.0, al * 0.034), 5.2, gap * 0.8), sg = lat > 0 ? -1 : 1;     // toward the view axis
+                // corner of the face nearest the axis, pushed out by 0.7 glyph
+                const tx = n[0] ? 0 : (c[0] + ux * al > nx ? 1 : -1), tz = n[0] ? (c[2] + uz * al > nz ? 1 : -1) : 0;
+                const f = { b: { x: b.x, z: b.z, top: b.top, h: b.h }, n, fw: gs * 1.6, fx: nx + tx * (hw + gs * 0.75) - n[0] * 0.5, fz: nz + tz * (hw + gs * 0.75) - n[1] * 0.5, clr: 45, vis: 1, blade: true };
+                let y = Math.max(14, c[1] + al * cc[2] * (0.8 + 0.5 * hs(b.x * 0.31, b.z * 0.77))), ok = false;
+                for (const yTop = Math.min(b.top - 8, c[1] + al * 0.6); y <= yTop; y += 5) if (api._sees(f, y, [c[0], c[1], c[2], 1])) { ok = true; break; }
+                if (ok && mine2.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 18)) bl.push({ f, y, l: al });
+              }
+              bl.sort((a, b2) => a.l - b2.l);
+              if (bl[0]) { cnd.length = 0; cnd.push(bl[0]); const fr = bl.find((e) => e.l > bl[0].l * 1.5); if (fr) cnd.push(fr); for (const e of bl) if (!cnd.includes(e)) cnd.push(e); }
+              dbg[2] = bl.length;
+            }
+            // two depths: the nearest open face and one at least 1.6x farther
+            const picks = []; if (cnd[0]) { picks.push(cnd[0]); const fr = cnd.find((e) => e.l > cnd[0].l * 1.5 && Math.hypot(e.f.fx - cnd[0].f.fx, e.f.fz - cnd[0].f.fz) > 25); if (fr) picks.push(fr); }
+            picks.forEach((e, pi) => {
+              if (nA >= 12) return;
+              const f = e.f, row = [0, 1, 3, 2, 5, 4, 7, 6][(ci * 2 + pi) % 8], nG = [...WORDS[row]].length, vert = pi === 0 || !!f.blade;
+              const gs = f.blade ? f.fw / 1.6 : vert ? Math.min(Math.max(2.4, e.l * 0.045), 5.5, f.fw * 0.42) : Math.min((f.fw - 0.6) / (nG + 0.8), Math.max(2.0, e.l * 0.022), 5);
+              if (gs < 1.6) return;
+              const y = vert ? Math.min(f.b.top - gs * (nG + 1) / 2 - 3, e.y + gs * nG * 0.25) : e.y;
+              signs.push({ f, row, n: nG, vert: vert ? 1 : 0, gs, y, lat: vert && !f.blade ? Math.max(0, f.fw / 2 - gs * 0.72) * (hs(f.fx, 6.3) < 0.5 ? -1 : 1) : 0, c: f.blade ? [1.2, 0.035, 0.11] : [1.1, 0.035, 0.11], seed: hs(f.fx + ci, 27.7 + pi) });
+              used.push(f); mine2.push(f); nA++;
+            });
+          });
+          // the street canyon of the 'jellyfish axis' camera ([-174, 1, -23] looking east): its flank walls are seen obliquely, so
+          // two tall crimson columns go flat on them at two depths (full-09: イネーション on the near tower). Only when the
+          // towers of the default layout are there.
+          {
+            const BBo = window.__cityBlocksB, T = ((RBo && RBo.towersList) || []).concat((BBo && BBo.infill) || []);
+            const onFlank = (x, zf, sgn) => T.find((t) => Math.abs(t.z + sgn * t.d / 2 - zf) < 0.8 && Math.abs(t.x - x) < t.w / 2 - 2.5 && t.top > 60);
+            for (const [x, zf, sgn, y, gs, row] of [[-144, -9.9, -1, 21, 2.7, 1], [-134.5, -9.9, -1, 41, 3.4, 0], [-152, -36.5, 1, 19, 2.4, 3]]) {
+              const t = onFlank(x, zf, sgn); if (!t) continue;
+              const nG = [...WORDS[row]].length;
+              signs.push({ f: { b: { x: t.x, z: t.z, top: t.top, h: t.top - (t.y || 0) }, n: [0, sgn], fw: t.w, fx: t.x, fz: zf, clr: 45, vis: 1 }, row, n: nG, vert: 1, gs, y, lat: x - t.x, c: [1.25, 0.04, 0.12], seed: hs(x, 31.7) });
+              nA++;
+            }
+          }
+          api.stats.closeAccents = nA;
+        }
         const rotY = (n) => Math.atan2(n[0], n[1]);
         const inst = (geo, mat, count, name, order) => { const im = new THREE.InstancedMesh(geo, mat, count); im.name = name; im.renderOrder = order; im.frustumCulled = false; im.userData.reelKeep = true; return im; };
         const add = (im, cull) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; root.add(im); meshes.push(im); if (LOD) LOD.register(im, { near: im, cull }); };
@@ -26511,7 +26624,7 @@ void main() {
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
-      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#8a1a9c') }, uFogDen = { value: 0.00155 };
+      const uTime = { value: 0 }, uFogCol = { value: new THREE.Color('#76158c') }, uFogDen = { value: 0.00155 };
       const U = (o) => Object.assign({ uTime, uFogCol, uFogDen }, o || {});
       const keep = (m, name) => { m.name = name; m.userData.reelKeep = true; m.userData.lodSkip = true; m.frustumCulled = false; m.matrixAutoUpdate = true; root.add(m); return m; };
       let sd = 0x5EEDBA1C;
@@ -26526,7 +26639,7 @@ void main() {
           return mix(mix(mh21(i), mh21(i + vec2(1.0, 0.0)), f.x), mix(mh21(i + vec2(0.0, 1.0)), mh21(i + vec2(1.0, 1.0)), f.x), f.y); }
         vec3 mFog(vec3 c){ float d = length(vW - cameraPosition); float f = 1.0 - exp(-uFogDen * uFogDen * d * d);
           float low = exp(-max(vL.y, 0.0) * 0.008);                       // haze pools over the streets
-          return mix(c, uFogCol * (1.0 + 0.45 * low), clamp(f * (1.0 + 0.15 * low), 0.0, 1.0)); }   /* S4R3/B-close: half the base haze (reel 2 keeps the city floor saturated purple with dark roofs) */   // S3R4/B: thinner street haze (the city floor has to glitter through it)
+          return mix(c, uFogCol * (1.0 + 0.3 * low), clamp(f * (1.0 + 0.12 * low), 0.0, 1.0)); }   // S4R3/B: the base of the city washed out to white-pink (was 1 + 0.9 low, 1 + 0.35 low)   // S3R4/B: thinner street haze (the city floor has to glitter through it)
       `;
       const VERT_STD = `
         varying vec3 vW; varying vec3 vL; varying vec3 vN; varying vec2 vUv;
@@ -26555,8 +26668,8 @@ void main() {
               float q = p.y / 11.0 + d * uTime * 0.55 + mh11(l * 3.3) * 9.0; car += ax * smoothstep(0.32, 0.1, abs(fract(q) - 0.5)) * step(0.35, mh11(floor(q) + l * 13.0)); }
             { float l = floor(sz / 2.4), d = mh11(l + floor(p.y / 84.0) * 5.0) > 0.5 ? 1.0 : -1.0;
               float q = p.x / 11.0 + d * uTime * 0.55 + mh11(l * 5.1) * 9.0; car += az * smoothstep(0.32, 0.1, abs(fract(q) - 0.5)) * step(0.35, mh11(floor(q) + l * 17.0)); }
-            vec3 stc = mix(vec3(1.0, 0.36, 0.86), vec3(1.0, 0.9, 1.0), n);
-            col += stc * st * (1.0 + 1.0 * n) + vec3(1.0, 0.95, 1.0) * car * 1.4 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
+            vec3 stc = mix(vec3(0.8, 0.16, 0.9), vec3(1.0, 0.5, 0.95), n);   // S4R3/B: saturated purple streets with small hot points (were near-white sheets)
+            col += stc * st * (0.34 + 0.4 * n) + vec3(1.0, 0.95, 1.0) * car * 1.4 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
             col += vec3(0.85, 0.2, 0.9) * lane * (0.6 + 0.7 * n);
             vec2 c = floor(p / 5.0); float h = mh21(c + 3.1);
             vec2 f = fract(p / 5.0) - 0.5;
@@ -26568,7 +26681,7 @@ void main() {
 
       // ── 2. Filler towers, podium blocks, the lettered LED tower (one InstancedMesh) ──
       const mdTops = [];                                     // S4R2/B: roof points for the aircraft-warning beacons
-      const LAND = { hero: [-278, -263, 104, 700], curved: [-77, -170, 23, 400], letter: [-54, -297, 34, 330], crown: [-6, -225, 28, 216] };   // S4R2/B: re-staged against reel 2 full-02/03 (curved behind the figure, lettered tower, crown low right)
+      const LAND = { hero: [-208, -202, 104, 700], curved: [-77, -170, 23, 400], letter: [-54, -297, 34, 330], crown: [-6, -225, 28, 216] };   // S4R2/B: re-staged against reel 2 full-02/03 (curved behind the figure, lettered tower, crown low right)
       {
         const items = [];   // x, z, w, h, d, rotY, seed, mode, lit
         const clear = (x, z, r) => {
@@ -26732,11 +26845,15 @@ void main() {
                 float cut = 0.35 + 0.65 * mh21(floor(vec2(bf.x * 11.0 + uTime * (bh - 0.5) * 1.5, bf.y * 6.0)) + floor(uTime * 0.5 + bh * 7.0) * 0.37 + bi);
                 col = mix(col, bc * (0.45 + 0.8 * pat) * cut * 1.9, bOn);
               }
-              col += vec3(0.3, 0.05, 0.34) * exp(-v / 22.0) * step(vH, 150.0);   // S4R2/B: street glow climbs the podium walls
+              col += vec3(0.17, 0.03, 0.2) * exp(-v / 22.0) * step(vH, 150.0);   // S4R2/B: street glow climbs the podium walls
               // roof rim light + shopfront glow at street level
-              col += mix(vec3(1.0, 0.3, 0.85), vec3(0.9, 0.75, 1.0), seed) * smoothstep(1.6, 0.6, vH - v) * max(step(0.45, fract(seed * 7.3)) * step(mode, 2.5), step(vH, 150.0) * step(0.3, fract(seed * 3.7))) * 0.9;
+              col += mix(vec3(1.0, 0.3, 0.85), vec3(0.9, 0.75, 1.0), seed) * smoothstep(1.6, 0.6, vH - v) * max(step(0.45, fract(seed * 7.3)) * step(mode, 2.5), step(vH, 150.0) * step(0.3, fract(seed * 3.7))) * 0.5;
               float shop = smoothstep(16.0, 4.0, v) * (0.35 + 0.65 * mh21(vec2(floor(u / 7.0), seed * 40.0)));
-              col += mix(vec3(1.0, 0.45, 0.9), vec3(1.0, 0.92, 1.0), mh21(vec2(floor(u / 7.0), 3.0 + seed))) * shop * 1.7;
+              { // S4R3/B: street-level signage in secondary colours (reel 2 full-03/07: blue, orange and red boards among the pink)
+                float sh1 = mh21(vec2(floor(u / 7.0), 3.0 + seed)), sh2 = mh21(vec2(floor(u / 7.0) + 5.0, seed * 17.0));
+                vec3 sc = mix(vec3(1.0, 0.4, 0.9), vec3(1.0, 0.8, 1.0), sh1);
+                sc = mix(sc, vec3(0.15, 0.45, 1.0), step(0.72, sh2)); sc = mix(sc, vec3(1.0, 0.45, 0.1), step(0.84, sh2)); sc = mix(sc, vec3(1.0, 0.08, 0.12), step(0.93, sh2));
+                col += sc * shop * 1.05; }
             }
             ${END}
           }`);
@@ -26795,8 +26912,8 @@ void main() {
               float skirt = smoothstep(0.0, 2.5, y - (0.075 + (vUv.x - 0.5) * 0.02) * uDim.y);   // S3R4/B: the media skin runs down to the podium (was 20% dark base)
               vec3 led = mix(vec3(0.95, 0.42, 1.0), vec3(1.0, 0.72, 1.0), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));   // S4R2/B: near-white strokes that bloom (were dim lavender)
               float face = 0.72 + 0.28 * abs(vN.z);
-              col = vec3(0.13, 0.02, 0.22) * (0.6 + 0.4 * skirt) * (0.82 + 0.18 * rev);         // the skin itself glows violet between the strokes (bloom into the haze)
-              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 3.1 * tb * (0.72 + 0.28 * rev) + 0.03 * wave) * skirt * face;
+              col = vec3(0.095, 0.013, 0.18) * (0.6 + 0.4 * skirt) * (0.82 + 0.18 * rev);         // the skin itself glows violet between the strokes (bloom into the haze)
+              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 2.4 * tb * (0.72 + 0.28 * rev) + 0.03 * wave) * skirt * face;
               // dark glazed base under the media skin
               vec2 g = vec2(vUv.x * 64.0, y / 3.4), id = floor(g), f = fract(g);
               col += (1.0 - skirt) * (vec3(1.0, 0.25, 0.85) * step(0.8, mh21(id)) * step(0.2, f.x) * step(0.3, f.y) * 0.4 + vec3(0.9, 0.5, 1.0) * smoothstep(0.8, 0.9, f.y) * step(0.6, mh11(id.y)) * 0.5);
@@ -26995,7 +27112,8 @@ void main() {
                 glow *= (0.5 + 0.62 * exp(-mz * mz * 4.5)) * (0.34 + 0.66 * smoothstep(6.5, 0.6, yy)) * (0.6 + 0.4 * smoothstep(14.0, -4.0, vL.z));
                 glow *= 0.9 + 0.16 * mn21(vec2(vL.z * 40.0, yy * 40.0));
                 glow *= (0.66 + 0.34 * mn21(vec2(vL.z * 1.3, yy * 0.7) + 7.0)) * (1.0 - 0.3 * smoothstep(0.5, 0.8, mn21(vec2(vL.z * 9.0, yy * 0.6)))) * (0.5 + 0.5 * smoothstep(0.0, 0.8, yy));   // S4R2/B: grime, drip streaks, darker foot
-                col = mix(red * glow * 0.75 + vec3(0.0, 0.0, 0.03), vec3(0.03, 0.0, 0.008), fr);
+                glow *= (0.42 + 0.58 * smoothstep(2.9, 0.5, yy)) * (0.55 + 0.45 * smoothstep(9.0, -4.5, vL.z));   // S4R3/B: vertical gradient + falls off along the wall (read as a flat plastic slab)
+                col = mix(red * glow * 0.7 + vec3(0.0, 0.0, 0.02), vec3(0.03, 0.0, 0.008), fr);
               } else { col = vec3(0.016, 0.004, 0.02) + vec3(0.28, 0.06, 0.4) * max(-n.z, 0.0) * 0.25; }
             } else if (vId < 2.5) {
               col = vec3(0.018, 0.002, 0.008) + red * (0.22 * max(-n.x, 0.0) + 0.1 * max(n.y, 0.0)) + vec3(0.3, 0.06, 0.4) * max(-n.z, 0.0) * 0.2;
@@ -27220,14 +27338,15 @@ void main() {
               float tH2 = dot(normalize(tg + n * 0.25), Hh), sinTH2 = sqrt(max(1.0 - tH2 * tH2, 0.0));
               float spec = pow(sinTH, 60.0) * 0.55 + pow(sinTH2, 14.0) * 0.4;
               float depth = 0.45 + 0.55 * smoothstep(1.02, 1.5, vB.y);                // tips thin out and darken
-              vec3 hc = mix(vec3(1.0, 0.035, 0.10), vec3(1.0, 0.11, 0.19), lr) * 0.72;   // S4R2/B: saturated, under the clip point: pink-lit blonde, not a white shell   // S4R2/B: warm blonde under the red key (was pale pink-grey)      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
+              vec3 hc = mix(vec3(1.0, 0.05, 0.12), vec3(1.0, 0.12, 0.18), lr) * 0.85;   // S4R3/B: warm pink-blonde (graded to grey-mauve before)   // S4R2/B: saturated, under the clip point: pink-lit blonde, not a white shell   // S4R2/B: warm blonde under the red key (was pale pink-grey)      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
               col = hc * (0.05 + 0.95 * wrap * wrap) * (0.5 + 0.5 * st) * (0.7 + 0.3 * lr);
               col += vec3(1.0, 0.15, 0.24) * spec * (0.15 + 0.85 * wrap * wrap) * (0.4 + 0.6 * st) * 0.3;   // S4R2/B: the broad strand lobe was washing the hair to beige
-              col += vec3(1.0, 0.14, 0.36) * fres * (0.35 + 0.65 * st) * 0.4;               // red-pink rim: the back-lit halo of loose strands
+              col += vec3(1.0, 0.10, 0.16) * fres * (0.35 + 0.65 * st) * 0.75;               // red-pink rim: the back-lit halo of loose strands
               float tc = sqrt(max(1.0 - pow(dot(tg, normalize(Lc + V)), 2.0), 0.0));
               col += cityC * (pow(tc, 20.0) * 0.03 + max(dot(n, Lc), 0.0) * 0.02 + fres * 0.02) * (0.5 + 0.5 * st);
               col += hc * vec3(1.0, 0.6, 0.7) * 0.09 * (0.45 + 0.55 * st);                      // S4R2/B: red floor bounce, the shadow side stays hot pink (was a pale beige shell from the right)
               col *= mix(depth, 0.62, shell);
+              col.g *= 0.45; col.b *= 0.6;   // S4R3/B: the hair read as grey-blonde; reel 2 full-06: hot pink-red under the red key
             }
             { vec3 L2 = normalize(vec3(0.95, 0.2, 0.25)); float k2 = pow(max(dot(n, L2), 0.0), 1.5);   // S4R2/B: the red-lit room behind the camera fills the side that faces it (she was a dark violet mannequin from her right)
               col += (sat ? vec3(0.24, 0.003, 0.016) : vId < 1.5 ? vec3(0.5, 0.03, 0.055) : vec3(0.5, 0.03, 0.07)) * k2 * 0.26; }
@@ -27299,14 +27418,14 @@ void main() {
               // light domes over the brightest plazas (the commercial canyon right of the crown, the hero tower's forecourt)
               vec2 q1 = vL.xz - vec2(60.0, -300.0), q2 = vL.xz - vec2(-210.0, -190.0);
               float dome = (exp(-dot(q1, q1) / 26000.0) + 0.3 * exp(-dot(q2, q2) / 12000.0)) * (0.5 + 0.5 * n) * fadeV;
-              gl_FragColor = vec4(uFogCol * vec3(1.6, 1.0, 1.6) * a * 0.45 + vec3(1.0, 0.3, 0.85) * dome * 0.3, 1.0);   // S4R3/B-close: thinner, less white haze sheets
+              gl_FragColor = vec4(uFogCol * vec3(1.7, 1.25, 1.6) * a * 0.42 + vec3(0.9, 0.3, 0.9) * dome * 0.2, 1.0);   // S4R3/B: haze halved (reel 2 stays saturated purple with dark roofs)
               #include <colorspace_fragment>
             }` });
         for (const y of [GY + 34, GY + 92]) { const h = keep(new THREE.Mesh(hg, hm), 'mdHaze'); h.position.y = y; h.renderOrder = 4; }
       }
 
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#8a1a9c', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#76158c', background: '#330b3f', skyTop: '#2a093e', density: 0.00155, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -29113,13 +29232,13 @@ void main(){
             const x0 = -1.7 + i * 0.34, x1 = x0 + 0.34, yb = (x) => 0.40 - 0.05 * x * x, zb = (x) => -1.62 + 0.09 * x * x;
             b.tube([x0, yb(x0), zb(x0)], [x1, yb(x1), zb(x1)], 0.013, { col: DARK, gloss: 0.8, seg: 8 });
           }
-          b.box([0.37, -0.385, -1.10], [0.15, 0.115, 0.03], [-0.32, -0.5, 0.03], { col: [0.1, 0.105, 0.12], gloss: 0.8, uv: UV_SCR, em: 0.75 });   // S4R2/B: small nav screen on a stalk
+          b.box([0.37, -0.385, -1.10], [0.15, 0.115, 0.03], [-0.32, -0.5, 0.03], { col: [0.1, 0.105, 0.12], gloss: 0.8, uv: UV_SCR, em: 0.42 });   // S4R2/B: small nav screen on a stalk
           b.tube([0.37, -0.45, -1.10], [0.38, -0.56, -1.08], 0.009, { col: [0.08, 0.08, 0.09], gloss: 0.6, seg: 8 });
           b.box([0.02, -0.505, -1.44], [0.62, 0.036, 0.02], [-0.75, 0, 0], { col: DARK, gloss: 0.6, uv: UV_LED, em: 1.0 });            // S4R2/B: switch row with pilot LEDs under the cowl
           b.box([0, -0.60, -1.02], [7, 0.1, 1.5], [0.03, 0, 0], { col: DARK, gloss: 0.6 });                                      // dashboard top
           b.tube([-3.5, -0.535, -1.74], [3.5, -0.535, -1.74], 0.032, { col: DARK, gloss: 0.85, seg: 12 });                          // cowl roll (gasket highlight)
           b.box([0, -0.495, -1.80], [7, 0.02, 0.05], [0.5, 0, 0], { col: METAL, gloss: 0.9 });                                       // glazing bead
-          b.box([-0.12, -0.40, -0.98], [0.39, 0.17, 0.12], [-0.5, 0.5, -0.06], { col: [0.2, 0.205, 0.22], gloss: 0.5, uv: UV_BOOM, em: 1.0 });   // S4R2/B: larger, leaned back, its top and side catch the dome lamp   // boombox
+          b.box([-0.12, -0.40, -0.98], [0.39, 0.17, 0.12], [-0.5, 0.5, -0.06], { col: [0.2, 0.205, 0.22], gloss: 0.5, uv: UV_BOOM, em: 0.6 });   // S4R2/B: larger, leaned back, its top and side catch the dome lamp   // boombox
           b.box([-0.125, -0.30, -1.04], [0.30, 0.012, 0.03], [-0.5, 0.5, -0.06], { col: [0.26, 0.27, 0.29], gloss: 0.8 });                         // its handle
           b.tube([-0.27, -0.31, -1.10], [-0.16, 0.06, -1.14], 0.0026, { col: [0.2, 0.21, 0.23], gloss: 0.9, seg: 6 });               // antenna
           b.box([0.20, -0.40, -1.02], [0.125, 0.05, 0.065], [-0.42, -0.42, 0.06], { col: [0.13, 0.135, 0.15], gloss: 0.7, uv: UV_CLOCK, em: 0.6 });   // clock
@@ -29194,7 +29313,7 @@ uniform float uTime, uAmb, uKeyK; uniform vec3 uKey; uniform sampler2D tAlb, tEm
 varying vec3 vP, vN, vFx; varying vec2 vUv; varying vec4 vCol;
 void main(){
   vec3 n = normalize(vN), V = normalize(-vP);
-  vec3 alb = mix(vCol.rgb, texture2D(tAlb, vUv).rgb * 0.62, vFx.z);
+  vec3 alb = mix(vCol.rgb, texture2D(tAlb, vUv).rgb * 0.3, vFx.z);   // S4R3/B: was 0.62: the boombox face read as a bright flat HUD drawing
   // the only light is the city beyond the glass: it rakes the tops of things and dies toward the camera
   vec3 L1 = normalize(vec3(0.1, 0.72, -0.68));
   float reach = smoothstep(0.3, 2.0, -vP.z);
@@ -29309,6 +29428,19 @@ void main(){
         const jg = scene.getObjectByName('reelJellyGlow'); if (jg) { if (dimState.jelly < 0.99) jg.layers.set(7); else jg.layers.set(0); }
         const bl = window.__cityBloom, fg = bl && bl.mist && bl.mist.mat && bl.mist.mat.uniforms.uFg;
         if (fg) { if (jfog0 == null) jfog0 = fg.value.w; fg.value.w = jfog0 * dimState.jelly; }
+        // S4R3/B (full-05): behind the cabin's tinted glass the line-drawn bell sank to a faint grey-blue; the reel's is a
+        // saturated electric blue, the brightest thing in the frame. In the close jellyfish shots the bell's own lines are
+        // boosted and pushed to blue (runtime patch of the jellyfish material: one uniform, 1 everywhere else).
+        const jm = scene.getObjectByName('reelJellyfish'), jmat = jm && jm.material;
+        if (jmat && jmat.uniforms) {
+          if (!jmat.uniforms.uKitGain && jmat.fragmentShader.indexOf('gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0), 1.0);') >= 0) {
+            jmat.uniforms.uKitGain = { value: 1 };
+            jmat.fragmentShader = jmat.fragmentShader.replace('uniform float uTime;', 'uniform float uTime; uniform float uKitGain;')
+              .replace('gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0), 1.0);', '{ float jk = max(jc.r, max(jc.g, jc.b)); jc = mix(jc, vec3(0.05, 0.3, 1.0) * jk, clamp((uKitGain - 1.0) * 0.7, 0.0, 0.88)) * uKitGain; }\n  gl_FragColor = vec4(jc / (1.0 + max(jc.r, max(jc.g, jc.b)) * 2.0 / uKitGain), 1.0);');
+            jmat.needsUpdate = true;
+          }
+          if (jmat.uniforms.uKitGain) jmat.uniforms.uKitGain.value = dimState.jelly < 0.99 ? 2.6 : 1;
+        }
       }
 
       // ── shots: kit / dim / portrait flags ────────────────────────────────
