@@ -4278,15 +4278,16 @@ void main() {
             vec3 col = vec3(0.012, 0.010, 0.026) * (0.7 + 0.6 * hB);          // near-black water body
             col += sky * fres * 0.9;
             // detailer s4p5: the streaks are a grazing-angle effect; from above the water is near black with only a trace of them
-            col += lights * brk * (0.3 + 0.7 * fres) * 1.1 * mix(0.015, 1.0, wGraz);
+            col += lights * brk * (0.3 + 0.7 * fres) * 1.1 * wGraz;
             // bank LED lips mirrored right at the walls
             float bank = pow(1.0 - center, 7.0);
-            col += mix(uCool, uWater, 0.35) * bank * (0.6 + 0.4 * brk) * (0.10 + 0.28 * fres) * mix(0.04, 1.0, wGraz);   // s4p5: from above the lips traced every folded strip edge at the bends as bright spokes
+            col += mix(uCool, uWater, 0.35) * bank * (0.6 + 0.4 * mix(1.0, brk, wGraz)) * (0.10 + 0.28 * fres) * mix(0.04, 1.0, wGraz);   // s4p5: from above the lips traced every folded strip edge at the bends as bright spokes
             // faint violet glow from the city haze lying on the surface
             col += uWater * 0.012 * (0.5 + hB);
             // rain-drop sparkles
             float sp = smoothstep(0.93, 0.99, env_noise(vWorld.xz * 6.0 + vec2(t * 3.1, -t * 2.3))) * near;
             col += vec3(0.6, 0.7, 1.0) * sp * 0.25 * fres;
+            col *= mix(0.35, 1.0, wGraz);   // detailer s4p5: seen from above the canal is near-black water carrying the barges' light pools (reel look-downs)
             gl_FragColor = vec4(col, 1.0);
             ${OUT_K(0.12, false)}
           }`,
@@ -9430,14 +9431,20 @@ diffuseColor.rgb = ctCol;`)
   float ctDet = dot(ctSx, ctR1);
   vec3 ctG = sign(ctDet) * (dFdx(ctHt) * ctR1 + dFdy(ctHt) * ctR2);
   normal = normalize(abs(ctDet) * normal - ctG); }`)
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += ctEm;')
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += ctEm;
+{ // detailer s4p5: the four lit dials warm the masonry round them (surround, mouldings, the string course below and the cornice above)
+  vec3 ctDc = abs(vCtL.x) > abs(vCtL.z) ? vec3(sign(vCtL.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(vCtL.z));
+  vec3 ctDl3 = ctDc * ${(DIAL_OFF + 2.2).toFixed(2)} + vec3(0.0, ${DIAL_Y.toFixed(1)}, 0.0) - vCtL; float ctDd = length(ctDl3);
+  float ctSpill = exp(-max(ctDd - 3.6, 0.0) / 1.9) * (0.25 + 0.75 * max(dot(normalize(vCtN), ctDl3 / ctDd), 0.0));
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.6, 0.26) * ctSpill * 0.8; }`)
             .replace('#include <fog_fragment>', `#include <fog_fragment>
 #ifdef USE_FOG
   // the low cloud deck swallows the belfry and spire when the tower is seen from far off
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(55.0, 135.0, vCtL.y) * smoothstep(240.0, 680.0, vFogDepth) * 0.6);
 #endif`);
         };
-        ctMat.customProgramCacheKey = () => 'spClockTowerR1';
+        ctMat.customProgramCacheKey = () => 'spClockTowerR1s4p5';
 
         // Dial: backlit opal glass behind cast-iron tracery (drawn once).
         const dialTex = (() => {
