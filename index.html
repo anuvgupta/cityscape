@@ -8504,6 +8504,7 @@ void main() {
   float dust = 0.2 + 1.1 * spNoise(vWp.xz * 0.09 + vec2(uTime * 0.25, vWp.y * 0.06 - uTime * 0.6)) * spNoise(vWp.zy * 0.05 + vec2(uTime * 0.11, 3.0))
                     * (0.7 + 0.3 * spNoise(vWp.xy * 0.9 + vec2(0.0, uTime * 3.0)));   // drifting haze + rain glitter (r4/A: patchier)
   vec3 col = vec3(0.45, 0.75, 1.0) * core * fall * dust * 0.4;   // r4/A: ~40% of r3 (read as cardboard cones)
+  col *= smoothstep(12.0, 90.0, length(vWp - cameraPosition));   // S4R4/A-wides2: a cone passing near the camera showed its hard shell edge as a glass plane (wide-7)
   gl_FragColor = vec4(col, 1.0);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -16541,6 +16542,14 @@ void main(){
   float band = step(fl14, 0.07) * step(0.3, rh(vec2(floor(cid.x / 9.0), cid.y + seed)));
   float r = rh(cid + seed * 31.7);
   float lit = step(r, litF + pocket + band * 0.72) * step(6.0, hy) * step(hy, H - 4.0) * (1.0 - mech);
+  // S4R4/A-wides2: break the grid (wide-3 / wide-8 read as uniform window grids): whole dark floors (runs of 1-3),
+  // dark tenant columns 2-5 bays wide, and the per-pocket fill thinned so lit pockets have ragged holes
+  { float fr3 = floor(cid.y / (1.0 + floor(rh(vec2(floor(cid.y / 3.0), seed * 2.9)) * 3.0)));
+    float dF = step(0.7, rh(vec2(fr3, seed * 5.9 + 1.3)));
+    float cw = 2.0 + floor(rh(vec2(seed, 4.4)) * 4.0);
+    float dC = step(0.74, rh(vec2(floor(cid.x / cw), seed * 8.3 + floor(cid.y / 17.0))));
+    float hole = step(0.82, rh(cid * vec2(1.0, 0.5) + seed * 41.0 + 3.0)) * step(0.001, pocket);
+    lit *= mix(1.0, (1.0 - dF * (1.0 - band)) * (1.0 - dC * 0.85) * (1.0 - hole), step(16.0, vW.y)); }   // the street-level floors keep their light
   float pick = rh(cid + 7.7 + seed);
   vec3 wc = pick < 0.5 ? vec3(0.70, 0.82, 1.0) : pick < 0.84 ? vec3(0.34, 0.58, 1.0) : vec3(1.0, 0.68, 0.40);
   float bright = 0.22 + 0.9 * rh(cid + 2.3) * rh(cid + 5.9) + 0.25 * pocket;
@@ -16618,7 +16627,7 @@ void main(){
     col *= 1.0 - 0.5 * sk * exp(-below / (5.0 + 14.0 * rh(vec2(floor(u * 1.7), seed)))) * (0.4 + 0.6 * mid);
   }
   // vertical edge LEDs (pixel-width aware so they never vanish or alias), with occasional gaps
-  if (vT.z > 0.5 && cyl < 0.5) {
+  if (vT.z > 0.5 && cyl < 0.5 && fract(seed * 13.37) < 0.35) {   // S4R4/A-wides2: ~65% fewer edge-LED towers (cube outlines read as Tron)
     float w = max(0.07, fwidth(e) * 1.0);
     // s2-r4/B: broken LED runs, not full-height vector bars: segments of varying length with gaps,
     // dim / dead / flickering pieces, per edge (the edge id comes from the face side)
@@ -16634,7 +16643,7 @@ void main(){
     col += lc * led * 2.8 * (1.0 - roof) * (1.0 - smoothstep(140.0, 340.0, vW.y) * 0.8);
   }
   // crown: ring light on cylinders, roofline band on boxes
-  if (vT.w > 0.5) {
+  if (vT.w > 0.5 && (cyl > 0.5 || fract(seed * 7.31) < 0.25)) {   // S4R4/A-wides2: cylinders keep their ring; only 1 box in 4 keeps a roofline band
     float yR = H - (cyl > 0.5 ? 5.0 : 1.2);
     float w = max(0.18, fwidth(hy) * 1.2);
     float ring = (1.0 - smoothstep(w * 0.5, w, abs(hy - yR))) * (0.18 / w);
@@ -22272,6 +22281,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         uniform sampler2D tDepth, tFocus; uniform vec4 uDof; uniform vec2 uNF;
         // S3R3/A (gap 16) the one grade: uGr = (toe, gain, shadow desaturation, shadow floor scale)
         uniform vec4 uGr;
+        // S4R4/A-wides2: luminous depth veil. uVeil = (strength, dissolve start m, dissolve end m, light-fed glow gain)
+        uniform vec4 uVeil;
         float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
         float linZ(vec2 uv) { float d = texture2D(tDepth, uv).x; return uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)); }
@@ -22461,6 +22472,30 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               c0 = mix(c0, acc / 7.0, eb);
             }
           }
+          if (uVeil.x > 0.0 && gPane < 0.5) {   // S4R4/A-wides2 (reel full-02/03): a thick luminous cyan veil. Far towers
+            // dissolve into mist that is lit by the lights around them (a wide gather of the bloom chain), the mid band
+            // (20-120 m) carries a glowing fog mass around screens and streets; the near field keeps its blacks.
+            float zv = linZ(vUv);
+            float fv = smoothstep(uVeil.y, uVeil.z, zv), mb = smoothstep(16.0, 70.0, zv) * (1.0 - 0.6 * fv);
+            vec3 gw = vec3(0.0); float rot = h12(floor(gl_FragCoord.xy * 0.25)) * 0.4;
+            for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854 + rot; vec2 o = vec2(cos(a) * 0.5625, sin(a)) * 0.07;
+              gw += texture2D(tBloom, vUv + o).rgb * 0.6 + texture2D(tBloom, vUv + o * 0.4).rgb; }
+            gw /= 12.8;
+            float gl = dot(gw, vec3(0.25, 0.6, 0.15));
+            vec3 hz = vec3(0.14, 0.44, 1.0) * gl * uVeil.w * smoothstep(0.008, 0.05, gl) + vec3(0.0006, 0.002, 0.006) * (0.5 + 0.5 * smoothstep(0.2, 0.9, vUv.y));
+            hz /= 1.0 + 1.6 * max(hz.b, 0.0);   // soft cap: big bright areas (moon, screen walls) do not blow the veil out
+            // crimson accents and warm sodium street lamps stay crisp and unveiled (the reel's focal points)
+            float crV = max(smoothstep(0.3, 0.7, (c0.r - max(c0.g, c0.b)) / max(c0.r, 1e-4)) * smoothstep(0.05, 0.3, c0.r),
+                            smoothstep(0.15, 0.45, (c0.r - c0.b) / max(c0.r, 1e-4)) * smoothstep(0.02, 0.15, c0.r));
+            if (fv > 0.02) {   // the far field also loses its edges (soft, a little out of focus in the haze)
+              vec2 px = 3.5 / vec2(textureSize(tScene, 0)); vec3 sb = c0 * 2.0;
+              for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.785; sb += max(texture2D(tScene, vUv + vec2(cos(a), sin(a)) * px).rgb, 0.0); }
+              c0 = mix(c0, sb / 6.0, fv * (1.0 - crV));
+            }
+            // pooled, not even: the veil follows the drifting mist banks (thick mist = brighter veil, clear lanes = dark)
+            float mT = uMistOn > 0.5 ? texture2D(tMist, vUv).a : 0.6, pk = 0.3 + 1.5 * smoothstep(0.95, 0.35, mT);
+            c0 = mix(c0, c0 * 0.7 + hz * (0.6 + 0.4 * pk), fv * uVeil.x * (1.0 - 0.7 * crV)) + hz * mb * 0.6 * pk * uVeil.x * (1.0 - 0.5 * crV);
+          }
           // r6/A moving volumetric mist (half-res ray-march, see mistMat): extinction + lit in-scatter,
           // 5-tap tent upsample so the jittered march reads as soft drifting haze, not grain
           vec4 mv = vec4(0.0, 0.0, 0.0, 1.0);
@@ -22514,7 +22549,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           c += (h12(gl_FragCoord.xy * 0.5 + fract(uTime * 7.3) * 113.0) - 0.5) * 0.022 * (0.25 + sqrt(max(c.g, 0.0)));   // r5/A film grain
           gl_FragColor = vec4(c, 1.0);
         }`, { tScene: { value: null }, tBloom: { value: null }, tMist: { value: null }, uMistOn: { value: 0 }, uGlass: { value: 0 }, uStrength: { value: 0.55 }, uTime: { value: 0 }, uVig: { value: 0.75 }, uSunset: { value: 0 }, uExpo: { value: 0.5 },
-          tDepth: { value: null }, tFocus: { value: null }, uDof: { value: new THREE.Vector4(0, 0, 12, 0) }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uGr: { value: new THREE.Vector4(0.03, 1.42, 0.6, 1.0) } });
+          tDepth: { value: null }, tFocus: { value: null }, uDof: { value: new THREE.Vector4(0, 0, 12, 0) }, uNF: { value: new THREE.Vector2(0.1, 2000) }, uGr: { value: new THREE.Vector4(0.03, 1.42, 0.6, 1.0) }, uVeil: { value: new THREE.Vector4(1.0, 280.0, 900.0, 2.4) } });
 
       // S3R3/A (gap 10) autofocus: a 1x1 ping-pong target holds 1 / focus distance. Each frame it eases toward the
       // (near-weighted) depth in the middle of the frame, so the focus pulls smoothly as the camera moves; no readback.
@@ -22990,6 +23025,14 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             }
             { const P = window.__cityProd, rain = P && P.state ? P.state.rain : 0.5;
               compMat.uniforms.uGlass.value = glassK != null ? glassK : THREE.MathUtils.smoothstep(rain, 0.8, 1.0) * 0.55; }   // r6/A: lens wetness in heavy rain
+            {   // S4R4/A-wides2: the depth veil needs the scene depth even when DOF is off; off inside the magenta pocket
+              const cu = compMat.uniforms, vOn = !!sceneRT.depthTexture && !(cu.uMagK && cu.uMagK.value > 0);
+              if (api.veil == null) api.veil = cu.uVeil.value.clone();
+              if (vOn) { cu.tDepth.value = sceneRT.depthTexture; cu.uNF.value.set(camera.near, camera.far);
+                const hi = THREE.MathUtils.smoothstep(camera.position.y, 20, 90);   // street-level views keep a lighter veil
+                cu.uVeil.value.set(api.veil.x * (0.55 + 0.45 * hi) * (glassK != null && glassK > 0 ? 0.15 : 1), api.veil.y, api.veil.z, api.veil.w); }   // window-kit shots (rain on glass) keep their near-black look
+              else cu.uVeil.value.x = 0;
+            }
             {   // S3R3/A depth of field (needs the scene depth: on when the mist target exists, tier high / ultra)
               const cu = compMat.uniforms, onD = (dof.on && (dof.tierOn || dof.force)) && !!sceneRT.depthTexture && !(cu.uMagK && cu.uMagK.value > 0 && !dof.magenta);   // the magenta pocket scene keeps its own look
               if (onD) {
@@ -23683,7 +23726,7 @@ void main() {
     float kr = fract(vSeed * 53.7);   // r6/A reel palette snap: cyan / blue, a crimson minority (no lime / yellow / violet)
     vec3 kc = kr < 0.2 ? vec3(1.0, 0.1, 0.16) : kr < 0.6 ? vec3(0.1, 0.7, 1.0) : vec3(0.18, 0.4, 1.0);
     col = kc * max(max(vC.r * vTint.r, vC.g * vTint.g), vC.b * vTint.b) * 2.4 * (0.9 + 0.1 * sin(uTime * 2.0 + vSeed * 30.0));
-    col *= mix(0.09, 1.0, step(0.72, fract(vSeed * 17.3)));   // S4R1/A-dark: roof-crown LED outlines lit on ~1 roof in 4 (from above every roof was outlined: UI chevrons); the rest keep a faint rim
+    col *= mix(0.045, 1.0, step(0.9, fract(vSeed * 17.3)));   // S4R4/A-wides2: 1 roof in 10 (wide-2 still read as Tron outlines)   // S4R1/A-dark: roof-crown LED outlines lit on ~1 roof in 4 (from above every roof was outlined: UI chevrons); the rest keep a faint rim
   } else if (vK > 1.5 && vK < 2.5) {
     // r2 realism: LED billboard running ad spots (shared adContent), round-LED matrix up close
     vec2 uv = vUv;
@@ -23810,7 +23853,7 @@ void main() {
     }
     col += gc * 0.22 * ground * (0.5 + 0.5 * sh(vec2(floor(u / 4.0), vSeed)));
     col += gc * 0.03 * smoothstep(16.0, 0.0, L.y);
-    float crownBand = step(0.9, fract(vSeed * 5.3));
+    float crownBand = step(0.965, fract(vSeed * 5.3));   // S4R4/A-wides2: was 10% of tiers (stepped roofs outlined in cyan read as wireframe from the look-downs)
     float cseg = step(0.45, sh(vec2(floor(u / (2.5 + 3.0 * fract(vSeed * 3.7))), vSeed)));   // broken LED runs, not a CG-perfect line
     col += nc * 1.2 * crownBand * cseg * smoothstep(0.22, 0.0, abs(vL.y - (vSz.y - 1.1)));
     col += nc * 0.05 * crownBand * smoothstep(6.0, 0.0, vSz.y - 1.1 - vL.y);       // the band lights its wall
@@ -24395,16 +24438,22 @@ void main() {
           if (!B.some((b) => Math.hypot(x - b.x, z - b.z) < 60 && b.top > y + 20)) continue;   // framed by towers taller than it
           spots.push([x, y, z]);
         }
+        // S4R4/A-wides2: a third, larger hero medusa in the default establishing wide's sightline (reel full-02: a tall
+        // bright column at the left of frame). Kept out of __cityReelJelly so screen placement and fog lights do not move.
+        const spots2 = spots.slice();
+        if (spots.length && !B.some((b) => Math.abs(45 - b.x) < b.w / 2 + 12 && Math.abs(201 - b.z) < b.d / 2 + 12 && b.top > 70)) spots2.push([45, 112, 201]);
+        const jk = (i) => (i >= spots.length ? 19 : 14 + 4 * i);
         if (spots.length) {
+          const spots = spots2;
           const im = new THREE.InstancedMesh(jellyGeo, jellyMat, spots.length); im.name = 'reelJellyfish'; im.renderOrder = 16; im.userData.reelKeep = true;
-          spots.forEach((s, i) => { const k = 14 + 4 * i; /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, k, k)); im.setMatrixAt(i, _m); im.setColorAt(i, col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
+          spots.forEach((s, i) => { const k = jk(i); /* r4/A: 2x, the reel's medusa dwarfs the skybridges */ _m.compose(_p.set(s[0], s[1], s[2]), _q.setFromEuler(_e.set(0.12, i * 2.0, -0.08)), _s.set(k, i >= 2 ? k * 1.4 : k, k));   /* S4R4/A-wides2: the hero medusa is a tall column (reel full-02) */ im.setMatrixAt(i, _m); im.setColorAt(i, i >= 2 ? col.setRGB(0.3, 0.72, 1.7) : col.setRGB(i ? 0.14 : 0.10, i ? 0.42 : 0.36, 1.45)); /* realism r4: deep reel blue (was pale cyan) */ });
           add(im, 2200);
-          window.__cityReelJelly = spots;
+          window.__cityReelJelly = spots.length > 2 ? spots.slice(0, 2) : spots;
           jfLive = { im, gm: null, spots, B, checked: -1 };
           // r4/A: a soft cyan glow volume around each medusa, so it lights the mist it floats in
           const gm = new THREE.InstancedMesh(haloGeo.clone(), jellyGlowMat, spots.length * 2); gm.name = 'reelJellyGlow'; gm.renderOrder = 15; gm.userData.reelKeep = true;
           const gb = new Float32Array(spots.length * 2);
-          spots.forEach((s, i) => { const k = 14 + 4 * i;
+          spots.forEach((s, i) => { const k = jk(i);
             _m.compose(_p.set(s[0], s[1] + k * 0.1, s[2]), _q.identity(), _s.setScalar(k * 2.6)); gm.setMatrixAt(i * 2, _m); gm.setColorAt(i * 2, col.setRGB(0.035, 0.2, 0.78));   /* detailer p9: deeper reel blue, the halo washed the bell pale cyan in wides */
             _m.compose(_p.set(s[0], s[1] - k * 1.4, s[2]), _q.identity(), _s.setScalar(k * 3.4)); gm.setMatrixAt(i * 2 + 1, _m); gm.setColorAt(i * 2 + 1, col.setRGB(0.015, 0.1, 0.42));
             gb[i * 2] = 0; gb[i * 2 + 1] = 0; });
@@ -26101,46 +26150,40 @@ float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
 float ell(vec2 p, vec2 c, vec2 r) { return length((p - c) / r); }
 vec3 portrait(vec2 p, float t, float sd) {
-  // invented stylised face: pale skin, dark hair mass, two large eyes, speed-line background
+  // S4R4/A-wides2: was a flat cartoon head (round white face, white dot eyes) that read as programmer art. Now a soft,
+  // defocused anime-still look (reel full-02's screen): a back-lit three-quarter head in cyan light, hair mass falling
+  // across the face, no outlines and no white eyeballs; everything soft-edged, as if seen through rain and haze.
   p.x += 0.02 * sin(t * 0.23 + sd * 6.0); p.y += 0.015 * sin(t * 0.31);
   p *= 1.0 - 0.05 * sin(t * 0.11 + sd);
-  float streak = n2(vec2((p.x + p.y * 0.6) * 9.0, p.y * 1.5 - t * 0.6));
-  vec3 bg = mix(vec3(0.015, 0.12, 0.3), vec3(0.14, 0.46, 0.76), smoothstep(0.35, 0.85, streak));
-  vec2 hc = vec2(0.10, -0.04);
-  float head = 1.0 - smoothstep(0.97, 1.03, ell(p, hc, vec2(0.33, 0.43)));
-  float neck = (1.0 - smoothstep(0.10, 0.13, abs(p.x - hc.x - 0.02))) * step(p.y, -0.3);
-  float sh = 1.0 - smoothstep(-0.02, 0.03, p.y + 0.52 - 0.12 * cos((p.x - hc.x) * 2.6));
-  vec3 col = bg;
-  col = mix(col, vec3(0.05, 0.16, 0.30), sh);                           // shoulders (dark jacket)
-  col = mix(col, vec3(0.2, 0.46, 0.66), neck * (1.0 - sh));
-  vec3 skin = mix(vec3(0.07, 0.24, 0.46), vec3(0.55, 0.82, 0.98), smoothstep(-0.25, 0.35, p.x - hc.x + p.y * 0.3));
-  // detailer s4 signs-screens: modelled face (rim falloff, chin / cheek shadow, nose line) instead of a flat pale blob
-  float eh = ell(p, hc, vec2(0.33, 0.43));
-  skin *= 0.55 + 0.45 * smoothstep(1.02, 0.55, eh);
-  skin *= 1.0 - 0.35 * smoothstep(-0.18, -0.36, p.y - hc.y) * smoothstep(0.0, 0.2, abs(p.x - hc.x) + 0.1);
-  skin *= 1.0 - 0.3 * (1.0 - smoothstep(0.004, 0.012, abs(p.x - hc.x - 0.025 + (p.y - hc.y) * 0.15))) * step(-0.14, p.y - hc.y) * step(p.y - hc.y, -0.02);
+  float streak = n2(vec2((p.x + p.y * 0.6) * 5.0, p.y * 1.2 - t * 0.4));
+  vec3 bg = mix(vec3(0.03, 0.16, 0.34), vec3(0.22, 0.62, 0.92), smoothstep(0.2, 0.9, streak) * smoothstep(-0.6, 0.5, p.x));
+  bg += vec3(0.5, 0.85, 1.0) * 0.55 * exp(-pow(length(p - vec2(0.42, 0.25)) / 0.32, 2.0));     // key light bloom behind the head
+  vec2 hc = vec2(-0.04, -0.02);
+  float hd = ell(p, hc, vec2(0.27, 0.38));
+  float head = 1.0 - smoothstep(0.82, 1.12, hd);
+  float body = 1.0 - smoothstep(-0.08, 0.06, p.y + 0.46 - 0.16 * cos((p.x - hc.x) * 2.2));
+  vec3 col = mix(bg, vec3(0.02, 0.08, 0.17), body * 0.9);
+  // three-quarter lighting: the far cheek catches the cyan key, the near side falls into shadow
+  float lit = smoothstep(-0.18, 0.22, p.x - hc.x + 0.25 * (p.y - hc.y));
+  vec3 skin = mix(vec3(0.06, 0.2, 0.38), vec3(0.55, 0.86, 1.0), lit);
+  skin *= 0.85 + 0.15 * n2(p * 14.0);
   col = mix(col, skin, head);
-  float blink = 1.0 - 0.92 * smoothstep(0.96, 1.0, sin(t * 0.9 + sd * 9.0));
+  // eyes: soft dark lash bands with a faint catch-light, no sclera
   for (int i = 0; i < 2; i++) {
-    vec2 ec = hc + vec2(i == 0 ? -0.13 : 0.15, 0.02);
-    float e = 1.0 - smoothstep(0.9, 1.05, ell(p, ec, vec2(0.085, 0.05 * blink + 0.004)));
-    float iris = 1.0 - smoothstep(0.8, 1.0, ell(p, ec + vec2(0.012 * sin(t * 0.4), 0.0), vec2(0.04, 0.045)));
-    float glint = 1.0 - smoothstep(0.5, 1.0, ell(p, ec + vec2(0.018, 0.018), vec2(0.014, 0.014)));
-    col = mix(col, vec3(0.95, 1.0, 1.0), e * head);
-    col = mix(col, vec3(0.02, 0.10, 0.22), iris * e * head);
-    col = mix(col, vec3(1.0), glint * e * head);
-    float brow = (1.0 - smoothstep(0.008, 0.014, abs(p.y - ec.y - 0.085 - 0.02 * (i == 0 ? p.x - ec.x : ec.x - p.x)))) * step(abs(p.x - ec.x), 0.09);
-    col = mix(col, vec3(0.03, 0.10, 0.2), brow * head);
+    vec2 ec = hc + vec2(i == 0 ? -0.09 : 0.11, 0.03);
+    float e = 1.0 - smoothstep(0.6, 1.25, ell(p, ec, vec2(0.065, 0.024)));
+    col = mix(col, vec3(0.02, 0.07, 0.15), e * head * 0.8);
+    col += vec3(0.5, 0.85, 1.0) * 0.5 * exp(-pow(length(p - ec - vec2(0.015, 0.006)) / 0.012, 2.0)) * head;
   }
-  float mouth = (1.0 - smoothstep(0.004, 0.009, abs(p.y - hc.y + 0.22 + 0.03 * (p.x - hc.x) * (p.x - hc.x) * 20.0))) * step(abs(p.x - hc.x - 0.01), 0.05);
-  col = mix(col, vec3(0.18, 0.36, 0.52), mouth * head);
-  // hair: cap above a wavy fringe line + side locks, with strand highlights
-  float fr = hc.y + 0.13 + 0.035 * sin(p.x * 17.0 + sd * 5.0) + 0.02 * sin(p.x * 41.0) - 0.05 * smoothstep(0.05, 0.3, abs(p.x - hc.x));   // detailer s4: lower, softer fringe (the face poked up through it in points)
-  float cap = (1.0 - smoothstep(1.0, 1.06, ell(p, hc + vec2(0.0, 0.07), vec2(0.40, 0.47)))) * smoothstep(fr - 0.01, fr + 0.01, p.y);
-  float locks = (1.0 - smoothstep(1.12, 1.2, ell(p, hc + vec2(0.0, -0.08), vec2(0.40, 0.55)))) * smoothstep(0.80, 0.9, ell(p, hc + vec2(0.02, -0.06), vec2(0.30, 0.52))) * step(-0.42, p.y);
-  float hair = max(cap, locks);
-  float strand = 0.5 + 0.5 * sin(p.x * 120.0 + p.y * 30.0 + n2(p * 9.0) * 6.0);
-  col = mix(col, vec3(0.015, 0.07, 0.15) + vec3(0.06, 0.2, 0.32) * strand * smoothstep(0.1, 0.5, p.y), hair);
+  col = mix(col, col * 0.6, (1.0 - smoothstep(0.0, 0.03, abs(p.y - hc.y + 0.2))) * step(abs(p.x - hc.x - 0.03), 0.05) * head);   // soft mouth shadow
+  // hair: a dark mass over the crown, a fringe sweeping across the brow, long side strands; rim-lit on the key side
+  float fr = hc.y + 0.13 + 0.06 * sin(p.x * 11.0 + sd * 5.0) + 0.03 * sin(p.x * 29.0) - 0.12 * (p.x - hc.x);
+  float cap = (1.0 - smoothstep(0.95, 1.2, ell(p, hc + vec2(0.0, 0.06), vec2(0.34, 0.42)))) * smoothstep(fr - 0.04, fr + 0.04, p.y);
+  float side = (1.0 - smoothstep(0.95, 1.2, ell(p, hc + vec2(-0.2, -0.16), vec2(0.13, 0.42)))) * step(-0.62, p.y);
+  float hair = max(cap, side);
+  float strand = 0.5 + 0.5 * sin(p.x * 70.0 + p.y * 24.0 + n2(p * 7.0) * 6.0);
+  vec3 hcol = vec3(0.01, 0.05, 0.11) + vec3(0.12, 0.38, 0.6) * strand * lit * smoothstep(0.0, 0.4, p.y - hc.y) * 0.8;
+  col = mix(col, hcol, hair);
   return col;
 }
 vec3 eyeShot(vec2 p, float t, float sd) {
@@ -26332,7 +26375,7 @@ void main() {
   float fl = 0.72 + 0.28 * smoothstep(0.35, 0.5, abs(fract(vP.y / 3.6) - 0.5));
   float mu = 0.8 + 0.2 * smoothstep(0.4, 0.5, abs(fract(vP.x / 2.4) - 0.5));
   vec2 e = min(vUv, 1.0 - vUv);
-  g *= smoothstep(0.0, 0.18, e.x) * smoothstep(0.0, 0.14, e.y);
+  g *= smoothstep(0.0, 0.42, e.x) * smoothstep(0.0, 0.36, e.y);   // S4R4/A-wides2: wider edge fade (at a grazing view the wash rectangle read as a glass pane, wide-7)
   float fk = 0.9 + 0.1 * sin(uTime * 3.1 + vW.w * 40.0) * sin(uTime * 1.3 + vW.w * 9.0);
   gl_FragColor = vec4(vCol * g * fl * mu * fk * vFogK, 1.0);
 }`,
@@ -26763,9 +26806,9 @@ void main() {
             const lat = Math.max(-(s.f.fw - ww) / 2, Math.min((s.f.fw - ww) / 2, s.lat));
             wash.setMatrixAt(wi, place(s.f, wy, lat, ww, wh, 0.22)); wash.setColorAt(wi, red ? col.setRGB(0.3, 0.018, 0.04) : col.setRGB(0.07, 0.24, 0.36));
             aW.set([tw / 2, th / 2, s.y - wy, s.seed + 2], wi * 4);
-            const gsz = Math.max(tw, th) * 2.6;
+            const gsz = Math.max(tw, th) * (red ? 1.35 : 2.6);   // S4R4/A-wides2: crimson halos tight (the big sprite, clipped by the tower in front, read as a hard red wedge card)
             _m.makeScale(gsz, gsz, 1); _m.setPosition(s.f.fx + s.f.n[0] * 5 + (s.f.n[1] ? s.lat : 0), s.y, s.f.fz + s.f.n[1] * 5 + (s.f.n[0] ? s.lat : 0)); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m);
-            glow.setColorAt(wi, red ? col.setRGB(1.35, 0.055, 0.15) : col.setRGB(0.07, 0.28, 0.42));   // S4R1/A-dark: the crimson halo reads from the far wides (was 0.46)
+            glow.setColorAt(wi, red ? col.setRGB(0.95, 0.04, 0.11) : col.setRGB(0.07, 0.28, 0.42));   // S4R1/A-dark: the crimson halo reads from the far wides (was 0.46)
             wi++;
             api.signs.push({ x: s.f.fx, y: s.y, z: s.f.fz, word: WORDS[s.row], red, vert: !!s.vert, n: s.f.n });
           });
@@ -28603,7 +28646,7 @@ void main(){
   col += wc * lit * shape * bright * flick * 2.1;
   col += wc * prob * 0.012 * smoothstep(0.5, 1.5, pix) * (1.0 - roof) * (1.0 - plant);
   // broken vertical edge LEDs (slabs)
-  if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5) {
+  if (vT.z > 0.5 && cyl < 0.5 && roof < 0.5 && rh(vec2(seed, 5.5)) < 0.45) {   // S4R4/A-wides2: fewer outlined slabs
     float w = max(0.11, fwidth(e) * 1.0);
     float eid = fid + (vL.x + vL.z > 0.0 ? 1.7 : 0.0);
     float sl = 7.0 + 15.0 * rh(vec2(seed, eid + 3.0));
@@ -28810,9 +28853,10 @@ void main(){
   float fd = fogDensity * d;
   vA = on * ends * exp(-fd * fd * 0.5);
   float core = clamp(aFx.x * uPx / d, 0.9, 3.6);
-  float sz = mix(max(core * 4.0, 4.0), clamp(core * 16.0, 0.045 * uPx, 0.15 * uPx), step(0.5, aFx.z));   // S4R3/A-wides: reel full-04 carries two large four-point flares on the near roofs (ours were barely visible)
+  float redS = step(aCol.g * 2.0, aCol.r);   // S4R4/A-wides2: only the crimson roof beacons carry the big four-point flare; white / green lamps stay points (wide-6: too many white stars)
+  float sz = mix(max(core * 4.0, 4.0), clamp(core * 16.0, 0.045 * uPx, 0.15 * uPx), step(0.5, aFx.z) * redS);   // S4R3/A-wides: reel full-04 carries two large four-point flares on the near roofs (ours were barely visible)
   vA *= min(1.0, aFx.x * uPx / d / 1.1 + 0.35);
-  vCore = core / sz; vStar = aFx.z; vCol = aCol;
+  vCore = core / sz; vStar = aFx.z * redS; vCol = aCol;
   gl_PointSize = sz;
   gl_Position = projectionMatrix * mv;
 }`,
@@ -28882,7 +28926,7 @@ ${CRAFT_VS}
 void main(){
   // uv.x: 0 at the craft, 1 at the far end; uv.y: across; position.z < 0 tail trail, > 0 head beam
   float ends; float tail = step(position.z, 0.0);
-  vec3 lp = vec3(position.x * mix(0.3, 0.42, tail), position.y * mix(0.3, 0.42, tail) + 0.1, position.z < 0.0 ? -2.7 + position.z * 12.0 : 2.7 + position.z * 5.0);
+  vec3 lp = vec3(position.x * mix(0.3, 0.42, tail), position.y * mix(0.3, 0.42, tail) + 0.1, position.z < 0.0 ? -2.7 + position.z * 6.5 : 2.7 + position.z * 5.0);   // S4R4/A-wides2: tail streak halved (read as laser lines from the wides)
   vec3 p = craftPos(lp, ends);
   vUv = uv; vKind = tail;
   vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -28897,7 +28941,7 @@ void main(){
   if (vKind > 0.5) {
     // two red tail dashes right behind the hull, then the fading streak
     float dash = smoothstep(0.55, 0.3, abs(abs(vUv.y) - 0.62)) * (1.0 - smoothstep(0.03, 0.09, vUv.x));
-    col = vec3(1.0, 0.09, 0.05) * (dash * 1.9 + ac * exp(-vUv.x * 4.2) * 0.6);
+    col = vec3(1.0, 0.09, 0.05) * (dash * 1.9 + ac * exp(-vUv.x * 5.5) * 0.45);
     col += vec3(0.25, 0.02, 0.05) * ac * (1.0 - vUv.x) * 0.25;
   } else {
     col = vec3(0.75, 0.9, 1.0) * ac * exp(-vUv.x * 4.5) * 0.45;
@@ -29118,7 +29162,9 @@ void main(){
             // pinpoints along the deck: white lamps on the parapets, a green sign lamp, a red one
             const cx = Math.cos(b[4]), cz = -Math.sin(b[4]), n = Math.max(3, Math.floor(b[3] / 6));
             for (let k = 0; k < n; k++) {
-              const s = ((k + 0.5) / n - 0.5) * b[3], sd = (k % 2 ? 1 : -1) * (b[6] / 2 - 0.3), r = hh(b[0] + k, b[2], 78);
+              // S4R4/A-wides2: an evenly spaced dot row read as CG: keep ~40% of the lamps, jitter them along the deck, random side
+              if (hh(b[0] + k * 3.1, b[2] - k, 81) > 0.4) continue;
+              const s = ((k + 0.5 + (hh(b[0] - k, b[2] + k, 82) - 0.5) * 0.8) / n - 0.5) * b[3], sd = (hh(k, b[0], 83) < 0.5 ? 1 : -1) * (b[6] / 2 - 0.3), r = hh(b[0] + k, b[2], 78);
               light(b[0] + cx * s - cz * sd, b[1] + b[5] / 2 + 0.5, b[2] + cz * s + cx * sd, r < 0.16 ? GREEN : r < 0.3 ? RED : r < 0.38 ? WARM : WHITE, r < 0.3 ? 2.4 : 1.5, r < 0.3 ? 0.5 : 0.32, 0.82 + 0.001 * k, 0);
             }
             bars.push([b[0], b[1] + b[5] * 0.12, b[2], b[3] * 0.32, 0.5, 0.18, GREEN, 1.5, b[4], b[6] / 2 + 0.1, (hh(b[0], b[2], 79) - 0.5) * b[3] * 0.5]);   // small green sign strip on the side
