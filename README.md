@@ -36,7 +36,25 @@ Cascaded shadow maps or a single shadow map with a tight frustum around the came
 
 Single HTML file, Three.js via CDN import map, all code in one `<script type="module">` block. No build step, no npm — just save and refresh.
 
-## Current State (v1.08)
+## Current State (v1.09)
+
+Season 4 clips: ten 10-second clips of the Season 4 cameras, rendered and given a final editor review. No scene or code changes besides the version label.
+- Camera paths, the sampler and the verify script are in `docs/handoff/s4-clips/` (`s4-clips.json`, `sample.mjs`, `verify.mjs`).
+
+### Season 4 clips
+The clips are in `clips/s4` locally (`clips/` is git-ignored, so the MP4s are not in the repo). `clips/s4/README.md` lists each file with its place, shot type, aspect, duration, rating and note. All are 10 s, 30 fps, H.264, rendered frame by frame through `window.__cityCapture` on the High tier; `s4c*` are 1920x1080, `s4v*` are 1080x1920. Ratings are 0-10 from the editor review (five frames per clip plus the contact sheet); all are first takes and nothing was re-rendered after it.
+- `s4v01.mp4`: megatower canyon look-down to the fog pool; lateral truck and descent; 9:16; 8.5/10 (brighter and bluer than the reel)
+- `s4v02.mp4`: cabin with the jellyfish through the windscreen; slow fly-in; 9:16; 8/10 (dark top band)
+- `s4c06.mp4`: sign canyon hero screen and crimson katakana; slow push; 16:9; 8/10 (left third dark tower faces)
+- `s4c05.mp4`: rain on the round window, train on the truss deck; lateral track; 16:9; 8/10 (bluer than the reel, heaviest clip)
+- `s4c01.mp4`: jellyfish over the megatowers; lateral drift; 16:9; 7.5/10 (mostly dark, no katakana)
+- `s4v03.mp4`: terrace market under the canopy; slow push; 9:16; 7/10 (dark canopy top, simple figures)
+- `s4v04.mp4`: magenta balcony; rise and approach; 9:16; 6.5/10 (plastic gown, flat city, sign switches in the last second)
+- `s4c03.mp4`: west telephoto on the megatowers; long-lens truck; 16:9; 6.5/10 (dark, faint jellyfish cut at the edge)
+- `s4c02.mp4`: rooftop neon canyon; slow drift; 16:9; 6/10 (black faces take 30-40% late, soft sign)
+- `s4c04.mp4`: warm avenue look-down; push and descent; 16:9; 5.5/10 (thin dim avenue, black wedge tower)
+
+## Previous State (v1.08)
 
 Season 4 cinematographer: 12 new stills (`shots/s4-01..12.png`, 3840x2160 / 2160x3840), scouted from about 60 camera renders at 960x540 and each compared side by side with its closest reel frame. They are the first entries of `window.__cityShots` (block `S4 CINEMATOGRAPHER SHOTS`, also `window.__cityShotsS4`, flagged `s3: true` so no generator moves a building for them). No scene changes. renderer.info on the High tier for these cameras at 960x540: 26-471 draw calls, 0.09-2.5 M triangles (up to 3.8 M at 3840x2160); the city cameras are above the ~300 call / 1.5 M triangle iPad target on High (the rooftop and rain-window cameras are the heaviest), the magenta pocket is 26 calls.
 
