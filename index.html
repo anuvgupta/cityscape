@@ -22490,7 +22490,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.785; sb += max(texture2D(tScene, vUv + vec2(cos(a), sin(a)) * px).rgb, 0.0); }
               c0 = mix(c0, sb / 6.0, fv * (1.0 - crV));
             }
-            c0 = mix(c0, c0 * 0.7 + hz, fv * uVeil.x * (1.0 - 0.7 * crV)) + hz * mb * 0.6 * uVeil.x * (1.0 - 0.5 * crV);
+            // pooled, not even: the veil follows the drifting mist banks (thick mist = brighter veil, clear lanes = dark)
+            float mT = uMistOn > 0.5 ? texture2D(tMist, vUv).a : 0.6, pk = 0.3 + 1.5 * smoothstep(0.95, 0.35, mT);
+            c0 = mix(c0, c0 * 0.7 + hz * (0.6 + 0.4 * pk), fv * uVeil.x * (1.0 - 0.7 * crV)) + hz * mb * 0.6 * pk * uVeil.x * (1.0 - 0.5 * crV);
           }
           // r6/A moving volumetric mist (half-res ray-march, see mistMat): extinction + lit in-scatter,
           // 5-tap tent upsample so the jittered march reads as soft drifting haze, not grain
