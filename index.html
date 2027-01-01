@@ -21807,14 +21807,14 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             for (int T = 0; T < 2; T++) {                       // trickles: T=0 running now, T>=1 older, slower tracks
               float csc = T == 0 ? 23.0 : 41.0;
               float ci = floor(guv.x * csc + float(T) * 0.37), hA = h12(vec2(ci + float(T) * 57.0, 3.7 + float(T) * 9.1)), hB = h12(vec2(ci, 11.3 + float(T) * 5.3));
-              float act = step(T == 0 ? 0.62 : 0.5, hA);
+              float act = step(T == 0 ? 0.5 : 0.42, hA);   // S4R2/B: more runs (was 0.62 / 0.5)
               float tt = uTime * (T == 0 ? 0.022 + 0.05 * hB : 0.006 + 0.01 * hB) + hA * 7.0;
               float stop = 0.035 * sin(tt * 43.0 + hB * 6.0) * sin(tt * 17.0);          // stop-and-go
               float yh = 1.25 - fract(tt + stop) * 1.7;
               float len = T == 0 ? 0.10 + 0.30 * hB * hB : 0.22 + 0.45 * hA * hB;
               float cx = (ci + 0.5 - float(T) * 0.37 + 0.42 * sin(vUv.y * (9.0 + 13.0 * hB) + hA * 6.283) + 0.20 * sin(vUv.y * 41.0 + hB * 40.0) + 0.08 * sin(vUv.y * 113.0 + hA * 17.0)) / csc;
               float up = vUv.y - yh, k01 = clamp(up / len, 0.0, 1.0);
-              float w = (T == 0 ? 0.0042 : 0.0030) * (0.55 + 0.9 * hB) * (1.0 - 0.6 * k01) * (0.7 + 0.6 * h12(vec2(ci, floor(vUv.y * 37.0))));
+              float w = (T == 0 ? 0.0052 : 0.0034) * (0.55 + 0.9 * hB) * (1.0 - 0.6 * k01) * (0.7 + 0.6 * h12(vec2(ci, floor(vUv.y * 37.0))));
               float dx = guv.x - cx;
               float bead = mix(1.0, smoothstep(0.4, 0.65, h12(vec2(ci * 7.0 + float(T) * 31.0, floor(vUv.y * 120.0)))), smoothstep(0.1, 0.7, k01));
               float tr = act * smoothstep(w, w * 0.35, abs(dx)) * step(0.0, up) * (1.0 - k01) * bead;
@@ -21833,7 +21833,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               p.x += 0.5 * step(0.5, fract(floor(p.y) * 0.5));                           // brick offset: no visible grid
               vec2 id = floor(p), f = fract(p) - 0.5;
               float hR = h12(id + float(L) * 17.0);
-              float pres = step(L == 0 ? 0.3 : L == 1 ? 0.46 : L == 2 ? 0.68 : 0.92, hR) * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
+              float pres = step(L == 0 ? 0.3 : L == 1 ? 0.46 : L == 2 ? 0.58 : 0.8, hR) * smoothstep(0.25, 0.6, h12(floor(id / (L < 2 ? 5.0 : 2.0)) + 41.0 + float(L)) + 0.35 * h12(floor(id / 17.0) + 7.0));   // patchy: clusters and bare glass
               float sl = L >= 2 ? step(0.8, h12(id + 5.3)) : 0.0;
               float sp = fract(uTime * (0.012 + 0.03 * h12(id + 9.1)) + h12(id + 2.2));
               vec2 c = (vec2(h12(id + 3.1), h12(id + 7.7)) - 0.5) * (L < 2 ? 0.7 : 0.5);
@@ -21841,9 +21841,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               float sz = h12(id + 1.3);
               float r = mix(0.07, L < 2 ? 0.36 : 0.34, sz * sz * sz);                         // many small, few large
               vec2 d = f - c; d.y *= 0.84 + 0.3 * sl; d.x *= 1.0 + 0.22 * sin(hR * 40.0 + d.y * 14.0);
+              d *= 1.0 + 0.28 * sin(atan(d.y, d.x) * 3.0 + hR * 50.0) * step(1.5, float(L));   // S4R2/B: the larger beads are lumpy, not discs
               float ln = length(d) / r;
               float m = smoothstep(1.0, 0.7, ln) * pres * (L < 2 ? 1.0 - 0.85 * wipe : 1.0);
-              gOff += (-d / r) * m * (L == 0 ? 0.0028 : L == 1 ? 0.0052 : L == 2 ? 0.013 : 0.028);
+              gOff += (-d / r) * m * (L == 0 ? 0.0028 : L == 1 ? 0.0056 : L == 2 ? 0.017 : 0.036);
               gM = max(gM, m * (L == 0 ? 0.45 : L == 1 ? 0.6 : 1.0));
               gEdge = max(gEdge, m * smoothstep(0.62, 1.0, ln) * (L < 2 ? 0.5 : 1.0));
               gHi = max(gHi, m * (smoothstep(0.5, 0.0, length(d / r - vec2(-0.28, 0.32))) + 0.5 * smoothstep(0.1, 0.9, -d.y / r) * smoothstep(0.4, 0.9, ln)) * (L == 0 ? 0.55 : L == 1 ? 0.8 : 1.0));
@@ -21915,8 +21916,9 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
                 vs += tc * smoothstep(0.25, 1.6, max(tc.r, max(tc.g, tc.b))) * (i == 3 ? 0.5 : 1.0);
               }
               c0 += vs * 0.028 * gFogK;
-              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.24 + 0.76 * smoothstep(0.04, 0.5, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
-              c0 *= 1.0 - 0.42 * gEdge;                                                        // dark meniscus rim
+              { float gl = max(c0.r, max(c0.g, c0.b)); c0 *= mix(1.0, 0.2 + 0.8 * smoothstep(0.06, 0.62, gl), min(uGlass - 1.0, 1.0)); }   // S3R4/B: tinted glass. The fog behind the pane sinks toward black, the lights stay (full-11 is ~2 stops under our open-air grade)
+              c0 *= 1.0 - 0.55 * gEdge;                                                        // dark meniscus rim
+              c0 += vec3(0.0035, 0.0065, 0.011) * gFogK * (0.6 + 0.8 * h12(floor(gl_FragCoord.xy * 0.5)));   // S4R2/B: condensation veil, a faint grainy bloom low on the pane
               c0 *= 1.0 + 0.12 * gM * (1.0 - gEdge);
               c0 *= 1.0 + 0.5 * gMot + 0.15 * gStreak;                                           // rivulets mottle the lights
               c0 += (vec3(0.012, 0.021, 0.032) + acc * 1.1 + vs * 0.3) * gHi + (acc * 0.3 + vs * 0.22 + vec3(0.0012, 0.0024, 0.004)) * gStreak;                         // each bead catches the city glow
@@ -26098,7 +26100,8 @@ void main() {
     window.__citySeed.ctx('magentaDistrict');
     (() => {
       const ORIGIN = new THREE.Vector3(2600, 800, -2600);   // district-local (0,0,0) = street level under the terrace tower
-      const FY = 260;                                        // terrace floor height above the district streets
+      const FY = 260;                                        // terrace floor height above ORIGIN
+      const GY = 120;                                        // S4R2/B: street level of the district. The city floor was 260 m under the ledge, hidden by it from every camera (reel 2: lit podiums and a glowing canyon right below the rail)
       const root = new THREE.Group(); root.name = 'magentaDistrict'; root.position.copy(ORIGIN); root.visible = false;
       root.userData.reelKeep = true; root.userData.lodSkip = true;
       scene.add(root);
@@ -26117,7 +26120,7 @@ void main() {
           return mix(mix(mh21(i), mh21(i + vec2(1.0, 0.0)), f.x), mix(mh21(i + vec2(0.0, 1.0)), mh21(i + vec2(1.0, 1.0)), f.x), f.y); }
         vec3 mFog(vec3 c){ float d = length(vW - cameraPosition); float f = 1.0 - exp(-uFogDen * uFogDen * d * d);
           float low = exp(-max(vL.y, 0.0) * 0.008);                       // haze pools over the streets
-          return mix(c, uFogCol * (1.0 + 0.55 * low), clamp(f * (1.0 + 0.1 * low), 0.0, 1.0)); }   // S3R4/B: thinner street haze (the city floor has to glitter through it)
+          return mix(c, uFogCol * (1.0 + 0.9 * low), clamp(f * (1.0 + 0.35 * low), 0.0, 1.0)); }   // S3R4/B: thinner street haze (the city floor has to glitter through it)
       `;
       const VERT_STD = `
         varying vec3 vW; varying vec3 vL; varying vec3 vN; varying vec2 vUv;
@@ -26147,18 +26150,19 @@ void main() {
             { float l = floor(sz / 2.4), d = mh11(l + floor(p.y / 84.0) * 5.0) > 0.5 ? 1.0 : -1.0;
               float q = p.x / 11.0 + d * uTime * 0.55 + mh11(l * 5.1) * 9.0; car += az * smoothstep(0.32, 0.1, abs(fract(q) - 0.5)) * step(0.35, mh11(floor(q) + l * 17.0)); }
             vec3 stc = mix(vec3(1.0, 0.36, 0.86), vec3(1.0, 0.9, 1.0), n);
-            col += stc * st * (0.7 + 0.75 * n) + vec3(1.0, 0.95, 1.0) * car * 1.1 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
+            col += stc * st * (1.0 + 1.0 * n) + vec3(1.0, 0.95, 1.0) * car * 1.4 + vec3(0.5, 0.07, 0.6) * (0.05 + 0.1 * n);      // S3R4/B: the street grid carries the floor (was 0.4 + 0.5 n)
             col += vec3(0.85, 0.2, 0.9) * lane * (0.6 + 0.7 * n);
             vec2 c = floor(p / 5.0); float h = mh21(c + 3.1);
             vec2 f = fract(p / 5.0) - 0.5;
             col += step(0.82, h) * smoothstep(0.34, 0.06, length(f)) * mix(vec3(1.0, 0.25, 0.8), vec3(0.75, 0.6, 1.0), mh21(c + 9.7)) * 2.2 * (1.0 - st);
             ${END}
           }`);
-        const mesh = keep(new THREE.Mesh(g, m), 'mdGround'); mesh.renderOrder = -1;
+        const mesh = keep(new THREE.Mesh(g, m), 'mdGround'); mesh.renderOrder = -1; mesh.position.y = GY;
       }
 
       // ── 2. Filler towers, podium blocks, the lettered LED tower (one InstancedMesh) ──
-      const LAND = { hero: [-150, -340, 86, 760], curved: [-24, -185, 27, 430], letter: [20, -300, 34, 470], crown: [44, -215, 28, 216] };
+      const mdTops = [];                                     // S4R2/B: roof points for the aircraft-warning beacons
+      const LAND = { hero: [-278, -263, 104, 700], curved: [-77, -170, 23, 400], letter: [-54, -297, 34, 330], crown: [-6, -225, 28, 216] };   // S4R2/B: re-staged against reel 2 full-02/03 (curved behind the figure, lettered tower, crown low right)
       {
         const items = [];   // x, z, w, h, d, rotY, seed, mode, lit
         const clear = (x, z, r) => {
@@ -26166,19 +26170,20 @@ void main() {
           for (const it of items) if (Math.hypot(x - it[0], z - it[1]) < r + Math.max(it[2], it[4]) * 0.6) return false;
           if (z > -30 && Math.abs(x) < 60 && z < 60) return false;      // the terrace tower itself
           // keep the hero sight-lines open from the terrace
-          { const az = Math.atan2(x, -z) * 57.3, rr = Math.hypot(x, z); if (z < -8 && rr < 430 && az > -36 && az < 17) return false; }
+          { const az = Math.atan2(x, -z) * 57.3, rr = Math.hypot(x, z); if (z < -8 && rr < 430 && az > -64 && az < 18) return false; }
           return true;
         };
-        items.push([1, 7.4, 34, FY - 0.4, 25.2, 0, 0.37, 0, 0.05]);                 // terrace tower body (roof = terrace level)
+        items.push([1, 7.4, 34, FY - 0.4, 25.2, 0, 0.37, 0, 0.05, 1]);                 // terrace tower body (roof = terrace level)
         items.push([LAND.letter[0], LAND.letter[1], LAND.letter[2], LAND.letter[3], LAND.letter[2], 0, 0.61, 1, 0.1]);                        // lettered LED tower
-        items.push([-240, -370, 26, 410, 26, 0.2, 0.83, 2, 0.9]);                   // slim lavender tower beside the hero (S3R4/B: on its left, as in reel2 full-07)
-        items.push([-92, -102, 38, 470, 38, 0.35, 0.57, 4, 0.07]);                  // S3R4/B: near dark tower with a few lit windows, left of the hero
-        items.push([-125, -262, 130, 120, 84, 0.3, 0.21, 3, 0.2]);                    // hero podium terraces
-        items.push([-66, -236, 84, 84, 60, 0.3, 0.47, 3, 0.2]);
-        items.push([14, -34, 46, 226, 30, 0.05, 0.93, 4, 0.03]);                    // dark roof right below the ledge
+        items.push([-343, -213, 26, 380, 26, 0.2, 0.83, 2, 0.9]);                   // slim lavender tower beside the hero (S3R4/B: on its left, as in reel2 full-07)
+        items.push([-126, -44, 38, 400, 38, 0.35, 0.57, 4, 0.07]);                  // S3R4/B: near dark tower with a few lit windows, left of the hero
+        items.push([-400, -110, 90, 40, 64, 0.3, 0.21, 3, 0.2]);                    // hero podium terraces
+        items.push([-150, -330, 50, 44, 44, 0.3, 0.47, 3, 0.2]);
+        items.push([14, -34, 46, 150, 30, 0.05, 0.93, 4, 0.03, 1]);
+        items.push([-70, -74, 74, 58, 58, 0.45, 0.49, 4, 0.0]);                    // S4R2/B: planted dark roof right under the rail on the hero side (reel 2 full-05..08)                    // dark roof right below the ledge
         items.push([100, -300, 36, 300, 36, 0.5, 0.11, 0, 0.3]);
         let guard = 0;
-        while (items.length < 8 + 30 && guard++ < 6000) {                           // filler towers
+        while (items.length < 9 + 64 && guard++ < 9000) {                           // filler towers (S4R2/B: 64, a layered skyline)
           const front = rnd() < 0.82, az = front ? (rnd() - 0.5) * 2.7 : Math.PI + (rnd() - 0.5) * 2.2, r = 240 + Math.pow(rnd(), 1.2) * 800;
           const x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 22 + rnd() * 22, d = 22 + rnd() * 22;
           if (!clear(x, z, Math.max(w, d) * 0.5)) continue;
@@ -26201,28 +26206,30 @@ void main() {
         while (items.length < nLow + 300 && guard++ < 9000) {
           const az = (rnd() - 0.5) * 3.3, r = 70 + Math.pow(rnd(), 0.8) * 760, x = Math.sin(az) * r, z = -Math.cos(az) * r, w = 16 + rnd() * 30, d = 16 + rnd() * 26;
           if (z > -44 && Math.abs(x) < 70) continue;
+          if (r < 210 && az < -0.25) continue;                                      // S4R2/B: keep the drop to the hero podium open
           let ok = true; for (const k in LAND) { const L = LAND[k]; if (Math.hypot(x - L[0], z - L[1]) < Math.max(w, d) * 0.6 + L[2]) ok = false; }
           if (!ok) continue;
           for (let i = 0; i < items.length; i++) { const it = items[i]; if (Math.hypot(x - it[0], z - it[1]) < (Math.max(w, d) + Math.max(it[2], it[4])) * 0.5) { ok = false; break; } }
           if (!ok) continue;
-          const hh = 18 + rnd() * rnd() * 120;
+          const hh = 26 + rnd() * rnd() * 70 + rnd() * 50;   // S4R2/B: mid-rise podium city, its roofs and boards come up toward the terrace
           items.push([x, z, w, hh, d, rnd() < 0.7 ? 0.3 : rnd() * 0.6, rnd(), rnd() < 0.35 ? 3 : rnd() < 0.5 ? 4 : 0, 0.3 + rnd() * 0.45]);
         }
         const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
         const info = new Float32Array(items.length * 4);
         const m = mat(`
           attribute vec4 aInfo;
-          varying vec3 vW; varying vec3 vL; varying vec3 vN; varying vec4 vInfo; varying vec3 vFace; varying float vH;
+          varying vec3 vW; varying vec3 vL; varying vec3 vN; varying vec4 vInfo; varying vec3 vFace; varying float vH; varying vec3 vNw;
           void main(){
+            vNw = normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * normal));
             vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-            vec4 lp = instanceMatrix * vec4(position, 1.0); vL = lp.xyz; vN = normal; vInfo = aInfo; vH = sc.y;
+            vec4 lp = instanceMatrix * vec4(position, 1.0); vL = lp.xyz; vL.y -= ${GY.toFixed(1)}; vN = normal; vInfo = aInfo; vH = sc.y;
             float sideX = step(0.5, abs(normal.x));
             float fw = mix(sc.x, sc.z, sideX);
             float u = mix(position.x * normal.z, -position.z * normal.x, sideX);
             vFace = vec3((u + 0.5) * fw, position.y * sc.y, fw);
             vec4 w = modelMatrix * lp; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
           }`, `
-          varying vec3 vN; varying vec4 vInfo; varying vec3 vFace; varying float vH;
+          varying vec3 vN; varying vec4 vInfo; varying vec3 vFace; varying float vH; varying vec3 vNw; uniform sampler2D tGlyph;
           void main(){
             float seed = vInfo.x, mode = vInfo.y, lit = vInfo.z;
             vec3 col = vec3(0.014, 0.004, 0.024);
@@ -26231,8 +26238,9 @@ void main() {
               col += step(0.965, h) * smoothstep(0.4, 0.1, length(f)) * mix(vec3(1.0, 0.3, 0.8), vec3(0.9, 0.8, 1.0), mh21(c + 1.7)) * 0.8;
               col += vec3(0.05, 0.012, 0.07) * mn21(vL.xz * 0.35);
               if (vH < 150.0) {                                           // S3R4/B: low roofs: lit by the street haze, plant / tree clumps, parapet light line
-                float tr = smoothstep(0.52, 0.7, mn21(vL.xz * 0.11 + seed * 9.0) * 0.7 + mn21(vL.xz * 0.5 + seed) * 0.3) * step(0.4, fract(seed * 5.3));
-                col += vec3(0.11, 0.02, 0.16) * (0.5 + 0.5 * mn21(vL.xz * 0.08 + seed * 3.0));
+                float tr = smoothstep(0.52, 0.7, mn21(vL.xz * 0.11 + seed * 9.0) * 0.7 + mn21(vL.xz * 0.5 + seed) * 0.3) * step(0.2, fract(seed * 5.3));
+                col += vec3(0.028, 0.006, 0.05) * (0.5 + 0.5 * mn21(vL.xz * 0.08 + seed * 3.0));
+                { vec2 rq = abs(fract(vL.xz / 9.0 + seed) - 0.5); col += vec3(0.8, 0.2, 0.9) * smoothstep(0.03, 0.0, min(rq.x, rq.y)) * 0.12 * step(0.5, fract(seed * 11.0)); }   // S4R2/B: roof walkway light lines
                 col = mix(col, vec3(0.006, 0.012, 0.01) + vec3(0.06, 0.01, 0.07) * mn21(vL.xz * 1.3), tr);
               }
             } else if (vN.y > -0.5) {
@@ -26244,16 +26252,28 @@ void main() {
               float strip = step(0.88, mh11(id.y * 1.7 + seed * 31.0 + fid));
               float clus = step(0.8, mh21(floor(id / vec2(4.0, 2.0)) + seed * 5.0 + fid));
               float on = max(step(1.0 - lit, h1), max(strip * step(0.3, h1), clus * step(0.45, h1) * step(0.05, lit)));
-              on = mix(on, min(1.0, lit * 1.6 + 0.12), far);
+              on = mix(on, min(1.0, lit * 1.6 + 0.12), far) * step(0.01, lit);
               float win = smoothstep(0.08, 0.16, f.x) * smoothstep(0.92, 0.84, f.x) * smoothstep(0.14, 0.22, f.y) * smoothstep(0.84, 0.74, f.y);
               win = mix(win, 0.5, far);
               vec3 wc = mix(vec3(1.0, 0.16, 0.72), vec3(0.6, 0.22, 1.0), mh21(id * 1.3 + seed * 3.0));
               wc = mix(wc, vec3(1.0, 0.8, 0.95), step(0.9, mh21(id + 7.7 + seed)));
+              { // S4R2/B facade depth: lit rooms have a hot ceiling line and a darker sill, unlit glass mirrors the street haze
+                // (per-pane tilt, stronger at grazing angles and low on the shaft), pilaster fins every few bays, slab edges catch the glow
+                float ndv = abs(dot(normalize(vNw), normalize(cameraPosition - vW))), gt = mh21(id * 0.71 + seed * 13.0 + fid), up = exp(-v / 90.0);
+                vec3 hz = vec3(0.42, 0.07, 0.62);
+                wc *= 0.55 + 0.75 * smoothstep(0.2, 0.7, f.y); wc += vec3(1.0, 0.8, 0.9) * smoothstep(0.62, 0.7, f.y) * 0.35 * step(0.5, gt);
+                col += hz * (pow(1.0 - ndv, 3.0) * (0.4 + 0.16 * gt) + 0.04 * gt) * mix(win, 0.7, far) * (0.25 + 0.75 * up) * (1.0 - on);
+                float fb = fract(g.x / (3.0 + floor(fract(seed * 9.1) * 3.0)) + seed);
+                col *= 1.0 - 0.8 * step(fb, 0.1) * (1.0 - far); on *= 1.0 - step(fb, 0.1) * (1.0 - far);
+                col += hz * 0.16 * step(0.1, fb) * step(fb, 0.15) * (1.0 - far) * (0.3 + 0.7 * up);
+                col += hz * 0.07 * smoothstep(0.86, 0.9, f.y) * (1.0 - far) * (0.3 + 0.7 * up);
+              }
               if (mode > 1.5 && mode < 2.5) {                             // lavender dotted media skin
-                vec2 dg = vec2(u / 0.9, v / 0.9), di = floor(dg), df = fract(dg) - 0.5;
-                float tw = 0.45 + 0.55 * sin(di.y * 0.35 + di.x * 0.9 + uTime * 1.3 + mh21(di) * 6.0);
+                vec2 dg = vec2(u / 1.3, v / 1.3), di = floor(dg), df = fract(dg) - 0.5;
+                float farD = smoothstep(0.2, 0.7, max(fwidth(dg.x), fwidth(dg.y)));
+                float tw = 0.45 + 0.55 * sin(di.y * 0.35 + di.x * 0.9 + uTime * 1.3 + mh21(di) * 6.0 * (1.0 - farD));
                 float dots = mix(smoothstep(0.34, 0.14, length(df)), 0.3, smoothstep(0.35, 0.95, max(fwidth(dg.x), fwidth(dg.y))));
-                col += vec3(0.8, 0.55, 1.0) * dots * tw * step(0.25, mh21(di + seed)) * 1.25;
+                col += vec3(0.8, 0.55, 1.0) * dots * tw * mix(step(0.25, mh21(di + seed)), 0.75, farD) * 0.95;
               } else if (mode > 2.5 && mode < 3.5) {                      // terraced podium: lit floor edges
                 float e = smoothstep(0.74, 0.82, f.y) * step(0.25, mh11(id.y * 3.7 + seed * 9.0));
                 e = mix(e, 0.2, far);
@@ -26261,22 +26281,28 @@ void main() {
               } else if (mode > 3.5) {
                 col += wc * on * win * 0.5;
               } else {
-                col += wc * on * win * 0.85;
+                col += wc * on * win * (vH < 150.0 ? 1.25 : 0.85);
               }
               if (mode > 0.5 && mode < 1.5) {
-                if (vN.z > 0.5) {                                         // made-up dot-matrix glyph column
+                if (vN.z > 0.5) {                                         // S4R2/B: LED media wall. Large invented characters (canvas atlas sampled per LED), running dotted lines, and a gold sparkle programme that wipes in every ~16 s (reel 2 full-03 / full-04)
                   col = vec3(0.02, 0.005, 0.03);
-                  float gw = fw * 0.42, gx = (u - (fw - gw) * 0.5) / gw, gy = (vH - 26.0 - v) / (gw * 1.16), gi = floor(gy), fy = fract(gy) / 0.86;
-                  if (gx > 0.0 && gx < 1.0 && gi >= 0.0 && gi < 10.0 && fy < 1.0) {
-                    vec2 d = vec2(gx, fy) * 9.0, di = floor(d), df = fract(d) - 0.5;
-                    float mx = min(di.x, 8.0 - di.x);
-                    float hb = step(0.52, mh21(vec2(gi * 7.3 + 1.0, di.y))) * step(floor(mh21(vec2(gi, di.y + 40.0)) * 3.0), mx);
-                    float vb = step(0.58, mh21(vec2(gi * 3.1 + 9.0, mx))) * step(floor(mh11(gi * 5.0 + mx) * 4.0), di.y) * step(di.y, 8.0 - floor(mh11(gi * 9.0 + mx) * 3.0));
-                    float g2 = max(hb, vb);
-                    if (abs(gi - 3.0) < 0.5 || abs(gi - 6.0) < 0.5) g2 = step(3.5, di.x) * step(di.x, 4.5) * step(2.0, di.y) * step(di.y, 6.0);
-                    float dotm = mix(smoothstep(0.42, 0.22, length(df)), 0.45, smoothstep(0.4, 1.0, fwidth(d.x)));
-                    col += vec3(1.0, 0.74, 0.86) * g2 * dotm * 1.6 * (0.9 + 0.1 * sin(uTime * 3.0 + gi));
-                  }
+                  float dp = 0.62; vec2 dg = vec2(u, v) / dp, di = floor(dg), df = fract(dg) - 0.5, dc = (di + 0.5) * dp;
+                  float dotm = mix(smoothstep(0.45, 0.18, length(df)), 0.42, smoothstep(0.4, 1.0, fwidth(dg.x)));
+                  float gw = fw * 0.62, cell = gw * 1.06, top = vH - 18.0;
+                  float gxc = (dc.x - (fw - gw) * 0.5) / gw, gyc = (top - dc.y) / cell;
+                  float inG = step(0.0, gxc) * step(gxc, 1.0) * step(0.0, gyc) * step(gyc, 10.0);
+                  float gl = textureLod(tGlyph, vec2(gxc, 1.0 - gyc / 10.0), 0.0).r * inG;
+                  float ph = fract(uTime / 16.0), wipe = smoothstep(0.5, 0.6, ph) * smoothstep(1.0, 0.92, ph);
+                  float gold = step(dc.y / vH, wipe * 1.05 - 0.02 + 0.03 * sin(dc.x * 0.8));
+                  float run = step(0.6, mh21(vec2(di.x, 3.0))) * smoothstep(0.3, 1.0, fract(di.y * 0.035 - uTime * 0.22 + mh11(di.x) * 7.0));
+                  vec3 media = vec3(1.0, 0.7, 0.9) * gl * 2.3 * (0.92 + 0.08 * sin(uTime * 3.0 + floor(gyc))) + vec3(1.0, 0.3, 0.8) * run * 0.3 * (1.0 - gl);
+                  // gold programme: dense twinkling grain, three large characters, slow bright bands rolling up
+                  float tw = step(0.42, mh21(di + floor(uTime * 3.0 + mh21(di) * 5.0) * 0.31));
+                  float g2x = (dc.x - fw * 0.1) / (fw * 0.8), g2y = (vH * 0.78 - dc.y) / (fw * 0.88);
+                  float big = textureLod(tGlyph, vec2(g2x, 1.0 - (floor(g2y) * 2.0 + 6.0 + fract(g2y)) / 10.0), 0.0).r * step(0.0, g2x) * step(g2x, 1.0) * step(0.0, g2y) * step(g2y, 2.0);
+                  float roll = 0.6 + 0.4 * sin(dc.y * 0.07 - uTime * 0.9);
+                  vec3 gmed = vec3(1.0, 0.56, 0.1) * tw * (0.35 + 0.5 * roll) + vec3(1.0, 0.9, 0.45) * big * 2.4;
+                  col += mix(media, gmed, gold) * dotm;
                   float edge = min(u, fw - u);
                   vec2 eg = vec2(u / 1.1, v / 1.1), ei = floor(eg), ef = fract(eg) - 0.5;
                   float spark = step(0.55, mh21(ei + floor(uTime * 1.5 + mh21(ei) * 4.0) * 0.37));
@@ -26290,18 +26316,36 @@ void main() {
                 vec3 sc = hue < 0.3 ? vec3(0.15, 0.9, 1.0) : hue < 0.5 ? vec3(0.2, 0.35, 1.0) : hue < 0.7 ? vec3(1.0, 0.1, 0.15) : hue < 0.85 ? vec3(1.0, 0.95, 1.0) : vec3(1.0, 0.7, 0.2);
                 col += sc * sOn * (0.8 + 0.2 * sin(uTime * 2.0 + sh * 40.0)) * 1.3 * step(0.5, mode < 0.5 || mode > 2.5 ? 1.0 : 0.0);
               }
+              if (vH < 150.0 && (mode < 0.5 || (mode > 2.5 && mode < 3.5))) {             // S4R2/B: media boards on the commercial podiums (moving content, a few hues among the pink)
+                vec2 bg = vec2(u / 17.0, v / 12.0), bi = floor(bg), bf = fract(bg); float bh = mh21(bi + seed * 57.0 + fid * 1.7);
+                float bOn = step(0.58, bh) * step(0.1, bf.x) * step(bf.x, 0.9) * step(0.14, bf.y) * step(bf.y, 0.86) * step(10.0, v) * step(17.0, fw);
+                float hue = fract(bh * 91.0);
+                vec3 bc = hue < 0.42 ? vec3(1.0, 0.5, 0.95) : hue < 0.62 ? vec3(1.0, 0.9, 1.0) : hue < 0.76 ? vec3(0.25, 0.75, 1.0) : hue < 0.9 ? vec3(1.0, 0.5, 0.14) : vec3(1.0, 0.12, 0.3);
+                float pat = 0.55 + 0.45 * sin(bf.y * 18.0 + uTime * (0.6 + bh * 2.0) + bh * 30.0) * sin(bf.x * 7.0 - uTime * 0.4 + bh * 11.0);
+                float cut = 0.35 + 0.65 * mh21(floor(vec2(bf.x * 11.0 + uTime * (bh - 0.5) * 1.5, bf.y * 6.0)) + floor(uTime * 0.5 + bh * 7.0) * 0.37 + bi);
+                col = mix(col, bc * (0.45 + 0.8 * pat) * cut * 1.9, bOn);
+              }
               // roof rim light + shopfront glow at street level
               col += mix(vec3(1.0, 0.3, 0.85), vec3(0.9, 0.75, 1.0), seed) * smoothstep(1.6, 0.6, vH - v) * max(step(0.45, fract(seed * 7.3)) * step(mode, 2.5), step(vH, 150.0) * step(0.3, fract(seed * 3.7))) * 0.9;
               float shop = smoothstep(16.0, 4.0, v) * (0.35 + 0.65 * mh21(vec2(floor(u / 7.0), seed * 40.0)));
-              col += mix(vec3(1.0, 0.45, 0.9), vec3(1.0, 0.92, 1.0), mh21(vec2(floor(u / 7.0), 3.0 + seed))) * shop * 1.1;
+              col += mix(vec3(1.0, 0.45, 0.9), vec3(1.0, 0.92, 1.0), mh21(vec2(floor(u / 7.0), 3.0 + seed))) * shop * 1.7;
             }
             ${END}
           }`);
+        { // S4R2/B: glyph atlas for the lettered tower (invented venue names; 10 cells, top to bottom)
+          const cv = document.createElement('canvas'); cv.width = 128; cv.height = 1280; const g = cv.getContext('2d');
+          g.fillStyle = '#000'; g.fillRect(0, 0, 128, 1280); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 5; g.lineJoin = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = '900 108px "WenQuanYi Zen Hei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
+          Array.from('星河楼｜夜光霓虹酒家').forEach((ch, i) => { if (ch === '｜') g.fillRect(58, i * 128 + 20, 12, 88); else { g.fillText(ch, 64, i * 128 + 68); g.strokeText(ch, 64, i * 128 + 68); } });
+          const tx = new THREE.CanvasTexture(cv); tx.minFilter = THREE.LinearFilter; tx.magFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.colorSpace = THREE.NoColorSpace;
+          m.uniforms.tGlyph = { value: tx };
+        }
         const inst = new THREE.InstancedMesh(geo, m, items.length);
         const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
         items.forEach((it, i) => {
-          Q.setFromAxisAngle(Y, it[5]); P.set(it[0], 0, it[1]); S.set(it[2], it[3], it[4]); M.compose(P, Q, S); inst.setMatrixAt(i, M);
+          Q.setFromAxisAngle(Y, it[5]); P.set(it[0], it[9] ? 0 : GY, it[1]); S.set(it[2], it[3], it[4]); M.compose(P, Q, S); inst.setMatrixAt(i, M);   // it[9]: stands on ORIGIN level (the terrace tower itself)
           info[i * 4] = it[6]; info[i * 4 + 1] = it[7]; info[i * 4 + 2] = it[8]; info[i * 4 + 3] = 0;
+          if (!it[9] && it[3] > 210) mdTops.push([it[0], GY + it[3] + 1.5, it[1]]);
         });
         geo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 4));
         keep(inst, 'mdTowers');
@@ -26327,11 +26371,12 @@ void main() {
           void main(){
             vec3 col = vec3(0.03, 0.008, 0.05);
             if (abs(vN.y) < 0.5) {
-              float y = vL.y, rowH = 6.2, N = 46.0;                       // S3R4/B (reel2 full-07): finer skin, hair-thin pink-violet strokes
+              float y = vL.y, rowH = 9.0, N = 30.0;                       // S3R4/B (reel2 full-07): finer skin, hair-thin pink-violet strokes
               float r = floor(y / rowH), fy = fract(y / rowH);
-              float cx = vUv.x * N + mod(r, 2.0) * 0.5 + floor(mh11(r * 1.37) * 3.0) * 0.25, ci = floor(cx), fx = fract(cx);
+              float tier = floor(r / 5.0), rev = step(0.5, mod(r, 5.0)), tb = 0.78 + 0.22 * mh11(tier * 5.3);   // S4R2/B: stacked tiers (offset stroke phase, a dark reveal row between them), as in reel 2 full-08
+              float cx = vUv.x * N + mod(r, 2.0) * 0.5 + floor(mh11(r * 1.37) * 3.0) * 0.25 + floor(mh11(tier * 3.1) * 4.0) * 0.125, ci = floor(cx), fx = fract(cx);
               float w = fwidth(cx);
-              float lw = 0.085;                                            // box-filtered stroke: thin and dimmer with distance, never a fat bar
+              float lw = 0.12;                                            // box-filtered stroke: thin and dimmer with distance, never a fat bar
               float line = clamp((min(fx + 0.5 * w, 0.5 + lw) - max(fx - 0.5 * w, 0.5 - lw)) / max(w, 1e-4), 0.0, 1.0);
               line = mix(line, 2.0 * lw, smoothstep(0.55, 1.2, w));
               float seg = smoothstep(0.06, 0.11, fy) * smoothstep(0.94, 0.89, fy);
@@ -26340,17 +26385,17 @@ void main() {
               float flick = step(0.02, mh21(vec2(ci, r) + floor(uTime * 2.0) * 0.13));
               float sweep = smoothstep(0.75, 1.0, sin(y * 0.021 + vUv.x * 2.2 - uTime * 0.45));
               float skirt = smoothstep(0.0, 2.5, y - (0.075 + (vUv.x - 0.5) * 0.02) * uDim.y);   // S3R4/B: the media skin runs down to the podium (was 20% dark base)
-              vec3 led = mix(vec3(0.82, 0.16, 1.0), vec3(1.0, 0.4, 0.9), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));
+              vec3 led = mix(vec3(0.92, 0.5, 1.0), vec3(1.0, 0.8, 1.0), clamp(wave * 0.6 + sweep * 0.6, 0.0, 1.0));   // S4R2/B: near-white strokes that bloom (were dim lavender)
               float face = 0.72 + 0.28 * abs(vN.z);
-              col = vec3(0.085, 0.008, 0.14) * (0.6 + 0.4 * skirt);         // the skin itself glows violet between the strokes (bloom into the haze)
-              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 3.1 + 0.03 * wave) * skirt * face;
+              col = vec3(0.13, 0.02, 0.22) * (0.6 + 0.4 * skirt) * (0.45 + 0.55 * rev);         // the skin itself glows violet between the strokes (bloom into the haze)
+              col += led * (line * seg * wave * flick * (1.0 + 0.4 * sweep) * 3.7 * tb * (0.2 + 0.8 * rev) + 0.03 * wave) * skirt * face;
               // dark glazed base under the media skin
               vec2 g = vec2(vUv.x * 64.0, y / 3.4), id = floor(g), f = fract(g);
               col += (1.0 - skirt) * (vec3(1.0, 0.25, 0.85) * step(0.8, mh21(id)) * step(0.2, f.x) * step(0.3, f.y) * 0.4 + vec3(0.9, 0.5, 1.0) * smoothstep(0.8, 0.9, f.y) * step(0.6, mh11(id.y)) * 0.5);
             }
             ${END}
           }`, { uDim: { value: new THREE.Vector3(L[2], L[3], L[2] * 0.82) } });
-        const mesh = keep(new THREE.Mesh(geo, m), 'mdHeroLED'); mesh.position.set(L[0], 0, L[1]); mesh.rotation.y = 0.42;
+        const mesh = keep(new THREE.Mesh(geo, m), 'mdHeroLED'); mesh.position.set(L[0], GY, L[1]); mesh.rotation.y = 0.42;
       }
 
       // ── 4. Curved dark tower with a magenta window grid ─────────────
@@ -26366,24 +26411,29 @@ void main() {
           varying vec3 vN; varying vec2 vUv;
           void main(){
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN); if (dot(n, V) < 0.0) n = -n;
-            vec2 g = vec2(vUv.x * 150.0, vL.y / 3.3), id = floor(g), f = fract(g);                 // S3R4/B: small panes in short irregular lit runs (were hard pink rectangles)
+            vec2 g = vec2(vUv.x * 84.0, vL.y / 4.2), id = floor(g), f = fract(g);                 // S4R2/B: real facade depth: lit apartments in blocks with hot cores, glass that mirrors the haze, ribs, slab edges
             float aa = max(fwidth(g.x), fwidth(g.y)), far = smoothstep(0.35, 0.95, aa);
-            float clus = step(0.9, mh21(floor(id / vec2(3.0 + floor(mh11(id.y) * 5.0), 1.0)) + 2.3)), single = step(0.985, mh21(id + 11.0));
+            float clus = step(0.905, mh21(floor(id / vec2(4.0 + floor(mh11(id.y * 0.37) * 4.0), 2.0 + floor(mh11(floor(id.x / 6.0)) * 2.0))) + 2.3)), single = step(0.99, mh21(id + 11.0));
             float top = smoothstep(${(H * 0.7).toFixed(1)}, ${(H * 0.86).toFixed(1)}, vL.y);
             float band = step(0.72, mh11(id.y * 2.1 + 5.0)) * top * step(0.3, mh21(floor(id / vec2(6.0, 1.0))));
-            float on = max(max(clus * step(0.35, mh21(id)), single), band);
-            on = mix(on, 0.16 + 0.2 * top, far);
-            float win = smoothstep(0.04, 0.14, f.x) * smoothstep(0.96, 0.86, f.x) * smoothstep(0.3, 0.42, f.y) * smoothstep(0.82, 0.7, f.y);
-            win = mix(win, 0.4, far);
-            vec3 wc = mix(vec3(1.0, 0.1, 0.55), vec3(0.8, 0.3, 1.0), mh21(id + 4.4)) * (0.35 + 0.65 * mh21(id * 1.7 + 0.3));
-            vec3 col = vec3(0.012, 0.004, 0.022) + wc * on * win * 0.75;
-            col += vec3(0.3, 0.07, 0.42) * pow(clamp(1.0 - abs(dot(n, V)), 0.0, 1.0), 3.0) * 0.5;            // haze reflected at grazing angles
-            col += vec3(0.02, 0.005, 0.035) * smoothstep(0.75, 0.95, f.y) * (1.0 - far);     // spandrel lines
+            float on = max(max(clus * step(0.3, mh21(id)), single), band);
+            float rb = fract(g.x / 4.0), rib = step(rb, 0.12) * (1.0 - far);
+            on *= 1.0 - rib; on = mix(on, 0.2 + 0.22 * top, far);
+            float win = smoothstep(0.03, 0.1, f.x) * smoothstep(0.97, 0.9, f.x) * smoothstep(0.2, 0.28, f.y) * smoothstep(0.86, 0.78, f.y);
+            win = mix(win, 0.45, far);
+            vec3 wc = mix(vec3(1.0, 0.07, 0.5), vec3(0.95, 0.18, 0.9), mh21(id + 4.4)) * (0.45 + 0.55 * mh21(id * 1.7 + 0.3));
+            float core = smoothstep(0.55, 0.0, length((f - vec2(0.5, 0.58)) * vec2(1.0, 1.5)));
+            vec3 col = vec3(0.012, 0.004, 0.022) + (wc * (0.55 + 0.9 * core) + vec3(1.0, 0.5, 0.8) * core * core * 0.25) * on * win * 0.8;
+            float ndv = abs(dot(n, V)), gt = mh21(id * 0.7 + 5.0), up = exp(-vL.y / 150.0);
+            col += vec3(0.36, 0.07, 0.55) * (pow(1.0 - ndv, 2.5) * (0.48 + 0.2 * gt) + 0.03 * gt) * (1.0 - on) * (0.3 + 0.7 * up) * mix(win, 0.8, far);
+            col *= 1.0 - 0.8 * rib;
+            col += vec3(0.3, 0.06, 0.45) * step(0.12, rb) * step(rb, 0.17) * 0.12 * (1.0 - far) * (0.3 + 0.7 * up);
+            col += vec3(0.06, 0.012, 0.1) * smoothstep(0.86, 0.9, f.y) * (1.0 - far) * (0.35 + up);
             { float bl = step(0.9, mh11(id.y * 1.31 + 7.0)) * step(0.45, mh21(vec2(floor(id.x / 9.0), id.y)));   // detailer p3: lit balcony soffit strips
               col += vec3(1.0, 0.3, 0.6) * bl * mix(smoothstep(0.8, 0.86, f.y) * smoothstep(0.98, 0.92, f.y), 0.12, far) * 0.9; }
             ${END}
           }`, null, { side: THREE.DoubleSide });
-        const mesh = keep(new THREE.Mesh(geo, m), 'mdCurved'); mesh.position.set(L[0], 0, L[1]); mesh.rotation.y = 0.3;
+        const mesh = keep(new THREE.Mesh(geo, m), 'mdCurved'); mesh.position.set(L[0], GY, L[1]); mesh.rotation.y = 0.3;
       }
 
       // ── 5. Tiered round crown with warm rim lights ──────────────────
@@ -26396,23 +26446,23 @@ void main() {
             vec3 V = normalize(cameraPosition - vW);
             vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(n, V) < 0.0) n = -n;
             float y = vL.y - ${T.toFixed(1)}, rad = length(vL.xz), ang = atan(vL.z, vL.x);
-            vec3 warm = vec3(1.0, 0.44, 0.5), pink = vec3(1.0, 0.36, 0.85);          // S3R4/B: rose, not beige
+            vec3 warm = vec3(1.0, 0.6, 0.2), pink = vec3(1.0, 0.36, 0.85);          // S4R2/B: orange-gold rings (reel 2 full-02/03)
             vec3 col = vec3(0.016, 0.005, 0.024);
             if (n.y > 0.6) {                                              // terraces: warm wash, brightest at the wall foot
               float ring = 0.5 + 0.5 * sin(rad * 2.4);
-              col = warm * (0.07 + 0.07 * ring) + pink * 0.03;               // dark decks: only the wall foot catches light
+              col = warm * (0.14 + 0.1 * ring) + pink * 0.03;               // dark decks: only the wall foot catches light
               col *= 0.3 + 1.6 * smoothstep(3.0, 0.3, min(min(abs(rad - 14.5), abs(rad - 9.0)), abs(rad - 12.0)));
               col += vec3(0.02, 0.004, 0.03);
             } else if (n.y < -0.6) {
-              col = warm * 0.4;                                          // lit soffits
+              col = warm * 0.6;                                          // lit soffits
             } else if (y > -32.5) {
               if (rad > 15.5) {                                           // disc rims
                 float e1 = smoothstep(0.7, 0.2, min(abs(y + 26.0), abs(y + 32.0))), e2 = smoothstep(0.6, 0.2, min(abs(y + 12.0), abs(y + 16.0)));
-                col = vec3(0.2, 0.05, 0.18) + warm * (e1 + e2) * 1.2;
+                col = vec3(0.2, 0.05, 0.18) + warm * (e1 + e2) * 1.5;
               } else {                                                    // glazed tiers
                 float ln = smoothstep(0.55, 0.8, fract(y / 1.9));
                 float px = step(0.3, fract(ang * 9.0 / 6.2832 * 4.0));
-                col = mix(pink, vec3(1.0, 0.8, 0.9), mh11(floor(y / 1.9))) * (0.3 + 0.7 * ln) * (0.6 + 0.4 * px) * 0.85;
+                col = mix(pink, vec3(1.0, 0.62, 0.8), mh11(floor(y / 1.9))) * (0.3 + 0.7 * ln) * (0.75 + 0.25 * px) * 0.6;
               }
             } else {                                                      // shaft: pin-stripe lights + sparse windows
               float a = ang / 6.2832 * 28.0, fa = abs(fract(a) - 0.5);
@@ -26420,12 +26470,41 @@ void main() {
               float stripe = mix(1.0 - smoothstep(0.05, 0.07 + w, fa), 0.12, smoothstep(0.4, 1.0, w));
               vec2 id = vec2(floor(a * 2.0), floor(vL.y / 3.6));
               float f2 = fract(vL.y / 3.6);
-              col += vec3(0.95, 0.75, 1.0) * stripe * 0.55 * smoothstep(-110.0, -32.0, y);
+              col += vec3(0.95, 0.75, 1.0) * stripe * 0.55 * smoothstep(-110.0, -32.0, y) + pink * 0.16 * (0.6 + 0.4 * step(0.5, fract(vL.y / 3.6))) * smoothstep(-120.0, -34.0, y);
               col += pink * step(0.86, mh21(id)) * step(0.25, f2) * step(f2, 0.75) * 0.9;
             }
             ${END}
           }`, null, { side: THREE.DoubleSide });
-        const mesh = keep(new THREE.Mesh(geo, m), 'mdCrown'); mesh.position.set(L[0], 0, L[1]); mesh.scale.set(1.5, 1, 1.5);
+        const mesh = keep(new THREE.Mesh(geo, m), 'mdCrown'); mesh.position.set(L[0], GY - 84, L[1]); mesh.scale.set(1.25, 1, 1.25);   // S4R2/B: its crown sits just under the terrace horizon (reel 2 full-02)
+      }
+
+      // ── 5b. S4R2/B: swooping terraced podium at the hero tower's foot (reel 2 full-05..07): stacked oval decks
+      //       with planting, each rim a bright pink-white light line ──────────────────────────────────────────────
+      {
+        const tiers = [[150, 12], [128, 24], [108, 35], [90, 45], [74, 54]], prof = [[tiers[0][0], 0]];
+        tiers.forEach((t, i) => { prof.push([t[0], t[1]]); const nx = tiers[i + 1]; prof.push([nx ? nx[0] : 0.01, t[1]]); });
+        const geo = new THREE.LatheGeometry(prof.map((q) => new THREE.Vector2(q[0], q[1])), 72);
+        const m = mat(VERT_STD, `
+          void main(){
+            vec3 V = normalize(cameraPosition - vW);
+            vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (dot(n, V) < 0.0) n = -n;
+            float rad = length(vL.xz), ang = atan(vL.z, vL.x), y = vL.y;
+            vec3 col = vec3(0.016, 0.005, 0.026);
+            if (n.y > 0.6) {                                              // decks: dark planting, paths, a glow at the parapet
+              float tr = smoothstep(0.45, 0.62, mn21(vec2(ang * 40.0, rad * 0.35)) * 0.6 + mn21(vec2(ang * 110.0, rad * 0.9)) * 0.4);
+              col = mix(vec3(0.07, 0.015, 0.11), vec3(0.008, 0.014, 0.012), tr);
+              float lamp = step(0.93, mh21(floor(vec2(ang * 60.0, rad / 5.0)))) * smoothstep(0.4, 0.1, length(fract(vec2(ang * 60.0, rad / 5.0)) - 0.5));
+              col += vec3(1.0, 0.5, 0.9) * lamp * 1.2;
+            } else {                                                      // fascias: glazed band under a light line at each rim
+              float fy = fract(y / 11.0 - 0.09), ln = smoothstep(0.86, 0.93, fy);
+              vec2 g = vec2(ang * 130.0, y / 3.3), id = floor(g), f = fract(g);
+              float on = step(0.55, mh21(id)) * step(0.15, f.x) * step(0.25, f.y) * step(f.y, 0.8);
+              col += mix(vec3(1.0, 0.25, 0.85), vec3(0.8, 0.45, 1.0), mh21(id + 2.0)) * on * 0.5;
+              col += mix(vec3(1.0, 0.45, 0.95), vec3(1.0, 0.9, 1.0), 0.5 + 0.5 * sin(ang * 3.0 + uTime * 0.4)) * ln * 2.4;
+            }
+            ${END}
+          }`, null, { side: THREE.DoubleSide });
+        const mesh = keep(new THREE.Mesh(geo, m), 'mdPodium'); mesh.position.set(LAND.hero[0] + 34, GY, LAND.hero[1] + 44); mesh.scale.set(1, 1, 0.72); mesh.rotation.y = 0.5;
       }
 
       // ── merge helper (no BufferGeometryUtils in this build) ─────────
@@ -26450,15 +26529,15 @@ void main() {
       {
         const parts = [
           boxAt(-4.2, 9, FY - 0.4, FY, EDGE, 3.2, 0),                     // tiled floor slab
-          boxAt(-16, WX, FY - 0.4, FY + 9, EDGE + 0.02, 20, 1),           // penthouse volume: its +X face is the red wall
+          boxAt(-16, WX, FY - 0.4, FY + 2.7, EDGE + 0.02, 20, 1),            // S4R2/B: 2.7 m screen wall (was 9 m): perspective rakes its top edge across the frame and the towers show above it, as in reel 2 full-02..04           // penthouse volume: its +X face is the red wall
           boxAt(WX, 18, FY, FY + 9, 3, 20, 3),                            // back volume
-          boxAt(WX - 0.02, WX + 0.09, FY, FY + 9, EDGE - 0.03, EDGE + 0.09, 2),   // corner post at the wall end
+          boxAt(WX - 0.02, WX + 0.09, FY, FY + 2.74, EDGE - 0.03, EDGE + 0.09, 2),   // corner post at the wall end
           boxAt(WX, 9, FY, FY + 0.1, EDGE - 0.04, EDGE + 0.1, 2),         // kerb along the ledge
           boxAt(9, 9.14, FY, FY + 0.1, EDGE, 3, 2),
-          boxAt(WX + 0.06, 9, FY + 1.0, FY + 1.035, EDGE + 0.005, EDGE + 0.055, 4),  // slim top rail of the glass
+          boxAt(WX + 0.06, 9, FY + 0.4, FY + 0.43, EDGE + 0.005, EDGE + 0.055, 4),  // slim top rail of the glass
           boxAt(WX + 0.02, WX + 0.07, FY + 1.02, FY + 1.07, EDGE, 3, 2),  // hand rail bar on the wall
         ];
-        for (let x = WX + 2.2; x < 9; x += 2.2) parts.push(boxAt(x, x + 0.03, FY, FY + 1.0, EDGE + 0.015, EDGE + 0.045, 2));   // glass clamps
+        for (let x = WX + 2.2; x < 9; x += 2.2) parts.push(boxAt(x, x + 0.03, FY, FY + 0.4, EDGE + 0.015, EDGE + 0.045, 2));   // glass clamps
         const geo = merge(parts);
         const m = mat(VERT_ID, `
           varying vec3 vN; varying float vId;
@@ -26466,6 +26545,7 @@ void main() {
             vec3 V = normalize(cameraPosition - vW), n = normalize(vN);
             float yy = vL.y - ${FY.toFixed(1)}, dWall = vL.x - (${WX.toFixed(1)});
             vec3 red = vec3(1.0, 0.015, 0.055), col;
+            float rake = 2.7;
             if (vId < 0.5) {
               if (n.y > 0.5) {                                            // mosaic tiles under the red key
                 vec2 t = vL.xz / 0.085, ti = floor(t), tf = fract(t);
@@ -26482,24 +26562,27 @@ void main() {
                 vec3 Lw = normalize(vec3(-dWall, 1.7, 0.0)), Hh = normalize(Lw + V);
                 float spec = pow(max(dot(tn, Hh), 0.0), 36.0);
                 vec3 Rr = reflect(-V, tn); float cityR = smoothstep(0.0, 0.5, -Rr.z) * pow(1.0 - max(dot(tn, V), 0.0), 3.0);
-                col = red * (0.5 + 0.5 * th) * key * sh * gr * wear * 0.95;
+                col = red * (0.35 + 0.65 * th) * key * sh * gr * wear * 0.74;
                 col += vec3(1.0, 0.06, 0.14) * spec * key * sh * gr * 1.1;
                 { vec2 fp = vL.xz - vec2(-3.2, -4.5);                       // detailer p3: figure contact + cast shadow (key is the wall at -X)
                   float ao = 1.0 - 0.8 * exp(-dot(fp * vec2(1.0, 1.15), fp * vec2(1.0, 1.15)) / 0.16);
                   float cst = smoothstep(0.34 + fp.x * 0.1, 0.12, abs(fp.y - 0.02 - fp.x * 0.05)) * smoothstep(-0.15, 0.25, fp.x) * smoothstep(3.4, 0.4, fp.x);
                   col *= ao * (1.0 - 0.62 * cst); }
+                { float wet = smoothstep(0.36, 0.62, mn21(vL.xz * 0.55 + 3.0) * 0.65 + mn21(vL.xz * 2.3) * 0.35);   // S4R2/B: irregular wet, shadowed patches + dead tiles
+                  col *= mix(1.0, 0.22, wet) * (1.0 - 0.75 * step(0.93, th2)); col += vec3(1.0, 0.05, 0.12) * spec * key * wet * 0.9; cityR *= 1.0 + 2.5 * wet; }
                 col += vec3(0.6, 0.08, 0.9) * cityR * gr * 0.22 + vec3(0.012, 0.0, 0.006);
               } else { col = vec3(0.02, 0.003, 0.012) + vec3(0.2, 0.03, 0.22) * max(-n.z, 0.0); }
             } else if (vId < 1.5) {
               if (n.x > 0.5) {                                            // backlit frosted wall panels + thin dark frame
                 float mz = abs(fract(vL.z / 1.6 + 0.5) - 0.5) * 1.6;
-                float fr = max(smoothstep(0.03, 0.018, mz), max(smoothstep(0.03, 0.018, abs(yy - 1.05)), smoothstep(0.03, 0.018, abs(yy - 3.1))));
+                float fr = max(smoothstep(0.03, 0.018, mz), max(smoothstep(0.03, 0.018, abs(yy - 1.05)), smoothstep(0.07, 0.04, rake - yy)));
                 fr = max(fr, smoothstep(0.1, 0.07, yy));
                 float glow = 0.75 + 0.3 * sin(yy * 0.8 + 0.5) + 0.12 * mn21(vec2(vL.z * 0.8, yy * 0.8));
                 // S3R4/B: not a flat plane. Each frosted panel has a hot core (the tube behind it) and falls off to its frame;
                 // the wall dims toward the ceiling and away from the ledge; a faint diffuser grain
                 glow *= (0.5 + 0.62 * exp(-mz * mz * 4.5)) * (0.34 + 0.66 * smoothstep(6.5, 0.6, yy)) * (0.6 + 0.4 * smoothstep(14.0, -4.0, vL.z));
                 glow *= 0.9 + 0.16 * mn21(vec2(vL.z * 40.0, yy * 40.0));
+                glow *= (0.66 + 0.34 * mn21(vec2(vL.z * 1.3, yy * 0.7) + 7.0)) * (1.0 - 0.3 * smoothstep(0.5, 0.8, mn21(vec2(vL.z * 9.0, yy * 0.6)))) * (0.5 + 0.5 * smoothstep(0.0, 0.8, yy));   // S4R2/B: grime, drip streaks, darker foot
                 col = mix(red * glow * 0.75 + vec3(0.0, 0.0, 0.03), vec3(0.03, 0.0, 0.008), fr);
               } else { col = vec3(0.016, 0.004, 0.02) + vec3(0.28, 0.06, 0.4) * max(-n.z, 0.0) * 0.25; }
             } else if (vId < 2.5) {
@@ -26518,7 +26601,7 @@ void main() {
         keep(new THREE.Mesh(geo, m), 'mdLedge');
         // detailer p3: laminated glass balustrade — fresnel reflection of the red terrace, greenish-dark edge
         // tint, faint vertical smears and a bright polished top edge (alpha-blended, one draw).
-        const glass = new THREE.Mesh(new THREE.PlaneGeometry(13 - 0.06, 1.0).translate(WX + 6.53, FY + 0.5, EDGE + 0.03),
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(13 - 0.06, 0.4).translate(WX + 6.53, FY + 0.2, EDGE + 0.03),   // S4R2/B: knee-high parapet glass (reel 2 has no waist rail across the view)
           mat(VERT_STD, `
             varying vec3 vN; varying vec2 vUv;
             void main(){
@@ -26658,11 +26741,14 @@ void main() {
             vec3 p = position, b = p - vec3(${FIG.x.toFixed(2)}, ${FIG.y.toFixed(2)}, ${FIG.z.toFixed(2)});
             if (aId < 0.4) {                                              // the hem breathes a little in the wind
               float k = smoothstep(0.9, 0.0, b.y);
-              p.xz += vec2(sin(uTime * 0.6 + b.y * 2.0 + b.x * 5.0), cos(uTime * 0.5 + b.y * 1.6)) * 0.006 * k * k;
+              float gust = 0.5 + 0.5 * sin(uTime * 0.23) * sin(uTime * 0.31 + 1.0);   // S4R2/B: a real (still subtle) breeze with slow gusts
+              p.xz += vec2(sin(uTime * 0.6 + b.y * 2.0 + b.x * 5.0), cos(uTime * 0.5 + b.y * 1.6)) * (0.01 + 0.012 * gust) * k * k;
+              p.z += sin(uTime * 1.3 - b.y * 6.0 + b.x * 4.0) * 0.007 * k * (0.4 + gust) * smoothstep(1.0, 0.7, b.y);
             } else if (aId > 2.03) {                                      // locks sway from the nape down
               float k = smoothstep(1.55, 1.0, b.y), ph = fract(aId) * 20.0;
-              p.x += (sin(uTime * 0.7 + b.y * 3.0 + ph) * 0.007 + sin(uTime * 1.9 + ph * 2.0) * 0.002) * k;
-              p.z += sin(uTime * 0.55 + b.y * 4.0 + ph * 1.3) * 0.004 * k;
+              float gust = 0.5 + 0.5 * sin(uTime * 0.23) * sin(uTime * 0.31 + 1.0);
+              p.x += (sin(uTime * 0.7 + b.y * 3.0 + ph) * 0.012 * (0.5 + gust) + sin(uTime * 1.9 + ph * 2.0) * 0.004 + 0.012 * gust) * k;
+              p.z += sin(uTime * 0.55 + b.y * 4.0 + ph * 1.3) * 0.008 * k;
             }
             vB = b; vL = p; vN = normal; vId = aId;
             vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
@@ -26696,7 +26782,7 @@ void main() {
               col = base * (0.04 + 1.1 * wrap * wrap * wrap) * occ;
               col += vec3(1.0, 0.035, 0.1) * (aniso * (0.25 + 0.75 * dk) * 0.6 + sheen * 0.32 * (0.1 + 0.9 * wrap * wrap)) * occ;
               col += vec3(1.0, 0.3, 0.4) * pow(nh, 300.0) * dk * 0.5;
-              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.12 + fres * 0.16);
+              col += cityC * (pow(max(dot(nn, Lc), 0.0), 2.0) * 0.12 + fres * 0.16) + base * 0.3 * occ;
               col *= wallOcc;
               if (vId > 0.4 && vId < 0.8) col = col * 0.7 + vec3(0.05, 0.0, 0.006);     // waistband / tie string: matte
             } else if (vId < 1.5) {
@@ -26707,7 +26793,7 @@ void main() {
               float sp = pow(max(dot(n, normalize(Lk + V)), 0.0), 26.0) * 0.16;
               float hairSh = 1.0 - 0.5 * smoothstep(1.16, 1.36, vB.y) * smoothstep(0.02, 0.1, vB.z) * smoothstep(0.19, 0.1, abs(vB.x));   // the hair shades the back
               col = (skin * vec3(1.0, 0.36, 0.42) * (0.03 + 0.95 * w2) + sss + vec3(1.0, 0.3, 0.35) * sp * wrap) * hairSh;
-              col += cityC * (max(dot(n, Lc), 0.0) * 0.12 + fres * 0.14);
+              col += cityC * (max(dot(n, Lc), 0.0) * 0.12 + fres * 0.14) + skin * vec3(1.0, 0.3, 0.38) * 0.26;
             } else {
               // hair: Kajiya-Kay strands along each lock, per-lock tone, light blonde under the red key
               float lr = clamp((vId - 2.06) / 0.9, 0.0, 1.0), shell = step(vId, 2.03);
@@ -26722,14 +26808,17 @@ void main() {
               float tH2 = dot(normalize(tg + n * 0.25), Hh), sinTH2 = sqrt(max(1.0 - tH2 * tH2, 0.0));
               float spec = pow(sinTH, 60.0) * 0.55 + pow(sinTH2, 14.0) * 0.4;
               float depth = 0.45 + 0.55 * smoothstep(1.02, 1.5, vB.y);                // tips thin out and darken
-              vec3 hc = mix(vec3(1.0, 0.035, 0.13), vec3(1.0, 0.12, 0.25), lr) * 1.15;      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
+              vec3 hc = mix(vec3(1.0, 0.05, 0.09), vec3(1.0, 0.17, 0.15), lr) * 0.95;   // S4R2/B: warm blonde under the red key (was pale pink-grey)      // S3R4/B: bright blonde soaked in the red key (was a matte dark-red helmet)
               col = hc * (0.05 + 0.95 * wrap * wrap) * (0.5 + 0.5 * st) * (0.7 + 0.3 * lr);
-              col += vec3(1.0, 0.2, 0.3) * spec * (0.15 + 0.85 * wrap * wrap) * (0.4 + 0.6 * st) * 0.5;
+              col += vec3(1.0, 0.45, 0.28) * spec * (0.15 + 0.85 * wrap * wrap) * (0.4 + 0.6 * st) * 0.6;
               col += vec3(1.0, 0.14, 0.36) * fres * (0.35 + 0.65 * st) * 0.4;               // red-pink rim: the back-lit halo of loose strands
               float tc = sqrt(max(1.0 - pow(dot(tg, normalize(Lc + V)), 2.0), 0.0));
-              col += cityC * (pow(tc, 20.0) * 0.03 + max(dot(n, Lc), 0.0) * 0.08 + fres * 0.06) * (0.5 + 0.5 * st);
+              col += cityC * (pow(tc, 20.0) * 0.03 + max(dot(n, Lc), 0.0) * 0.02 + fres * 0.02) * (0.5 + 0.5 * st);
+              col += hc * vec3(1.0, 0.6, 0.7) * 0.2 * (0.45 + 0.55 * st);                      // S4R2/B: red floor bounce, the shadow side stays hot pink (was a pale beige shell from the right)
               col *= mix(depth, 0.62, shell);
             }
+            { vec3 L2 = normalize(vec3(0.95, 0.2, 0.25)); float k2 = pow(max(dot(n, L2), 0.0), 1.5);   // S4R2/B: the red-lit room behind the camera fills the side that faces it (she was a dark violet mannequin from her right)
+              col += (sat ? vec3(0.24, 0.003, 0.016) : vId < 1.5 ? vec3(0.5, 0.03, 0.055) : vec3(0.6, 0.04, 0.075)) * k2 * 0.5; }
             ${END}
           }`, null, { side: THREE.DoubleSide });
         keep(new THREE.Mesh(geo, m), 'mdFigure');
@@ -26744,15 +26833,64 @@ void main() {
           void main(){ vec3 d = normalize(vD); float h = d.y;
             vec3 col = mix(uFogCol * 1.9, uFogCol, smoothstep(-0.5, 0.02, h));                 // street-glow haze below the horizon
             col = mix(col, uSkyTop, smoothstep(0.0, 0.62, h));
-            col += vec3(0.5, 0.08, 0.55) * exp(-abs(h) * 9.0) * 0.16;                           // bright band where the city lights the haze
+            col += vec3(0.5, 0.08, 0.55) * exp(-abs(h) * 9.0) * 0.3 + vec3(0.32, 0.05, 0.4) * exp(-max(h, 0.0) * 3.0) * 0.12;   // S4R2/B: the haze brightens toward the horizon (reel 2 full-03)
             gl_FragColor = vec4(col, 1.0);
             #include <colorspace_fragment>
           }`,
       })), 'mdSky');
       sky.renderOrder = -60;
 
+      // ── 8b. S4R2/B: moving lights + drifting haze (reel 2: the air over the city is alive) ──
+      //   one Points draw: red aircraft-warning beacons blinking on the tall roofs, a dozen craft crossing between
+      //   the towers (white nav light + red strobe), and two soft noise sheets of violet haze drifting over the streets.
+      {
+        const pos = [], dir = [], col = [];
+        const push = (p, d, c) => { pos.push(p[0], p[1], p[2]); dir.push(d[0], d[1], d[2], d[3]); col.push(c[0], c[1], c[2], c[3]); };
+        for (const t of mdTops) push(t, [0, 0, 0, rnd()], [1.0, 0.06, 0.1, 0.5 + rnd() * 0.5]);
+        for (const k of ['hero', 'curved', 'letter']) { const L = LAND[k]; push([L[0], GY + L[3] + 2, L[1]], [0, 0, 0, rnd()], [1.0, 0.06, 0.1, 0.7]); }
+        for (let i = 0; i < 14; i++) {
+          const az = (rnd() - 0.5) * 2.2, r = 180 + rnd() * 700, y = GY + 90 + rnd() * 330, ha = az + Math.PI / 2 + (rnd() - 0.5) * 1.2, len = (700 + rnd() * 900) * (rnd() < 0.5 ? -1 : 1);
+          const sx = Math.sin(az) * r - Math.sin(ha) * len * 0.5, sz = -Math.cos(az) * r + Math.cos(ha) * len * 0.5, ph = rnd(), sp = 0.012 + rnd() * 0.02;
+          const d = [Math.sin(ha) * len, (rnd() - 0.5) * 40, -Math.cos(ha) * len];
+          push([sx, y, sz], [d[0], d[1], d[2], ph], [1.0, 0.92, 1.0, -sp]);                          // nav light (steady)
+          push([sx - d[0] * 0.004, y + 0.6, sz - d[2] * 0.004], [d[0], d[1], d[2], ph], [1.0, 0.1, 0.12, -sp - 100.0]);   // tail strobe
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+        g.setAttribute('aDir', new THREE.BufferAttribute(new Float32Array(dir), 4));
+        g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(col), 4));
+        const pm = new THREE.ShaderMaterial({ uniforms: { uTime, uPx: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+          vertexShader: `attribute vec4 aDir; attribute vec4 aCol; uniform float uTime, uPx; varying vec4 vC;
+            void main(){ vec3 p = position; float k = 1.0;
+              if (aCol.a < 0.0) { float strobe = step(aCol.a, -50.0), sp = -aCol.a - strobe * 100.0, u = fract(uTime * sp + aDir.w);
+                p += aDir.xyz * u; k = smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.94, u) * mix(1.0, step(0.82, fract(uTime * 1.1 + aDir.w * 7.0)) * 1.6, strobe); }
+              else k = 0.25 + 0.75 * smoothstep(0.35, 0.5, abs(fract(uTime * aCol.a * 0.8 + aDir.w) - 0.5) * 2.0 * 0.6 + 0.1 * sin(uTime * 3.0 + aDir.w * 20.0));
+              vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0); float d = -mv.z;
+              vC = vec4(aCol.rgb * k * (0.5 + 0.5 * exp(-d * 0.0012)), 1.0);
+              gl_PointSize = clamp(uPx * 520.0 / max(d, 1.0), 2.0, 7.0); gl_Position = projectionMatrix * mv; }`,
+          fragmentShader: `varying vec4 vC; void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(q)); gl_FragColor = vec4(vC.rgb * a * a * 2.6, 1.0);
+            #include <colorspace_fragment>
+          }` });
+        const pts = keep(new THREE.Points(g, pm), 'mdAirLights'); pts.renderOrder = 6;
+        pts.onBeforeRender = (r) => { pm.uniforms.uPx.value = r.getDrawingBufferSize(new THREE.Vector2()).y / 1080; };
+        // haze sheets
+        const hg = new THREE.PlaneGeometry(3200, 3200).rotateX(-Math.PI / 2);
+        const hm = new THREE.ShaderMaterial({ uniforms: { uTime, uFogCol }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
+          vertexShader: 'varying vec3 vW; varying vec3 vL; void main(){ vL = position; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+          fragmentShader: `uniform float uTime; uniform vec3 uFogCol; varying vec3 vW; varying vec3 vL;
+            float hh(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+            float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y); }
+            void main(){ vec2 p = vL.xz + vW.y * 3.0; vec3 tc = vW - cameraPosition; float d = length(tc);
+              float n = nn(p * 0.0035 + uTime * vec2(0.012, 0.005)) * 0.55 + nn(p * 0.011 - uTime * vec2(0.016, 0.007)) * 0.3 + nn(p * 0.034 + uTime * vec2(0.02, -0.015)) * 0.15;
+              float a = smoothstep(0.38, 0.78, n) * smoothstep(1500.0, 500.0, length(vL.xz)) * smoothstep(40.0, 160.0, d) * smoothstep(0.02, 0.2, abs(tc.y) / d);
+              gl_FragColor = vec4(uFogCol * vec3(1.7, 1.25, 1.6) * a * 0.8, 1.0);
+              #include <colorspace_fragment>
+            }` });
+        for (const y of [GY + 34, GY + 92]) { const h = keep(new THREE.Mesh(hg, hm), 'mdHaze'); h.position.y = y; h.renderOrder = 4; }
+      }
+
       // ── 9. Scene grade: enter / exit ────────────────────────────────
-      const GRADE = { fog: '#56127a', background: '#330b3f', skyTop: '#10021d', density: 0.0012, bloom: 0.34, vig: 0.9, expo: 0.62 };
+      const GRADE = { fog: '#5c1482', background: '#330b3f', skyTop: '#260838', density: 0.0012, bloom: 0.34, vig: 0.9, expo: 0.62 };
       const O = (v) => [v[0] + ORIGIN.x, v[1] + ORIGIN.y, v[2] + ORIGIN.z];
       const api = { active: false, origin: ORIGIN.toArray(), root, grade: GRADE, landmarks: LAND, figure: O(FIG.toArray()) };
       let saved = null;
@@ -26811,9 +26949,9 @@ void main() {
       // ── 10. Cameras (world coordinates; 9:16 framing first) + handheld drift ──
       const hero = LAND.hero;
       api.cams = {
-        floorRise:    { from: { pos: O([-0.7, FY + 0.17, 1.3]), look: O([-1.7, FY, -0.5]), fov: 62 }, pos: O([-0.9, FY + 1.5, 1.2]), look: O([-9.5, FY - 1.5, -57]), fov: 64, dur: 5.5 },
-        overShoulder: { from: { pos: O([-1.45, FY + 1.56, -1.5]), look: O([-40, FY - 6, -160]), fov: 54 }, pos: O([-1.45, FY + 1.62, -2.6]), look: O([-180.8, FY - 70, -326.2]), fov: 50, dur: 7 },   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
-        wideLedge:    { from: { pos: O([-0.5, FY + 1.6, 1.0]), look: O([-8.3, FY - 4.4, -58.9]), fov: 70 }, pos: O([-1.7, FY + 1.5, -1.0]), look: O([-17.7, FY - 5, -56.8]), fov: 58, dur: 8 },   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
+        floorRise:    { from: { pos: O([-1.3, FY + 0.17, 2.2]), look: O([-2.2, FY, 0.3]), fov: 66 }, pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72, dur: 5.5 },   // S4R2/B: ends on reel 2 full-02 (wall, figure, curved + lettered towers, crown low right, sky)
+        overShoulder: { from: { pos: O([-1.2, FY + 1.6, -2.6]), look: O([-129, FY - 10, -156.5]), fov: 60 }, pos: O([-2.0, FY + 1.66, -3.9]), look: O([-256.6, FY - 85, -214]), fov: 62, dur: 7 },   // S4R2/B: looks down over the rail at the hero tower's foot (reel 2 full-05 -> full-07)   // S3R4/B: hair at the left edge, hero centre-right (reel2 full-07)
+        wideLedge:    { from: { pos: O([-1.5, FY + 1.6, -1.2]), look: O([-15.6, FY + 3.4, -57]), fov: 72 }, pos: O([-1.4, FY + 1.62, -2.0]), look: O([-24.6, FY + 4.4, -57]), fov: 70, dur: 8 },   // S4R2/B: reel 2 full-03 -> full-04 (push in, pan left onto the hero tower edge)   // S3R4/B: closer, the figure fills the frame (reel2 full-04)
       };
       const nz = (t, a, b, c) => Math.sin(t * a + c) * 0.55 + Math.sin(t * b + c * 2.3) * 0.3 + Math.sin(t * (a + b) * 1.7 + c * 0.7) * 0.15;
       api.handheld = (pos, look, t, amp) => {
@@ -26827,7 +26965,7 @@ void main() {
       };
       api.pose = (name, t, amp) => {
         const c = api.cams[name]; if (!c) return null;
-        let u = Math.max(0, Math.min(1, (t || 0) / c.dur)); u = u * u * (3 - 2 * u);
+        const tt = Math.max(0, (t || 0) / c.dur); let u = Math.min(1, tt); u = u * u * (3 - 2 * u); u = u * 0.88 + 0.12 * Math.min(tt, 3);   // S4R2/B: the move never stalls: a slow creep runs under the ease and continues past dur
         const f = c.from || c, mixv = (a, b) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
         const h = api.handheld(mixv(f.pos, c.pos), mixv(f.look, c.look), t || 0, amp);
         h.fov = f.fov + (c.fov - f.fov) * u;
@@ -27298,9 +27436,27 @@ void main(){
         ds.forEach((d, i) => { dig(a, 8, X0 + xs[i], Y0 + 14, 32, 44, '#07140c'); dig(e, d, X0 + xs[i], Y0 + 14, 32, 44, '#28ff70'); });
         e.fillStyle = '#28ff70'; e.fillRect(X0 + 125, Y0 + 26, 5, 5); e.fillRect(X0 + 125, Y0 + 42, 5, 5);
       }
+      {   // S4R2/B small dash screen: (384,0)-(512,176). A nav display: grid, a route, bars, a red marker
+        const X0 = 384, W = 128, H = 176;
+        a.fillStyle = '#04070a'; a.fillRect(X0, 0, W, H); a.strokeStyle = '#30363e'; a.lineWidth = 4; a.strokeRect(X0 + 2, 2, W - 4, H - 4);
+        e.strokeStyle = '#0a3a55'; e.lineWidth = 1; for (let i = 1; i < 6; i++) { e.beginPath(); e.moveTo(X0 + 8 + i * 19, 10); e.lineTo(X0 + 8 + i * 19, 118); e.stroke(); e.beginPath(); e.moveTo(X0 + 8, 10 + i * 18); e.lineTo(X0 + W - 8, 10 + i * 18); e.stroke(); }
+        e.strokeStyle = '#25c8ff'; e.lineWidth = 3; e.beginPath(); e.moveTo(X0 + 14, 110); e.lineTo(X0 + 40, 84); e.lineTo(X0 + 62, 90); e.lineTo(X0 + 84, 46); e.lineTo(X0 + 112, 24); e.stroke();
+        e.fillStyle = '#ff2838'; e.beginPath(); e.arc(X0 + 84, 46, 5, 0, 6.3); e.fill();
+        e.fillStyle = '#bfefff'; e.fillRect(X0 + 12, 128, 44, 5); e.fillRect(X0 + 12, 138, 30, 4); e.fillStyle = '#1890ff'; for (let i = 0; i < 7; i++) e.fillRect(X0 + 66 + i * 8, 164 - (8 + (i * 29) % 26), 5, 8 + (i * 29) % 26);
+        e.fillStyle = '#ffb030'; e.fillRect(X0 + 12, 150, 22, 14);
+      }
+      {   // S4R2/B dash LED strip: (256,184)-(446,220), plus two flat emissive swatches (red, warm) below it for pilot lights / lamp ghosts
+        const X0 = 256, Y0 = 184;
+        a.fillStyle = '#0a0c0f'; a.fillRect(X0, Y0, 190, 36); a.fillStyle = '#22262c'; for (let i = 0; i < 12; i++) a.fillRect(X0 + 8 + i * 15, Y0 + 22, 9, 3);
+        const LC = ['#ff2838', '#ffb030', '#30ff80', '#30d0ff', '#30d0ff', '#ff2838', '#30ff80', '#ffb030', '#30d0ff', '#ff2838', '#30ff80', '#30d0ff'];
+        LC.forEach((c, i) => { if (i % 5 === 3) return; e.fillStyle = c; e.fillRect(X0 + 9 + i * 15, Y0 + 9, 6, 6); });
+        e.fillStyle = '#ff2030'; e.fillRect(400, 228, 32, 24);
+        { const rg = e.createRadialGradient(466, 238, 0, 466, 238, 17); rg.addColorStop(0, '#ffb060'); rg.addColorStop(0.35, '#a05a20'); rg.addColorStop(1, '#000'); e.fillStyle = rg; e.fillRect(446, 220, 40, 36); }   // soft warm blob (lamp ghost)
+      }
       const mkTex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; return t; };
       const tAlb = mkTex(cA), tEm = mkTex(cE);
       const UV_BOOM = [0, 1 - 176 / AH, 384 / AW, 1], UV_CLOCK = [0, 0, 256 / AW, 72 / AH], UV_NONE = [0.98, 0.3, 0.99, 0.31];
+      const UV_SCR = [384 / AW, 1 - 176 / AH, 1, 1], UV_LED = [256 / AW, 36 / AH, 446 / AW, 72 / AH], UV_RED = [404 / AW, 8 / AH, 428 / AW, 24 / AH], UV_AMB = [446 / AW, 0, 486 / AW, 36 / AH];
 
       // ── merged view-space geometry builder ───────────────────────────────
       const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _nm = new THREE.Matrix3();
@@ -27349,18 +27505,30 @@ void main(){
       const KITS = {
         // reel full-05: aircraft / cable-car cabin. Dashboard low in frame, boombox bottom-left, clock to its right.
         cabin: { key: [0.10, 0.26, 0.62], pane: 0.8, rot: [0.0, 0.09, -0.055], build(b) {
-          b.tube([nx(-0.58, 0.85), -1.2, -0.85], [nx(-0.54, 0.85), 1.2, -0.86], 0.015, { col: DARK, gloss: 0.5, anc: -1 });       // near pillar
-          b.tube([nx(-0.30, 0.95), -1.2, -0.95], [nx(-0.27, 0.95), 1.2, -0.96], 0.019, { col: DARK, gloss: 0.5, anc: -1 });       // second pillar
+          b.tube([nx(-0.80, 0.85), -1.2, -0.85], [nx(-0.46, 0.85), 1.2, -0.86], 0.011, { col: DARK, gloss: 0.7, anc: -1 });       // S4R2/B: raked stay rods (reel full-05), were two plumb pillars
+          b.tube([nx(-0.50, 0.95), -1.2, -0.95], [nx(-0.25, 0.95), 1.2, -0.96], 0.014, { col: DARK, gloss: 0.7, anc: -1 });
+          for (let i = 0; i < 10; i++) {                                                                                          // S4R2/B: bowed glazing bar across the canopy
+            const x0 = -1.7 + i * 0.34, x1 = x0 + 0.34, yb = (x) => 0.40 - 0.05 * x * x, zb = (x) => -1.62 + 0.09 * x * x;
+            b.tube([x0, yb(x0), zb(x0)], [x1, yb(x1), zb(x1)], 0.013, { col: DARK, gloss: 0.8, seg: 8 });
+          }
+          b.box([0.37, -0.385, -1.10], [0.15, 0.115, 0.03], [-0.32, -0.5, 0.03], { col: [0.1, 0.105, 0.12], gloss: 0.8, uv: UV_SCR, em: 0.75 });   // S4R2/B: small nav screen on a stalk
+          b.tube([0.37, -0.45, -1.10], [0.38, -0.56, -1.08], 0.009, { col: [0.08, 0.08, 0.09], gloss: 0.6, seg: 8 });
+          b.box([0.02, -0.505, -1.44], [0.62, 0.036, 0.02], [-0.75, 0, 0], { col: DARK, gloss: 0.6, uv: UV_LED, em: 1.0 });            // S4R2/B: switch row with pilot LEDs under the cowl
           b.box([0, -0.60, -1.02], [7, 0.1, 1.5], [0.03, 0, 0], { col: DARK, gloss: 0.6 });                                      // dashboard top
           b.tube([-3.5, -0.535, -1.74], [3.5, -0.535, -1.74], 0.032, { col: DARK, gloss: 0.85, seg: 12 });                          // cowl roll (gasket highlight)
           b.box([0, -0.495, -1.80], [7, 0.02, 0.05], [0.5, 0, 0], { col: METAL, gloss: 0.9 });                                       // glazing bead
-          b.box([-0.115, -0.375, -1.02], [0.33, 0.145, 0.095], [-0.3, 0.52, -0.05], { col: [0.03, 0.032, 0.036], gloss: 0.5, uv: UV_BOOM, em: 1.0 });   // boombox
-          b.box([-0.115, -0.295, -1.05], [0.25, 0.011, 0.028], [-0.3, 0.52, -0.05], { col: METAL, gloss: 0.8 });                         // its handle
-          b.tube([-0.24, -0.30, -1.12], [-0.13, 0.06, -1.14], 0.0026, { col: [0.2, 0.21, 0.23], gloss: 0.9, seg: 6 });               // antenna
-          b.box([0.20, -0.40, -1.02], [0.125, 0.05, 0.065], [-0.3, -0.3, 0.05], { col: [0.035, 0.038, 0.044], gloss: 0.7, uv: UV_CLOCK, em: 0.6 });   // clock
-          b.box([0.20, -0.43, -1.02], [0.145, 0.014, 0.085], [-0.3, -0.3, 0.05], { col: DARK, gloss: 0.6 });
+          b.box([-0.12, -0.40, -0.98], [0.39, 0.17, 0.12], [-0.5, 0.5, -0.06], { col: [0.2, 0.205, 0.22], gloss: 0.5, uv: UV_BOOM, em: 1.0 });   // S4R2/B: larger, leaned back, its top and side catch the dome lamp   // boombox
+          b.box([-0.125, -0.30, -1.04], [0.30, 0.012, 0.03], [-0.5, 0.5, -0.06], { col: [0.26, 0.27, 0.29], gloss: 0.8 });                         // its handle
+          b.tube([-0.27, -0.31, -1.10], [-0.16, 0.06, -1.14], 0.0026, { col: [0.2, 0.21, 0.23], gloss: 0.9, seg: 6 });               // antenna
+          b.box([0.20, -0.40, -1.02], [0.125, 0.05, 0.065], [-0.42, -0.42, 0.06], { col: [0.13, 0.135, 0.15], gloss: 0.7, uv: UV_CLOCK, em: 0.6 });   // clock
+          b.box([0.20, -0.43, -1.02], [0.145, 0.014, 0.085], [-0.42, -0.42, 0.06], { col: [0.06, 0.062, 0.07], gloss: 0.6 });
           b.box([0, 0.70, -1.1], [7, 0.16, 0.7], [-0.05, 0, 0], { col: DARK, gloss: 0.3 });                                           // roof header
           b.tube([-3.5, 0.70, -1.42], [3.5, 0.70, -1.42], 0.022, { col: DARK, gloss: 0.7, seg: 10 });
+        }, ghost(b) {   // S4R2/B: what the canopy glass mirrors: the clock, the EQ / tuner, the nav screen and the pilot LEDs (dim, soft, upside down, above the cowl)
+          b.box([0.34, -0.56, -2.5], [0.34, 0.135, 0.001], [0, 0, Math.PI], { uv: UV_CLOCK, em: 0.28 });
+          b.box([-0.34, -0.42, -2.6], [0.80, 0.36, 0.001], [0, 0, Math.PI], { uv: UV_BOOM, em: 0.3 });
+          b.box([0.74, -0.44, -2.55], [0.36, 0.28, 0.001], [0, 0, Math.PI], { uv: UV_SCR, em: 0.22 });
+          b.box([0.03, -0.585, -2.1], [0.9, 0.05, 0.001], [0, 0, Math.PI], { uv: UV_LED, em: 0.4 });
         } },
         // reel full-06 / 07: a high apartment window. Deep jambs, glossy sill, one mullion, a mug and books on the sill.
         apartment: { key: [0.07, 0.24, 0.36], pane: 0.55, build(b) {
@@ -27380,6 +27548,20 @@ void main(){
           b.box([-0.14, sy + 0.012, -1.12], [0.17, 0.024, 0.12], [0, 0.3, 0], { col: [0.03, 0.02, 0.02], gloss: 0.3 });               // books
           b.box([-0.135, sy + 0.034, -1.12], [0.15, 0.02, 0.11], [0, 0.12, 0], { col: [0.02, 0.026, 0.034], gloss: 0.3 });
           b.cyl([-0.12, sy + 0.075, -1.11], 0.022, 0.06, null, { col: [0.03, 0.045, 0.04], gloss: 0.9, seg: 10 });                    // small jar
+          // S4R2/B interior hints: a half-drawn roller blind with its bottom bar and cord, a curtain gathered at the left jamb,
+          // a router with a red pilot light on the sill
+          const ty = ny(0.9, z);
+          for (let i = 0; i < 7; i++) b.box([0, ty - 0.012 - i * 0.024, z + 0.03], [2 * xi, 0.019, 0.003], [0.7, 0, 0], { col: [0.07, 0.078, 0.088], gloss: i % 2 ? 0.12 : 0.3 });   // venetian slats
+          b.tube([-xi, ty - 0.172, z + 0.035], [xi, ty - 0.172, z + 0.035], 0.008, { col: METAL, gloss: 0.8, seg: 8 });
+          b.tube([xi * 0.72, ty - 0.17, z + 0.05], [xi * 0.72, ty - 0.46, z + 0.055], 0.0016, { col: [0.2, 0.2, 0.22], gloss: 0.5, seg: 5 });
+          b.cyl([xi * 0.72, ty - 0.47, z + 0.055], 0.007, 0.022, null, { col: [0.2, 0.2, 0.22], gloss: 0.8, seg: 8 });
+          for (let i = 0; i < 6; i++) b.tube([-xi - 0.03 + i * 0.034, -1.6, z + 0.2 + 0.03 * (i % 2)], [-xi - 0.025 + i * 0.03, 1.6, z + 0.19 + 0.03 * (i % 2)], 0.024 - 0.002 * i, { col: [0.05, 0.047, 0.058], gloss: i % 2 ? 0.13 : 0.2, anc: -1, seg: 10 });
+          b.box([0.34, sy + 0.016, -1.16], [0.16, 0.032, 0.1], [0, -0.25, 0], { col: [0.03, 0.03, 0.034], gloss: 0.6 });
+          b.box([0.30, sy + 0.018, -1.105], [0.012, 0.008, 0.002], [0, -0.25, 0], { col: DARK, gloss: 0.3, uv: UV_RED, em: 1.6 });
+          b.box([0.325, sy + 0.018, -1.111], [0.008, 0.006, 0.002], [0, -0.25, 0], { col: DARK, gloss: 0.3, uv: UV_RED, em: 0.5 });
+        }, ghost(b) {   // S4R2/B: the room mirrored in the pane: a warm lamp far behind the camera, the router's pilot light
+          b.box([-0.5, 0.1, -3.4], [0.9, 1.0, 0.001], null, { uv: UV_AMB, em: 0.2 });
+          b.box([0.62, -0.47, -2.6], [0.03, 0.02, 0.001], null, { uv: UV_RED, em: 0.5 });
         } },
         // reel full-03 / 04: leaning over a balcony rail, looking down the canyon. Outdoors: no pane.
         balcony: { key: [0.07, 0.2, 0.42], pane: 0, build(b) {
@@ -27410,19 +27592,35 @@ uniform float uTime, uAmb, uKeyK; uniform vec3 uKey; uniform sampler2D tAlb, tEm
 varying vec3 vP, vN, vFx; varying vec2 vUv; varying vec4 vCol;
 void main(){
   vec3 n = normalize(vN), V = normalize(-vP);
-  vec3 alb = mix(vCol.rgb, texture2D(tAlb, vUv).rgb * 0.5, vFx.z);
+  vec3 alb = mix(vCol.rgb, texture2D(tAlb, vUv).rgb * 0.62, vFx.z);
   // the only light is the city beyond the glass: it rakes the tops of things and dies toward the camera
   vec3 L1 = normalize(vec3(0.1, 0.72, -0.68));
   float reach = smoothstep(0.3, 2.0, -vP.z);
   vec3 key = uKey * uKeyK;
-  vec3 col = alb * (uAmb * (0.6 + 0.4 * n.y) * vec3(0.7, 0.85, 1.0) * (1.0 + 26.0 * vFx.z) + key * max(dot(n, L1), 0.0) * (0.03 + 0.97 * reach * reach * reach) * 0.16);
+  vec3 col = alb * (uAmb * (0.6 + 0.4 * n.y) * vec3(0.7, 0.85, 1.0) * (1.0 + 40.0 * vFx.z) + key * max(dot(n, L1), 0.0) * (0.03 + 0.97 * reach * reach * reach) * 0.16);
   vec3 R = reflect(-V, n);
   float sp = pow(max(dot(R, normalize(vec3(0.0, 0.22, -1.0))), 0.0), mix(8.0, 140.0, vCol.a));
   col += key * sp * vCol.a * (0.15 + 0.85 * reach * reach) * 0.3;
   col += key * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.05 * vCol.a;
+  col += alb * key * (abs(n.x) * 0.5 + max(n.y, 0.0) * 0.2) * reach * reach * 0.5;
+  col += alb * key * step(vCol.a, 0.14) * 1.1 + key * 0.012;                       // S4R2/B: blind / curtain cloth is back-lit by the city; nothing indoors is pure black
+  col += alb * vec3(0.8, 0.9, 1.0) * max(dot(n, normalize(vec3(0.25, 0.85, 0.45))), 0.0) * (1.0 - smoothstep(0.95, 1.6, -vP.z)) * step(0.14, vCol.a) * 0.11;   // S4R2/B: a dim dome lamp behind the camera models the things on the dash (they were flat decals)   // S4R2/B: the city glow wraps onto jamb reveals, curtain folds and rod sides
   float fl = 0.9 + 0.1 * step(0.5, fract(uTime * 0.5));                         // displays breathe
   col += texture2D(tEm, vUv).rgb * vFx.y * 0.9 * fl;
   gl_FragColor = vec4(col, 0.0);                                                // alpha 0 = dry interior (composite uGlass pane)
+  #include <colorspace_fragment>
+}`,
+      });
+      const ghostMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: uT, uS: mat.uniforms.uS, uTanA: mat.uniforms.uTanA, uRot: mat.uniforms.uRot, tEm: { value: tEm } },
+        transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, premultipliedAlpha: true, side: THREE.DoubleSide,   // premultiplied: ONE + ONE with alpha 0, so the pane's wet / dry alpha is untouched
+        vertexShader: mat.vertexShader,
+        fragmentShader: `
+uniform float uTime; uniform sampler2D tEm; varying vec3 vP, vN, vFx; varying vec2 vUv; varying vec4 vCol;
+void main(){
+  vec3 c = texture2D(tEm, vUv, 1.8).rgb * vFx.y * vFx.z;
+  c *= 0.85 + 0.15 * sin(uTime * 0.7 + vP.x * 3.0);                              // the glass flexes a little
+  gl_FragColor = vec4(c, 0.0);
   #include <colorspace_fragment>
 }`,
       });
@@ -27435,6 +27633,11 @@ void main(){
         const m = new THREE.Mesh(b.done(), mat); m.name = 'camKit:' + name; m.frustumCulled = false; m.renderOrder = -999; m.visible = false;
         m.userData.lodSkip = true;                      // camera-attached, never distance-culled; toggled by set()
         group.add(m); meshes[name] = m;
+        if (K.ghost) {                                   // S4R2/B: reflections in the glass: additive, soft (mip-biased atlas), never writes alpha (the pane stays wet under it)
+          const gb = builder(); K.ghost(gb);
+          const gm = new THREE.Mesh(gb.done(), ghostMat); gm.name = 'camKitGhost:' + name; gm.frustumCulled = false; gm.renderOrder = 998; gm.userData.lodSkip = true;
+          m.add(gm);
+        }
         api.stats[name] = { tris: m.geometry.index.count / 3 };
         return m;
       }
