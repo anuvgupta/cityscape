@@ -10442,7 +10442,7 @@ void main() {
             // backlit menu board + price strip, an LED kick strip along both long sides and a small vending panel
             // on one end, so every side carries a few small lights (reel full-09: small lit boxes, not blank slabs)
             { const [mx, mz] = U(-w * 0.12, -fs * (dd / 2 + 0.012));
-              lbox(B.neon, mx, y + 0.98, mz, alongX ? w * 0.46 : 0.02, 0.4, alongX ? 0.02 : w * 0.46, 0, _c.set(0xffd2a0).multiplyScalar(0.32).getHex(), 0, n + 3);
+              lbox(B.neon, mx, y + 0.98, mz, alongX ? w * 0.46 : 0.02, 0.4, alongX ? 0.02 : w * 0.46, 0, _c.set(0xffb070).multiplyScalar(0.2).getHex(), 0, n + 3);
               const [px2, pz2] = U(w * 0.3, -fs * (dd / 2 + 0.012));
               lbox(B.neon, px2, y + 1.06, pz2, alongX ? w * 0.18 : 0.02, 0.1, alongX ? 0.02 : w * 0.18, 0, _c.set(red ? COL.red : c).multiplyScalar(0.5).getHex(), 0, n + 5);
               for (const v of [-1, 1]) { const [kx, kz] = U(0, v * (dd / 2 + 0.01)); lbox(B.neon, kx, y + 0.04, kz, alongX ? w - 0.1 : 0.015, 0.025, alongX ? 0.015 : w - 0.1, 0, _c.set(red ? COL.red : c).multiplyScalar(0.45).getHex(), 0, n + v); }
