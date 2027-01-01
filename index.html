@@ -26722,7 +26722,7 @@ void main() {
         // detailer s4 signs-screens: each screen hangs in a dark LED cabinet (bezel lip lit by the picture, service seams,
         // status LEDs, side vents) instead of being painted onto the facade; about half the katakana tube words sit on a dark
         // raceway / back panel. One instanced box draw for both.
-        const cab = inst(new THREE.BoxGeometry(1, 1, 0.84), cabMat, nW, 's4ScreenCabinets', 2);
+        const cab = inst(new THREE.BoxGeometry(1, 1, 0.84), cabMat, nW, 's4LedCabinets'   /* not 'Screen': the fog light atlas keys on that name */, 2);
         { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let k = 0; k < nW; k++) { cab.setMatrixAt(k, z0); cab.setColorAt(k, col.setRGB(0, 0, 0)); } }
         if (screens.length) {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
@@ -26734,7 +26734,11 @@ void main() {
             // S4R1/A-dark SCREEN HIERARCHY: a few blown-out hero screens burn into the haze (reel full-01: two), the rest
             // sit at 40-70 % with their picture readable, so a wide is not "five equal lamps"
             const hero = i < 4 || (i >= 9 && i < 11) || i % 7 === 5, lv = hero ? 1.0 : 0.3 + 0.3 * hs(s.seed * 7.1, i * 1.3);
-            aS.set([s.seed, s.w / s.h, (i * 4 + Math.floor(i / 3)) % 6, hero ? 1.6 : 1.25 * (0.4 + 0.5 * lv)], i * 4); im.userData.atlasGain[i] = hero ? 1.5 : lv * 0.8;   // S3R4/A: was 1.45 (the picture clipped to white)
+            aS.set([s.seed, s.w / s.h, (i * 4 + Math.floor(i / 3)) % 6, hero ? 1.6 : 1.25 * (0.4 + 0.5 * lv)], i * 4); im.userData.atlasGain[i] = hero ? 1.5 : lv * 0.8;
+            { // detailer s4 signs-screens: the fog light atlas takes each screen's colour from here; mirror the shader's per-screen grade
+              const hx = (n) => { const x = Math.sin(n * 91.3458) * 47453.5453; return x - Math.floor(x); };
+              const tk = hx(s.seed * 13.7 + 0.5) * (hero ? 0.7 : 1);
+              im.setColorAt(i, tk > 0.9 ? col.setRGB(1.0, 0.12, 0.2) : tk > 0.72 ? col.setRGB(0.15, 0.45, 1.0) : tk > 0.5 ? col.setRGB(0.6, 0.85, 1.0) : col.setRGB(0.3, 0.7, 1.0)); }   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
             wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34).multiplyScalar(hero ? 1.25 : lv));   // S3R4/A: the wash drew a box around the screen
