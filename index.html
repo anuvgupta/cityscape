@@ -16103,7 +16103,13 @@ ${SPILL_GLSL}`)
           // parapet rail segment ahead + vent boxes
           { const [ax, az] = P(11, -7), [bx, bz] = P(11, 7); strut(ax, top + 1.05, az, bx, top + 1.05, bz, 0.05, 0.05, C.iron); strut(ax, top + 0.6, az, bx, top + 0.6, bz, 0.04, 0.04, C.iron);
             for (let f = 0; f <= 1.001; f += 1 / 8) put('box', ax + (bx - ax) * f, top + 0.53, az + (bz - az) * f, 0.05, 1.06, 0.05, 0, C.iron, 0, 0, 0, 0, true); }
-          for (const [f, r] of [[3, -1.5], [3.4, 1.2], [8, 5]]) { const [x, z] = P(f, r); put('box', x, top + 0.45, z, 1.1, 0.9, 0.8, ry, C.ac, 0, 0, 0, 0, true); put('cylC', x + 0.3, top + 1.1, z, 0.3, 0.5, 0.3, 0, C.pipe, 0, 0, 0, 0, true); }
+          for (const [f, r] of [[3, -1.5], [3.4, 1.2], [8, 5]]) { const [x, z] = P(f, r);
+            // detailer s4p4: the vent units were pale bare cubes from above. Dark casing on skids, a fan cowl with a grille
+            // disc, a louvre band and a flue (reel roofs are black with small hardware).
+            put('box', x, top + 0.5, z, 1.1, 0.8, 0.8, ry, C.acDk, 0, 0, 0, 0, true); put('box', x, top + 0.05, z, 1.25, 0.1, 0.95, ry, C.iron, 0, 0, 0, 0, true);
+            put('cylC', x - 0.15 * Math.cos(ry), top + 0.95, z + 0.15 * Math.sin(ry), 0.62, 0.1, 0.62, 0, C.iron, 0, 0, 0, 0, true); put('cylC', x - 0.15 * Math.cos(ry), top + 1.01, z + 0.15 * Math.sin(ry), 0.5, 0.02, 0.5, 0, C.grille, 0, 0, 0, 0, true);
+            for (let k = 0; k < 3; k++) put('box', x, top + 0.3 + k * 0.16, z, 1.13, 0.04, 0.82, ry, C.grille, 0, 0, 0, 0, true);
+            put('cylC', x + 0.42, top + 1.2, z, 0.16, 0.7, 0.16, 0, C.pipe, 0, 0, 0, 0, true); put('cone', x + 0.42, top + 1.62, z, 0.3, 0.16, 0.3, 0, C.iron, 0, 0, 0, 0, true); }
           { const [x, z] = P(6, -1.2); extraLights.push(x, top + 1.5, z, 0.05, 0.6, 0.9, 6); }
         }
         api.stats.roofKits = n;
@@ -24033,8 +24039,8 @@ void main() {
         for (const b of cyl) {
           const r = Math.min(b.w, b.d) * 0.46, hh = 16 + 26 * H(b.x, b.z, 61);
           shafts.push([b.x, b.top, b.z, r, hh]);
-          rings.push([b.x, b.top + hh - 1.6, b.z, r * 1.03, 0.22, BLUE[Math.floor(H(b.x, b.z, 62) * 3) % 3]]);
-          if (H(b.x, b.z, 63) < 0.6) rings.push([b.x, b.top + hh * 0.55, b.z, r * 1.02, 0.14, BLUE[1]]);
+          rings.push([b.x, b.top + hh - 1.6, b.z, r * 1.03, 0.22, BLUE[H(b.x, b.z, 62) < 0.5 ? 0 : 2]]);   // detailer s4p4: the reel's crown rings are blue, not teal
+          if (H(b.x, b.z, 63) < 0.6) rings.push([b.x, b.top + hh * 0.55, b.z, r * 1.02, 0.14, BLUE[0]]);
           bcn.push([b.x, b.top + hh + 0.6, b.z, 0.9, RED]);
           b._cyl = hh;
         }
