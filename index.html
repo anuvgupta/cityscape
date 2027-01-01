@@ -24064,11 +24064,19 @@ void main() {
       float lc = lpx * 0.11;
       float cLat = (1.0 - smoothstep(0.0, 0.2 + lc * 1.5, abs(sin(d * 5.0 * 3.14159 - uTime * 0.15)))) * smoothstep(0.3, 0.8, lpx) * (1.0 - smoothstep(0.5, 1.2, lc));
       cLat *= smoothstep(0.3, 0.6, jn(vec2(ang * 2.0, d * 4.0 + uTime * 0.05)));
-      float cA = (cRib * (0.26 + 0.24 * d) + cLat * 0.2) * apex * wave * (1.0 - topV);
+      float cA = (cRib * (0.4 + 0.3 * d) + cLat * 0.26) * apex * wave * (1.0 - topV);
+      // wavy broken fibre strokes between the canals (the reel's bell is brushed with light, not a clear membrane)
+      float sph = ang * 24.0 / 3.14159 + sin(d * 9.0 + ang * 3.0 + uTime * 0.2) * 0.6, spx = px * 1.5;
+      float strk = (1.0 - smoothstep(0.08, 0.2 + spx * 0.8, 1.0 - abs(fract(sph) - 0.5) * 2.0)) * smoothstep(0.42, 0.62, jn(vec2(floor(sph) * 1.7, d * 6.0 - uTime * 0.3)));
+      float sVis = (1.0 - smoothstep(0.35, 0.8, spx)) * apex * (1.0 - topV);
+      strk *= sVis;
+      a *= 1.0 - 0.3 * sVis * (1.0 - margin);                      // the clear membrane between strokes darkens, so they read
+      cA += strk * 0.42 * (0.5 + 0.5 * d) * mott;
       a += cA;
       tint = mix(tint, vec3(0.16, 0.5, 1.5), clamp(cA * 1.5, 0.0, 0.7));
       a *= 1.0 - 0.18 * farS * (1.0 - cRib) * (1.0 - margin);   // between the far canals the membrane thins a little
-      tint = mix(tint, vec3(0.1, 0.34, 1.5), 0.45 * farS);          // and the far bell keeps the reel's saturated electric blue (was lavender-pale)
+      tint = mix(tint, vec3(0.1, 0.34, 1.5), 0.45 * farS);
+      a *= 1.0 + 0.3 * farS;                                         // far medusa stays a bright column of light (reel), the knee keeps it blue          // and the far bell keeps the reel's saturated electric blue (was lavender-pale)
     }
     a *= 1.0 - 0.85 * topV;   // S3R4/A
     a *= (1.0 - 0.4 * topK) * (1.0 - 0.3 * margin * smoothstep(40.0, 110.0, vDist));   // merge: + detailer p7 far margin thinning                                          // straight down the axis every layer stacks up: keep it a veil, not a disc   // far away: light gathers at the outline and margin, the crown stays translucent (was a flat pale dome)
