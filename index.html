@@ -5039,7 +5039,10 @@ void main() {
 
         // Bridges where the river crosses the city
         const deckList = [], railList = [], halos = [], bridges = [], p7Pipes = [], p7Jetties = [];
-        const pushHalo = (x, y, z, c, s = 1) => halos.push({ x, y, z, c, s });
+        // S4R1/A-dark: slum lamp halos keep to sodium amber / cyan / crimson (green, blue and violet read as rainbow confetti from the look-downs)
+        const _hs4 = { h: 0, s: 0, l: 0 };
+        const reelC = (c) => { const k = c.clone(); k.getHSL(_hs4); const h = _hs4.h; if (_hs4.s < 0.25) return k; if (h > 0.17 && h < 0.72) k.setHSL(0.53, _hs4.s * 0.8, _hs4.l * (h > 0.5 && h < 0.555 ? 0.75 : 0.5)); else if (h >= 0.72 && h < 0.95) k.setHSL(0.975, _hs4.s, _hs4.l * 0.8); return k; };
+        const pushHalo = (x, y, z, c, s = 1) => halos.push({ x, y, z, c: reelC(c), s });
         {
           const P = river.pts; let lastI = -999;
           for (let i = 20; i < P.length - 20; i += 3) {
@@ -5862,6 +5865,9 @@ void main() {
                 // r2 realism: no hard slab near the lens or when the camera skims the layer height
                 float camD = length(vW - cameraPosition);
                 edge *= smoothstep(4.0, 38.0, camD) * smoothstep(0.4, 3.0, abs(cameraPosition.y - vW.y));
+                // S4R1/A-dark: from above these three sheets were THE even blue floor fill (low blocks "floating" in a flat
+                // haze plane). They are a dark navy veil now and mostly gone for a high camera; the fog pools carry the floor light.
+                c *= 0.6; edge *= 1.0 - 0.75 * smoothstep(35.0, 120.0, cameraPosition.y);
                 gl_FragColor = vec4(c, m * uAlpha * edge);
               }
             `,
@@ -13707,7 +13713,17 @@ void main(){
       }
       const newHalos = () => ({ rect: [], move: [], off: [], col: [], size: [], blink: [], n: 0 });
       // static halo: halo(H, x, y, z, color, size, gain, blink?)
+      // S4R1/A-dark: ground glows keep the reel's three light colours (sodium amber, cyan, crimson). Green / blue /
+      // violet lamp halos read as rainbow confetti from the look-down cameras; they fold onto cyan or red, a bit dimmer.
+      const _hc = new THREE.Color(), _hs = { h: 0, s: 0, l: 0 };
+      function reelHalo(c) {
+        _hc.copy(c).getHSL(_hs); const h = _hs.h; if (_hs.s < 0.25) return _hc;
+        if (h > 0.17 && h < 0.72) _hc.setHSL(0.53, _hs.s * 0.8, _hs.l * (h > 0.5 && h < 0.555 ? 0.8 : 0.55));   // one cyan, teal-green and blue lamps dimmer
+        else if (h >= 0.72 && h < 0.95) _hc.setHSL(0.975, _hs.s, _hs.l * 0.8);
+        return _hc;
+      }
       function halo(H, x, y, z, c, size, gain, blink) {
+        c = reelHalo(c);
         // r3/B: every static glow is also a light source for the facade / prop neon-spill term
         if (size >= 0.5) { const L = window.__cityLights || (window.__cityLights = { a: [], gen: 0 }); const I = Math.min(Math.max(gain * size * 6.0, 0.3), 1.2); L.a.push(x, y, z, c.r * I, c.g * I, c.b * I, Math.min(Math.max(size * 4.0, 3.0), 8.0)); }
         H.rect.push(x, z, 0, 0); H.move.push(0, y, 0, 0); H.off.push(0, 0, 0);
@@ -13715,6 +13731,7 @@ void main(){
         const b = blink || [0, 0, 1, 0]; H.blink.push(b[0], b[1], b[2], b[3]); H.n++;
       }
       function haloOn(H, A, i, ox, oy, oz, c, size, gain, blink) {     // attached to actor i of A
+        c = reelHalo(c);
         H.rect.push(A.rect[i * 4], A.rect[i * 4 + 1], A.rect[i * 4 + 2], A.rect[i * 4 + 3]);
         H.move.push(A.move[i * 4], A.move[i * 4 + 1], A.move[i * 4 + 2], A.move[i * 4 + 3]);
         const sc = A.kit[i * 4 + 2];
@@ -21345,7 +21362,15 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               for (let i = 0; i < o.count; i++) {
                 o.getMatrixAt(i, m4); v.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld);
                 o.getColorAt(i, cc);
-                if (remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013, /^(bldNeon|bldNeonRims)$/.test(o.name) && v.y > 14)) { o.setColorAt(i, cc); n++; }   // S3R4/A: tower edge strips are blue only (the crimson ones graded to salmon dashes); crimson is for signs
+                let ch = remap(cc, v.y, v.x * 0.37 + v.z * 0.71 + i * 0.013, /^(bldNeon|bldNeonRims)$/.test(o.name) && v.y > 14);
+                // S4R1/A-dark EDGE-LED HIERARCHY: from above every low roof was outlined in cyan (read as UI chevrons) and every
+                // tower had full-height corner strips. Most of them drop to a faint rim now; one in four / five stays lit.
+                if (o.name === 'bldNeon' && v.y > 9) {
+                  const e = m4.elements, sx = Math.hypot(e[0], e[1], e[2]), sy = Math.hypot(e[4], e[5], e[6]), sz = Math.hypot(e[8], e[9], e[10]);
+                  const flat = sy < 0.5 * Math.max(sx, sz), r = hh(Math.round(v.x / 6) * 3.1 + Math.round(v.z / 6) * 7.7 + (flat ? 0 : 41));
+                  if (flat ? (v.y < 75 ? r > 0.2 : r > 0.55) : r > 0.42) { cc.multiplyScalar(flat ? 0.14 : 0.22); ch = true; }
+                }
+                if (ch) { o.setColorAt(i, cc); n++; }      // S3R4/A: tower edge strips are blue only (the crimson ones graded to salmon dashes); crimson is for signs
               }
               o.instanceColor.needsUpdate = true;
             }
@@ -21500,6 +21525,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
     fCol *= 1.0 - 0.6 * fDown * fNight;   // S3R4/A
     fCol *= 1.0 + 0.3 * smoothstep( 80.0, 420.0, fDist ) * exp( - fyP / 140.0 ) * fNight;   // r5/A: mid-distance haze brighter than the near air (reel)
     fCol += ( fTint * 0.6 * fCity + vec3( 0.006, 0.03, 0.05 ) + fNeon * 0.8 ) * fMist * fNight;   // mist banks glow cyan where the city lights them
+    fCol *= 1.0 - 0.5 * smoothstep( 70.0, 22.0, fyC ) * fNight;   // S4R1/A-dark: from the streets and decks the haze behind everything was a flat mid-blue wash (reel full-09 is near black down there)
+    fCol *= 1.0 - 0.42 * fNight;   // S4R1/A-dark: the surface haze is a dark navy veil; the light in the air comes from the march (atlas, pools, screens), not from an even fill
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fCol, fogFactor );
     #ifdef OPAQUE   // r5/A: transparent / additive cards must not pick the glow up (it outlined beam cones and haze cards)
     {
@@ -21518,7 +21545,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
       // r5/A reel: some canyon floors are warm sodium / stall rivers (warm-vs-cool contrast), only low down
       float gWarm = smoothstep( 0.66, 0.82, fgN( vFogWorld.xz * 0.019 + vec2( 7.3, 1.9 ) ) ) * smoothstep( 5.0, 0.6, fyP );
       gCol = mix( gCol, vec3( 1.0, 0.3, 0.03 ) * ( 0.3 + 0.9 * gSw ), gWarm * 0.6 );
-      gl_FragColor.rgb += gCol * fGlowD * ( 0.06 + 1.2 * gCity ) * ( 0.008 + 0.12 * smoothstep( 0.45, 0.7, gP ) + 5.5 * smoothstep( 0.66, 0.9, gP ) + 7.0 * gHot * ( 0.6 + 0.4 * gP ) + 0.2 * gWarm * step( 0.55, gSw ) ) * fNight * gCam * 0.8 * ( 1.0 + 0.5 * fDown );   // S3R4/A: in a look-down the pools carry the light. r6/A: 1.3 -> 0.8, the volumetric mist pass carries the canyon light (the surface term drew hard block outlines). r5/A: dark canyons, 1-2 hot cyan pools + a warm river (reel full-03 / 07)
+      gl_FragColor.rgb += gCol * fGlowD * ( 0.06 + 1.2 * gCity ) * ( ( 0.006 + 0.07 * smoothstep( 0.45, 0.7, gP ) + 2.2 * smoothstep( 0.66, 0.9, gP ) ) * ( 1.0 - 0.75 * fDown )   /* S4R1/A-dark: the patchy carpet is down (was 0.12 / 5.5) and fades in a look-down; the hot pools keep */ + ( 7.0 * gHot * ( 0.6 + 0.4 * gP ) + 0.2 * gWarm * step( 0.55, gSw ) ) * ( 1.0 + 0.5 * fDown ) ) * fNight * gCam * 0.8;   // S3R4/A: in a look-down the pools carry the light. r6/A: 1.3 -> 0.8, the volumetric mist pass carries the canyon light (the surface term drew hard block outlines). r5/A: dark canyons, 1-2 hot cyan pools + a warm river (reel full-03 / 07)
     }
     #endif
   }
@@ -21936,6 +21963,11 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           d[o] = Math.round(r * sc * 255); d[o + 1] = Math.round(g * sc * 255); d[o + 2] = Math.round(b * sc * 255); d[o + 3] = ax * 255;
         }
         lightMap.needsUpdate = true;
+        // S4R1/A-dark: the same hot intersections feed the swirling fog pools of the mist march
+        poolSrc.length = 0;
+        // (the hot intersections cluster: the pools keep 95 m between them, so each is ONE pool with black around it)
+        for (const [wx, wz] of [[123, -55], [-7, 11], [-96, -55]]) { const [a] = near(xr, wx), [b] = near(zr, wz); if (a >= 0 && b >= 0) poolSrc.push([xr[a], zr[b], 26 + 6 * hh(a * 1.3, b * 4.1), 0.95]); }   // under the three steep look-down hero views
+        for (const c of cand) { if (poolSrc.length >= 7) break; const x = xr[c[1]], z = zr[c[2]]; if (Math.abs(z - 114) < 45) continue;   /* not over the amber avenue (z = 114): that street stays warm */ if (poolSrc.every((q) => Math.hypot(q[0] - x, q[1] - z) > 95)) poolSrc.push([x, z, 24 + 10 * hh(c[1] * 5.3, c[2] * 3.7), 0.75 + 0.5 * hh(c[1] * 2.9, c[2] * 7.1)]); }
         // searchlight sources: crowns of 3 of the tallest towers near downtown (spread apart)
         const crowns = [];
         for (const o of cityGroup.children) {
@@ -21946,7 +21978,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         crowns.sort((a, b) => b[3] - a[3]); slSrc.length = 0;
         for (const c of crowns) { if (slSrc.length >= 3) break; if (slSrc.every((q) => Math.hypot(q[0] - c[0], q[2] - c[2]) > 70)) slSrc.push(c); }
       }
-      const slSrc = [];
+      const slSrc = [], poolSrc = [];
       try { buildLightMap(); } catch (e) { console.warn('[mist] light map', e); }
       // S3R3/A (gap 2) WORLD-SPACE LIGHT ATLAS: what lets a sign, a screen or a ring light the fog beside it.
       // 4 horizontal slices (y = 10, 60, 130, 220 m) of 128^2 texels over +-330 m, packed 2 x 2 in one 256^2 RGBA8
@@ -21960,7 +21992,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         const acc = new Float32Array(AT_N * AT_N * 4 * 3), src = [];
         const m4 = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), cc = new THREE.Color(), bb = new THREE.Box3();
         // [name pattern, gain, min size, default colour]
-        const KIND = [[/reelJellyfish/, 5.0, 0, [0.15, 0.5, 1.0]], [/(Screen|Billboard|skyHolograms)/i, 2.2, 1.5, null], [/(bldSignBlades|bldNeon$|spNeon|Sign)/, 1.0, 1.2, null],
+        const KIND = [[/reelJellyfish/, 5.0, 0, [0.15, 0.5, 1.0]], [/(Screen|Billboard|skyHolograms)/i, 2.2, 1.5, null], [/s3HeroKatakana/, 1.7, 1.2, null]   /* S4R1/A-dark: the hero katakana (crimson!) light the fog beside them */, [/(bldSignBlades|bldNeon$|spNeon|Sign)/, 1.0, 1.2, null],
           [/(reelRingLights|bldNeonRims)/, 1.3, 0, [0.1, 0.6, 1.0]], [/reelLeds/, 0.5, 0, [0.1, 0.45, 1.0]]];
         const push = (x, y, z, size, r, g, b, gain) => {
           const mx = Math.max(r, g, b); if (mx < 0.04 || y < 1 || y > 300 || Math.abs(x) > 330 || Math.abs(z) > 330) return;
@@ -21979,7 +22011,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               const d = [Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)].sort((a, b) => b - a), size = Math.sqrt(d[0] * Math.max(d[1], 0.3));
               if (size < K[2]) continue;
               if (o.instanceColor && !K[3]) o.getColorAt(i, cc); else if (K[3]) cc.setRGB(K[3][0], K[3][1], K[3][2]); else cc.setRGB(0.3, 0.7, 1.0);
-              push(v.x, v.y, v.z, size, cc.r, cc.g, cc.b, K[1]);
+              push(v.x, v.y, v.z, size, cc.r, cc.g, cc.b, K[1] * (o.userData.atlasGain ? o.userData.atlasGain[i] : 1));   // S4R1/A-dark: per-instance level (hero vs dim screens)
             }
           }
         });
@@ -22028,6 +22060,8 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         uniform sampler2D tDepth, tGlow, tN, tLM, tAtlas; uniform mat4 uInvProj, uCamWorld; uniform vec3 uCamPos, uMoonDir, uMoonCol;
         uniform vec4 uFg;        // S3R3/A: (ambient scale, atlas gain, near clear distance m, jellyfish glow)
         uniform vec4 uJl[2];     // jellyfish holograms: xyz + radius
+        uniform vec4 uPool[8];   // S4R1/A-dark turquoise fog pools on canyon floors: (x, z, radius m, strength)
+        uniform vec4 uFk;        // S4R1/A-dark: (pool in-scatter gain, pool extra density, pool floor gain, far ambient falloff 1/m)
         uniform float uTime, uDens, uSteps, uSunset, uGlowK, uFloorK, uLMExt; uniform vec2 uWind; varying vec2 vUv;
         uniform vec4 uSLp[3]; uniform vec4 uSLd[3];   // searchlights: pos + on, dir + tan(half angle)
         float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -22045,6 +22079,29 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
           float n3 = texture2D(tN, (p.xz + w * 0.55) * 0.00105 + vec2(h * 0.0006, uTime * 0.0021)).g;
           float hf = 1.5 * exp(-h / 26.0) + 0.34 * exp(-h / 95.0) + 0.07 * exp(-h / 300.0);
           return hf * (0.1 + 1.55 * banks * banks) * (0.4 + 1.3 * smoothstep(0.3, 0.72, n3));
+        }
+        // S4R1/A-dark FOG POOLS (reel full-03 / 04: one hot swirling turquoise pool at the canyon floor, black around it).
+        // Gaussian footprint x low height falloff, stirred by two counter-rotating spiral noise layers so the pool
+        // visibly turns. Only the dominant pool is textured (2 lookups per march step).
+        float poolAt(vec3 p) {
+          float wsum = 0.0, wcor = 0.0, wb = 0.0; vec2 dq = vec2(0.0); float R = 40.0;
+          for (int k = 0; k < 8; k++) {
+            if (uPool[k].w < 0.01) continue;
+            vec2 q = p.xz - uPool[k].xy; float r2 = dot(q, q), rr = uPool[k].z;
+            if (r2 > rr * rr * 5.0) continue;
+            float w = 0.5 * exp(-r2 / (rr * rr * 0.45)) * uPool[k].w, wc = 2.2 * exp(-r2 / (rr * rr * 0.16)) * uPool[k].w;   // wide low skirt + hot core
+            wsum += w; wcor += wc; if (w > wb) { wb = w; dq = q; R = rr; }
+          }
+          if (wsum + wcor < 0.004) return 0.0;
+          float h = max(p.y, 0.0), rl = length(dq);
+          float a1 = uTime * 0.085 + rl * 0.05, a2 = -uTime * 0.055 + rl * 0.028 + 1.7;
+          vec2 s1 = mat2(cos(a1), sin(a1), -sin(a1), cos(a1)) * dq, s2 = mat2(cos(a2), sin(a2), -sin(a2), cos(a2)) * dq;
+          float n = texture2D(tN, s1 * 0.011 + vec2(h * 0.004, uTime * 0.004)).r * 0.6 + texture2D(tN, s2 * 0.027 + vec2(-h * 0.009, 0.31)).g * 0.4;
+          float sw = 0.3 + 1.5 * smoothstep(0.22, 0.82, n);
+          // two logarithmic spiral arms turning slowly round the core (the bright arc of reel full-03 / 04), torn by the noise
+          float arm = 0.5 + 0.5 * sin(atan(dq.y, dq.x) * 2.0 + log(rl * 0.12 + 1.0) * 4.2 - uTime * 0.21 + n * 3.0);
+          sw *= 0.55 + 1.1 * arm * arm * smoothstep(R * 2.2, R * 0.25, rl);
+          return sw * (wsum * exp(-h / (R * 0.6)) + wcor * exp(-h / (R * 1.05))) * (1.0 - uSunset * 0.5);   // the core is a plume that climbs the tower sides
         }
         vec3 atTile(vec2 u, float sl) { vec2 o = vec2(mod(sl, 2.0), floor(sl * 0.5)); return texture2D(tAtlas, (clamp(u, 0.004, 0.996) + o) * 0.5).rgb; }
         vec3 atlasAt(vec3 p) {   // light hanging in the air at p, from the emissives around it
@@ -22087,15 +22144,36 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float h = max(p.y, 0.0);
             float sg = dens(p) * uDens * smoothstep(uFg.z * 0.15, uFg.z * 1.4, t);           // S3R3/A: the air around the camera is clear (dark crisp foreground)
             float city = exp(-length(p.xz - cq) / 280.0);
-            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x * (1.0 - 0.9 * down);   // S3R3/A: ambient cut, the lights carry the fog
-            L += vec3(0.003, 0.007, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x * (1.0 - 0.9 * down);   // S3R4/A: blue aloft (was violet)
+            float farA = exp(-t * uFk.w);                                                      // S4R1/A-dark: the ambient wash dies with distance (the far haze is carried by the lights in it, not by a flat fill)
+            vec3 L = vec3(0.0025, 0.009, 0.021) * (0.45 + 1.4 * city) * (0.25 + 0.75 * exp(-h / 90.0)) * uFg.x * (1.0 - 0.9 * down) * farA;
+   // S3R3/A: ambient cut, the lights carry the fog
+            L += vec3(0.003, 0.007, 0.022) * (1.0 - exp(-h / 90.0)) * 0.2 * uFg.x * (1.0 - 0.9 * down) * farA;   // S3R4/A: blue aloft (was violet)
             L += atlasAt(p) * uFg.y * (1.0 - 0.7 * down);                                      // S3R3/A: signs / screens / rings light the fog beside them
-            for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; L += vec3(0.06, 0.34, 1.0) * uFg.w * jr * jr / (dot(jd, jd) + jr * jr); }
+            for (int j = 0; j < 2; j++) { if (uJl[j].w < 0.5) continue; vec3 jd = p - uJl[j].xyz; float jr = uJl[j].w; float jg = jr * jr / (dot(jd, jd) + jr * jr); L += vec3(0.05, 0.4, 1.0) * uFg.w * (jg * jg * 1.7 + jg * 0.12); }   // S4R1/A-dark: tight hot glow (the 1/d^2 tail washed a 150 m bubble of cobalt over the look-downs)
             L += lmGlow(p) * exp(-h / 14.0) * 0.55;                                           // canyon light hanging in the banks
             L += vec3(0.05, 0.025, 0.02) * uSunset * (0.4 + 0.6 * exp(-h / 200.0));            // dusk: warm low haze
             float tr = exp(-sg * dt);
             S += T * L * (1.0 - tr);
             T *= tr;
+          }
+          // S4R1/A-dark FOG POOLS: their own 7-tap march through the low slab (0-90 m) where they live. The main march's
+          // steps are 30+ m long down there, which drew the pools as noise; this makes them a soft glowing volume that
+          // veils the low roofs and leaves the towers standing black in it (reel full-03 / 04).
+          {
+            float tA = uCamPos.y > 90.0 ? (wdir.y < -1e-4 ? (uCamPos.y - 90.0) / -wdir.y : 1.0e6) : 0.0;
+            float tB = min(tEnd, dist); if (wdir.y > 1e-4 && uCamPos.y < 90.0) tB = min(tB, (90.0 - uCamPos.y) / wdir.y);
+            tB = min(tB, tA + 420.0);
+            if (tB > tA) {
+              float dtp = (tB - tA) / 7.0; vec3 Sp = vec3(0.0); float Tp = 1.0;
+              for (int i = 0; i < 7; i++) {
+                float t = tA + (float(i) + jit) * dtp; vec3 p = uCamPos + wdir * t;
+                float pl = poolAt(p) * smoothstep(8.0, 50.0, t); if (pl < 0.002) continue;
+                float a = 1.0 - exp(-pl * dtp * uFk.y);
+                Sp += Tp * a * mix(vec3(0.012, 0.26, 0.6), vec3(0.06, 0.86, 0.82), smoothstep(0.04, 0.7, pl)) * (1.0 + 0.9 * smoothstep(0.9, 3.0, pl));   // blue skirt -> turquoise core
+                Tp *= 1.0 - a;
+              }
+              S = S * mix(1.0, Tp, 0.7) + Sp * uFk.x * (0.35 + 0.65 * T); T *= mix(1.0, Tp, 0.5);
+            }
           }
           // r6/A volumetric searchlight shafts: closest approach of the view ray to each beam axis, lit
           // by the local (drifting) mist density there, so the shafts break up and swirl with the banks
@@ -22128,15 +22206,17 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
             float od = min(dist, 1500.0) * (abs(dy) > 0.05 ? (e0 - e1) * 16.0 / dy : e0);
             vec3 lg = lmGlow(pEnd);
             float floorHit = smoothstep(3.5, 0.5, h1) * smoothstep(1500.0, 300.0, dist);
-            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T) * (1.0 - 0.6 * down);   // S3R4/A: from above a lit street segment in the light map drew a hard cyan bar; the hot pools (surface term) carry the look-down
+            S += lg * (od * 0.006 + floorHit * uFloorK) * (0.35 + 0.65 * T) * (1.0 - 0.6 * down);
+            if (floorHit > 0.01) { float pf = poolAt(vec3(pEnd.x, 0.0, pEnd.z)); float pc = 1.0 - exp(-pf * 0.55); S += mix(vec3(0.01, 0.16, 0.7), vec3(0.05, 0.8, 0.92), pc * pc) * pc * (0.35 + 1.1 * pc * pc) * floorHit * uFk.z * (0.3 + 0.7 * T); }   // S4R1/A-dark: the wet floor under a pool burns turquoise (the swirl reads from above)   // S3R4/A: from above a lit street segment in the light map drew a hard cyan bar; the hot pools (surface term) carry the look-down
           }
           gl_FragColor = vec4(S, T);
         }`, {
         tDepth: { value: null }, tGlow: { value: null }, tN: { value: mistNoise }, tLM: { value: lightMap },
         uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
         uMoonDir: { value: new THREE.Vector3(-0.6, 0.3, -0.75) }, uMoonCol: { value: new THREE.Color(0.6, 0.7, 0.9) },
-        uTime: { value: 0 }, uDens: { value: 0.004 }, uSteps: { value: 10 }, uSunset: { value: 0 }, uGlowK: { value: 0.9 }, uFloorK: { value: 1.1 },   // S3R3/A: uGlowK was 0.55
-        tAtlas: { value: lightAtlas }, uFg: { value: new THREE.Vector4(0.6, 1.9, 80, 0.8) }, uJl: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uTime: { value: 0 }, uDens: { value: 0.004 }, uSteps: { value: 10 }, uSunset: { value: 0 }, uGlowK: { value: 0.66 }, uFloorK: { value: 1.1 },   // S3R3/A: uGlowK was 0.55
+        tAtlas: { value: lightAtlas }, uFg: { value: new THREE.Vector4(0.42, 1.15, 80, 0.8) },   /* S4R1/A-dark: ambient 0.6 -> 0.42, atlas 1.9 -> 1.15 (the wash around every source was as bright as the source) */
+        uPool: { value: [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector4()) }, uFk: { value: new THREE.Vector4(2.4, 0.05, 0.5, 1 / 900) }   /* (pool glow gain, pool opacity per m, wet floor gain, far ambient falloff) */,   /* S4R1/A-dark */ uJl: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uLMExt: { value: LM_EXT }, uWind: { value: new THREE.Vector2(4.2, 1.6) },
         uSLp: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, uSLd: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       });
@@ -22224,6 +22304,7 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
               u.uSunset.value = window.__cityTime ? window.__cityTime.sunset : 0;
               if (sky) { u.uMoonDir.value.copy(sky.moonDir); u.uMoonCol.value.copy(sky.dome.material.uniforms.uMoonCol.value); }
               { const J = window.__cityReelJelly; for (let k = 0; k < 2; k++) { const j = J && J[k]; if (j) u.uJl.value[k].set(j[0], j[1], j[2], 20); else u.uJl.value[k].w = 0; } }
+              { const ps = api.mist.pools || poolSrc; for (let k = 0; k < 8; k++) { const q = ps[k]; if (q) u.uPool.value[k].set(q[0], q[1], q[2], q[3] * (0.9 + 0.1 * Math.sin(u.uTime.value * 0.31 + k * 1.9))); else u.uPool.value[k].w = 0; } }   // S4R1/A-dark
               for (let k = 0; k < 3; k++) {   // slow sweeping searchlights
                 const q = slSrc[k], t = u.uTime.value;
                 if (!q) { u.uSLp.value[k].w = 0; continue; }
@@ -22280,9 +22361,10 @@ void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float a = f * (1.0 - vUv.y) *
         },
         dof,   // S3R3/A: { on, far, near, taps, focus (m | null = auto), aperture }; capture scripts may set taps = 24
         setGlass(v) { glassK = v == null ? null : Math.max(0, Math.min(2, +v)); },   // S3R3/B: (1, 2] = window pane mode (see uGlass block)   // r6/A rain on glass: null = auto (heavy rain), 0..1 forced
-        mist: { mat: mistMat, comp: compMat, densK: 1.0, lightMap, lightAtlas, atlasStats, rebuildLightAtlas: () => buildLightAtlas(), get on() { return mistOn; }, set on(v) { mistOn = !!v; built = ''; }, rebuildLightMap: () => buildLightMap() },
+        mist: { mat: mistMat, comp: compMat, densK: 1.0, poolSrc, pools: null, lightMap, lightAtlas, atlasStats, rebuildLightAtlas: () => buildLightAtlas(), get on() { return mistOn; }, set on(v) { mistOn = !!v; built = ''; }, rebuildLightMap: () => buildLightMap() },
       };
       window.__cityBloom = api;
+      api._scene = scene;   // S4R1/A-dark: diagnostics only
       const L = window.__cityLOD;
       if (L) { api.setQuality(L.tier); if (L.onQuality) L.onQuality((t) => api.setQuality(t.id)); }
       // ?bloom=0 for A/B captures
@@ -22916,6 +22998,7 @@ void main() {
     float kr = fract(vSeed * 53.7);   // r6/A reel palette snap: cyan / blue, a crimson minority (no lime / yellow / violet)
     vec3 kc = kr < 0.2 ? vec3(1.0, 0.1, 0.16) : kr < 0.6 ? vec3(0.1, 0.7, 1.0) : vec3(0.18, 0.4, 1.0);
     col = kc * max(max(vC.r * vTint.r, vC.g * vTint.g), vC.b * vTint.b) * 2.4 * (0.9 + 0.1 * sin(uTime * 2.0 + vSeed * 30.0));
+    col *= mix(0.09, 1.0, step(0.72, fract(vSeed * 17.3)));   // S4R1/A-dark: roof-crown LED outlines lit on ~1 roof in 4 (from above every roof was outlined: UI chevrons); the rest keep a faint rim
   } else if (vK > 1.5 && vK < 2.5) {
     // r2 realism: LED billboard running ad spots (shared adContent), round-LED matrix up close
     vec2 uv = vUv;
@@ -24917,7 +25000,7 @@ void main(){
             lamps.push([al, la, rnd() < 0.72 ? 0 : 1]);
           }
           lamps.forEach(([al, la, hue], i) => {
-            const [x, z] = P(al, la), hex = hue ? 0xffa030 : 0xf0e820, hgt = hue ? 2.1 : 2.7;
+            const [x, z] = P(al, la), hex = hue ? 0xffa030 : 0xffb838   /* S4R1/A-dark: was acid yellow f0e820 */, hgt = hue ? 2.1 : 2.7;
             // detailer p6 (street-kit): cast plinth, slim post with a collar, caged post-top lantern (was a stick with a square cap)
             add(S, G.tapI, x, Y + 0.14, z, 0.2, 0.28, 0.2, 0x1a1c22);
             add(S, G.cyl, x, Y + 0.3, z, 0.15, 0.04, 0.15, 0x24262c);
@@ -25376,6 +25459,7 @@ void main() {
   vec3 wn = normalize(instanceMatrix[2].xyz), wp = instanceMatrix[3].xyz;
   float facing = smoothstep(-0.05, 0.4, dot(wn, normalize(cameraPosition - wp)));      // no glow blob seen from behind the tower
   vF = facing * (0.35 + 0.65 * (1.0 - exp(-fd * fd * 2.0))) * exp(-fd * fd * 0.35) * smoothstep(20.0, 90.0, -c.z);   // more glow the more haze is in between
+  vF *= mix(1.0, mix(0.3, 1.0, smoothstep(110.0, 340.0, -c.z)), step(vCol.g * 2.5, vCol.r));   // S4R1/A-dark: crimson halos are strong from the far wides only (up close the tubes carry the sign)
   gl_Position = projectionMatrix * c;
 }`,
         fragmentShader: `
@@ -25391,7 +25475,7 @@ void main() {
       const tubeMat = new THREE.ShaderMaterial({
         uniforms: { uTime, uFogDen, tTube: { value: tubeTex } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         vertexShader: `
-uniform float uFogDen; attribute vec4 aT; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK;
+uniform float uFogDen; attribute vec4 aT; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK; varying float vFar;
 void main() {
   vCol = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
@@ -25399,11 +25483,11 @@ void main() {
 #endif
   vUv = uv; vT = aT;
   vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.4);
+  float fd = uFogDen * -mv.z; vFogK = exp(-fd * fd * 0.4); vFar = smoothstep(140.0, 420.0, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`,
         fragmentShader: `
-uniform float uTime; uniform sampler2D tTube; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK;
+uniform float uTime; uniform sampler2D tTube; varying vec2 vUv; varying vec4 vT; varying vec3 vCol; varying float vFogK; varying float vFar;
 float h1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 void main() {
   // vT: x = atlas row, y = glyph count, z = 1 vertical, w = seed. The quad has a margin of half a glyph
@@ -25429,6 +25513,9 @@ void main() {
   float red = step(vCol.g * 2.5, vCol.r);
   float core = smoothstep(0.5, 0.9, s0);
   vec3 tube = vCol * (smoothstep(0.15, 0.6, s0) * mix(1.6, 1.7, red) + s1 * mix(1.3, 0.6, red)) + mix(vec3(1.0), vCol, mix(0.35, 0.95, red)) * core * mix(1.0, 0.35, red);
+  // S4R1/A-dark: in the far wides a 0.5 m tube is under a pixel and the crimson vanished. Far away the blurred stroke
+  // (the tube's glow) carries the sign, so a red word still reads as a red word at 400 m.
+  tube += vCol * (s1 * 3.2 + s2 * 3.0) * vFar * mix(0.2, 1.0, red);
   vec2 e = min(vUv, 1.0 - vUv);
   vec3 spill = vCol * s2 * 0.42 * smoothstep(0.0, 0.2, min(e.x * (span.x + 1.0), e.y * (span.y + 1.0)));   // light on the wall behind
   gl_FragColor = vec4((tube * on * hum + spill) * slow * mix(0.4, 1.0, vFogK), 1.0);
@@ -25555,6 +25642,7 @@ void main() {
             screens.push({ f: e.f, w: e.w, h: e.h, y: e.y, seed: hs(e.f.fx * 1.9, e.f.fz * 0.7) });
           }
           api.stats.wideScreens = nx;
+          api._sees = sees;   // S4R1/A-dark: reused by the crimson accents below
         }
         // giant screens on the megatower wall around the city (30-46 m: the towers there are wide enough), facing
         // the centre; from inside the city they are the big soft rectangles of light dissolving in the haze
@@ -25600,6 +25688,52 @@ void main() {
           }
           used.push(f); f.used = true;
         }
+        // ── S4R1/A-dark CRIMSON ACCENTS ── the reel's second colour: every wide has 2-3 large red katakana signs
+        // (full-01 / 02 / 09). Up to 8 more crimson tube signs, chosen by LINE OF SIGHT from the wide / look-down
+        // cameras, on open tower faces at 55-140 m (generator towers and the colossal reel towers), alternating
+        // horizontal words and tall vertical columns. They ride the same instanced tube / wash / glow batches (0 new draw calls).
+        if (api._sees) {
+          const WC2 = [[250, 175, 250], [90, 150, -200], [336, 119, 89], [-200, 140, -200], [120, 180, -200], [150, 150, -5], [-140, 120, 114], [30, 95, 190]];
+          const RBo = window.__cityReelB, cnd = [];
+          const tryFace = (f, yLo, yHi) => {
+            if (f.used || f.fw < 11) return;
+            const y = Math.max(yLo, Math.min(yHi, 62 + 70 * hs(f.fx * 0.37, f.fz * 0.53)));
+            if (y > yHi || y < yLo) return;
+            let v = 0, bits = 0; WC2.forEach((c, i) => { if (api._sees(f, y, c)) { v++; bits |= 1 << i; } });
+            if (v) cnd.push({ f, y, v, bits, sc: v * 2 + Math.min(f.fw, 24) / 12 + hs(f.fz, f.fx) * 1.5 });
+          };
+          for (const f of faces) { if (f.b.h >= 70) tryFace(f, 55, Math.min(140, f.b.top - 16)); }
+          for (const t of ((RBo && RBo.towersList) || [])) {
+            if (t.cyl || t.top - t.y < 50 || (mono && Math.hypot(t.x - mono.x, t.z - mono.z) < 40)) continue;
+            for (let k = 0; k < 4; k++) {
+              const n = NRM[k], fw = n[0] ? t.d : t.w, off = n[0] ? t.w / 2 : t.d / 2;
+              tryFace({ b: { x: t.x, z: t.z, top: t.top, h: t.top - t.y }, n, fw, fx: t.x + n[0] * off, fz: t.z + n[1] * off, clr: 45, vis: 1, reel: true }, Math.max(55, t.y + 14), Math.min(140, t.top - 16));
+            }
+          }
+          cnd.sort((a, c) => c.sc - a.sc);
+          let nC = 0; const mine = [], seen = WC2.map(() => 0);
+          const SHORT = [3, 4, 5, 7, 1, 2, 6];   // 3-glyph words first (the faces are 13-19 m wide)
+          const take = (e) => {
+            const f = e.f; if (f.used || !far(f, 4) || !mine.every((u) => Math.hypot(u.fx - f.fx, u.fz - f.fz) > 30)) return false;
+            const row = SHORT[nC % 7], nG = [...WORDS[row]].length, vert = nC % 3 !== 2 || f.fw < 14;
+            if (vert) {
+              const gs = Math.min(8, f.fw * 0.44, (f.b.top - 55) / (nG + 2));
+              if (gs < 3.5) return false;
+              signs.push({ f, row, n: nG, vert: 1, gs, y: Math.min(f.b.top - gs * (nG + 1) / 2 - 8, e.y + 10), lat: Math.max(0, f.fw / 2 - gs * 0.72) * (hs(f.fx, 5.7) < 0.5 ? -1 : 1), c: [0.95, 0.035, 0.1], seed: hs(f.fx, 17.7) });
+            } else {
+              const gs = Math.min((f.fw - 0.6) / (nG + 0.8), 9);
+              if (gs < 2.4) return false;
+              signs.push({ f, row, n: nG, vert: 0, gs, y: e.y, lat: 0, c: [0.95, 0.035, 0.1], seed: hs(f.fz, 18.8) });
+            }
+            used.push(f); mine.push(f); f.used = true; nC++;
+            WC2.forEach((c, i) => { if (e.bits & (1 << i)) seen[i]++; });
+            return true;
+          };
+          // every wide / look-down camera gets two red sources first, then the best of the rest
+          for (let i = 0; i < WC2.length; i++) for (const e of cnd) { if (seen[i] >= 2 || nC >= 10) break; if (e.bits & (1 << i)) take(e); }
+          for (const e of cnd) { if (nC >= 10) break; take(e); }
+          api.stats.crimsonAccents = nC; api.stats.crimsonCand = cnd.length;
+        }
         const rotY = (n) => Math.atan2(n[0], n[1]);
         const inst = (geo, mat, count, name, order) => { const im = new THREE.InstancedMesh(geo, mat, count); im.name = name; im.renderOrder = order; im.frustumCulled = false; im.userData.reelKeep = true; return im; };
         const add = (im, cull) => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; root.add(im); meshes.push(im); if (LOD) LOD.register(im, { near: im, cull }); };
@@ -25611,16 +25745,20 @@ void main() {
         const place = (f, y, lat, w, h, out) => { _q.setFromEuler(_e.set(0, rotY(f.n), 0)); _p.set(f.fx + f.n[0] * out + (f.n[1] ? lat : 0), y, f.fz + f.n[1] * out + (f.n[0] ? lat : 0)); _s.set(w, h, 1); _m.compose(_p, _q, _s); return _m; };
         if (screens.length) {
           const im = inst(plane.clone(), screenMat, screens.length, 's3HeroScreens', 4), aS = new Float32Array(screens.length * 4);
+          im.userData.atlasGain = new Float32Array(screens.length);
           screens.forEach((s, i) => {
             im.setMatrixAt(i, place(s.f, s.y, 0, s.w, s.h, 0.45));
-            aS.set([s.seed, s.w / s.h, i % 3, 1.25], i * 4);   // S3R4/A: was 1.45 (the picture clipped to white)
+            // S4R1/A-dark SCREEN HIERARCHY: a few blown-out hero screens burn into the haze (reel full-01: two), the rest
+            // sit at 40-70 % with their picture readable, so a wide is not "five equal lamps"
+            const hero = i < 4 || (i >= 9 && i < 11) || i % 7 === 5, lv = hero ? 1.0 : 0.3 + 0.3 * hs(s.seed * 7.1, i * 1.3);
+            aS.set([s.seed, s.w / s.h, i % 3, hero ? 1.6 : 1.25 * (0.4 + 0.5 * lv)], i * 4); im.userData.atlasGain[i] = hero ? 1.5 : lv * 0.8;   // S3R4/A: was 1.45 (the picture clipped to white)
             // wash: clamp to the face so it never hangs in the air
             const ww = Math.min(s.f.fw - 0.4, s.w * 2.0), y0 = Math.max(6, s.y - s.h * 2.2), y1 = Math.min(s.f.b.top - 0.5, s.y + s.h * 1.5), wh = y1 - y0, wy = (y0 + y1) / 2;
-            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34));   // S3R4/A: the wash drew a box around the screen
+            wash.setMatrixAt(wi, place(s.f, wy, 0, ww, wh, 0.2)); wash.setColorAt(wi, col.setRGB(0.045, 0.2, 0.34).multiplyScalar(hero ? 1.25 : lv));   // S3R4/A: the wash drew a box around the screen
             aW.set([s.w / 2, s.h / 2, s.y - wy, s.seed], wi * 4);
-            _m.makeScale(s.w * 3.4, s.w * 3.4, 1); _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.1, 0.56, 0.95));   // S3R4/A: +35%
+            { const gz = s.w * (hero ? 4.6 : 2.8); _m.makeScale(gz, gz, 1); } _m.setPosition(s.f.fx + s.f.n[0] * 6, s.y, s.f.fz + s.f.n[1] * 6); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m); glow.setColorAt(wi, col.setRGB(0.1, 0.56, 0.95).multiplyScalar(hero ? 1.35 : lv * 0.7));   // S3R4/A: +35%
             wi++;
-            api.screens.push({ x: s.f.fx, y: s.y, z: s.f.fz, w: s.w, h: s.h, n: s.f.n });
+            api.screens.push({ x: s.f.fx, y: s.y, z: s.f.fz, w: s.w, h: s.h, n: s.f.n, hero, lv });
           });
           im.geometry.setAttribute('aS', new THREE.InstancedBufferAttribute(aS, 4));
           add(im, 3200);
@@ -25638,7 +25776,7 @@ void main() {
             aW.set([tw / 2, th / 2, s.y - wy, s.seed + 2], wi * 4);
             const gsz = Math.max(tw, th) * 2.6;
             _m.makeScale(gsz, gsz, 1); _m.setPosition(s.f.fx + s.f.n[0] * 5 + (s.f.n[1] ? s.lat : 0), s.y, s.f.fz + s.f.n[1] * 5 + (s.f.n[0] ? s.lat : 0)); _m.elements[8] = s.f.n[0]; _m.elements[9] = 0; _m.elements[10] = s.f.n[1]; glow.setMatrixAt(wi, _m);
-            glow.setColorAt(wi, red ? col.setRGB(0.46, 0.024, 0.06) : col.setRGB(0.07, 0.28, 0.42));
+            glow.setColorAt(wi, red ? col.setRGB(1.35, 0.055, 0.15) : col.setRGB(0.07, 0.28, 0.42));   // S4R1/A-dark: the crimson halo reads from the far wides (was 0.46)
             wi++;
             api.signs.push({ x: s.f.fx, y: s.y, z: s.f.fz, word: WORDS[s.row], red, vert: !!s.vert, n: s.f.n });
           });
